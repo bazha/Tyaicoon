@@ -13,7 +13,16 @@ from zipfile import BadZipFile
 from . import experience, research, scene_tiles, stages
 from .area_pipeline import AREA, scene_of
 from .bundle_io import store
-from .context import DEFAULT_CACHE, ROOT, BuildContext, area, digest, write_json
+from .context import (
+    DEFAULT_CACHE,
+    ROOT,
+    BuildContext,
+    area,
+    digest,
+    recording_profile_reads,
+    unread_profile_keys,
+    write_json,
+)
 from .geography_osm import OSM_SOURCE
 from .package import package
 from .validation import validate_scene, verify
@@ -52,6 +61,17 @@ def export(path, out, city=None):
 
 
 def build(args):
+    with recording_profile_reads() as reads:
+        config, rows = _build(args)
+    # Stages restored from the cache did not run, so add the keys each stage recorded when it last did.
+    for row in rows:
+        reads.update(row.get("dependencies", {}).get("config", {}))
+    for key, close in unread_profile_keys(config, reads):
+        hint = f" Did you mean {close!r}?" if close else ""
+        print(f"Warning: nothing read the profile key {key!r}; it has no effect.{hint}", file=sys.stderr)
+
+
+def _build(args):
     config = load_area(args.config)
     if args.tiles:
         scene_tiles.city_frame(args.config)
@@ -159,6 +179,7 @@ def build(args):
             verify(bundle, json.loads(path.read_text()))
     if args.preview:
         preview(path)
+    return config, rows
 
 
 def preview(path):

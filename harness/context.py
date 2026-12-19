@@ -2,6 +2,8 @@
 """Area configuration and an external, content-checked acquisition cache."""
 
 from . import city_defaults as defaults
+import contextlib
+import difflib
 import fcntl
 import hashlib
 import json
@@ -49,6 +51,59 @@ def write_json(path, value, *, pretty=False):
         temp.unlink(missing_ok=True)
 
 
+class ProfileReads(dict):
+    """An area profile that records which top-level keys the build looked up, present or not."""
+
+    def __init__(self, data, log):
+        super().__init__(data)
+        self._log = log
+
+    def __getitem__(self, key):
+        self._log.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        self._log.add(key)
+        return super().get(key, default)
+
+    def __contains__(self, key):
+        self._log.add(key)
+        return super().__contains__(key)
+
+    def __reduce__(self):
+        return dict, (dict(super().items()),)
+
+
+_profile_reads = None
+
+
+@contextlib.contextmanager
+def recording_profile_reads():
+    """While active, every profile that area() loads records its key lookups into the yielded set."""
+    global _profile_reads
+    previous, _profile_reads = _profile_reads, set()
+    try:
+        yield _profile_reads
+    finally:
+        _profile_reads = previous
+
+
+def unread_profile_keys(profile, reads):
+    """Top-level profile keys that nothing looked up, each with the closest key the code did look up, if any.
+
+    `reads` holds every key looked up while building (an absent key counts too, so a misspelt key finds the name
+    the code asked for). Keys area() derives itself (monuments, road_views) and private keys (_directory) are skipped.
+    """
+    derived = {"monuments", "road_views"}
+    unread = []
+    for key in profile:
+        if key.startswith("_") or key in derived or key in reads:
+            continue
+        close = difflib.get_close_matches(key, [k for k in reads if k not in profile], n=1, cutoff=0.75)
+        unread.append((key, close[0] if close else None))
+    return unread
+
+
 def area(value):
     path = Path(value)
     if not path.is_file():
@@ -78,6 +133,13 @@ def area(value):
     ]:
         if not (w <= point["lon"] <= e and s <= point["lat"] <= n):
             raise ValueError(f"View outside the configured bounds: {point['id']}")
+    if _profile_reads is not None:
+        # The keys read above, then a profile that records the build's own lookups.
+        _profile_reads.update(
+            {"id", "bbox", "title", "monuments_file", "road_views_file", "landmarks", "water_views", "street_views"}
+            & set(config)
+        )
+        return ProfileReads(config, _profile_reads)
     return config
 
 
