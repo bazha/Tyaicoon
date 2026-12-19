@@ -533,6 +533,38 @@ def second_district():
     )
 
 
+class GeometrySettings(unittest.TestCase):
+    def source(self):
+        scene = synthetic()
+        return [tiles.Source(scene, 0, scene["title"])]
+
+    def test_configured_settings_reach_the_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = tiles.export(
+                self.source(), directory, ORIGIN, geometry={"roof_tolerance_m": 0.02, "roof_detail": "exact"}
+            )
+            self.assertEqual(manifest["geometry"], {"roof_detail": "exact", "roof_tolerance_m": 0.02})
+            stored = json.loads((Path(directory) / "scene.json").read_text())
+            self.assertEqual(stored["geometry"], manifest["geometry"])
+            self.assertIn("geometry", stored["layers"]["global"])
+
+    def test_no_settings_means_no_block(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for value in (None, {}):
+                self.assertNotIn("geometry", tiles.export(self.source(), directory, ORIGIN, geometry=value))
+
+    def test_unknown_or_invalid_settings_are_refused(self):
+        for block in (
+            {"roof_detail": "grid2"},
+            {"roofs": "exact"},
+            {"roof_tolerance_m": 0},
+            {"roof_tolerance_m": True},
+            ["roof_detail"],
+        ):
+            with self.subTest(block=block), self.assertRaises(ValueError):
+                tiles.geometry_settings(block)
+
+
 class Origin(unittest.TestCase):
     def test_duplicate_cover_fragments_are_unioned_across_districts(self):
         first, second = synthetic(), second_district()

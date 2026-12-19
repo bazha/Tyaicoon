@@ -27,7 +27,7 @@ Translate queries into the local language. Search the city and district first, t
 | --- | --- | --- |
 | Map | Municipal GIS, cadastral office, [OpenStreetMap](https://www.openstreetmap.org/export) | Boundary, entrances, footprints, streets, crossings and dated identifiers. Check complete polygons at the edge. |
 | Terrain | National mapping agency, elevation and LiDAR portals | Bare-earth grid, units, horizontal CRS and vertical datum. Surface models can include roofs and trees. |
-| Buildings | Planning office, heritage register, building surveys, recent aerial views | Eaves, ridges, floors, courtyard holes and distinctive silhouettes. Sample ordinary roofs as well as landmarks. |
+| Buildings | Planning office, heritage register, building surveys, recent aerial views | Eaves, ridges, floors, courtyard holes and distinctive silhouettes. Sample ordinary roofs as well as landmarks. Find the common building types, their construction years and how they sit on a block, so that [fabric rules](BUILD.md#ordinary-buildings) can tell them apart. |
 | Mobility | Street authority, transit operator, [Mobility Database](https://mobilitydatabase.org/) | Lanes, bridges, stop positions and [GTFS Schedule](https://gtfs.org/documentation/schedule/reference/) for the target service date. Separate schedules from live observations. |
 | [Water](WATER.md) | Catchment and navigation authorities, ferry operators | Look for river surfaces and axes, lakes, ponds, canals, culverts, islands, piers and dated seasonal service. |
 | Landscape | Parks department and public works | Tree inventory, ground cover and ornamental fountains. Check dry and operating views. |

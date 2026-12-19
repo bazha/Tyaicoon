@@ -32,6 +32,10 @@ def component(value):
 
 def process(scene, key, profile, passes):
     logs = {}
+    # Fabric first: the reviewed passes below read and overlay the family it decides.
+    if "fabric" in passes:
+        from .visible_fabric import apply
+        logs["fabric"] = apply(scene, profile["fabric"], window=key)
     if "sites" in passes:
         from .visible_sites import apply
         logs["sites"] = apply(scene, profile["sites"])
@@ -191,6 +195,8 @@ def _assemble(config, base, out, passes):
         details[key]["sha256"] = digest
         read_detail(atlas,d)
     print("Details patched",len(logs),"targets",len(owners),flush=True)
+    if not owners:
+        raise ValueError("Nothing changed: the baseline already holds the result of these passes")
     for folder,target in ((old,atlas),(src,dest)):
         for path in folder.iterdir():
             if path.name == "scene.json" or not path.is_file():
@@ -203,7 +209,8 @@ def _assemble(config, base, out, passes):
         group[:] = [views.get(v["id"],v) for v in group]
         have = {v["id"] for v in group}
         group.extend(v for k,v in views.items() if k not in have)
-        doc.setdefault("sources",[]).extend(sources)
+        credited = doc.setdefault("sources",[])
+        credited.extend(s for s in sources if s not in credited)
     write_json(atlas/"scene.json",joined)
     write_json(out/"changes.json",owners)
     write_json(out/"evidence.json",logs)
@@ -302,7 +309,7 @@ def update_tiles(out, src, dest, manifest, frame, changes, models, additions, ow
     print("Changed leaves",len(touched),manifest["totals"],flush=True)
 
 
-PASSES = {"sites", "heritage", "ruins", "paint", "monuments", "power"}
+PASSES = {"sites", "heritage", "ruins", "fabric", "paint", "monuments", "power"}
 
 
 def register(parser):

@@ -35,6 +35,13 @@ def _height(value):
     return meters if isfinite(meters) and 1 <= meters <= 350 else None
 
 
+def mapped_year(tags):
+    """The year of an OSM start_date written as YYYY, YYYY-MM or YYYY-MM-DD; approximate or ranged dates give None."""
+    date = r"(\d{4})(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?"
+    match = re.fullmatch(date, (tags.get("start_date") or "").strip())
+    return int(match[1]) if match and 1000 <= int(match[1]) <= 2100 else None
+
+
 def mapped_finish(tags):
     keys = {
         "building:colour": "wall_color",

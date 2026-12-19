@@ -3,15 +3,17 @@
 
 import json
 import math
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 from shapely import STRtree
 from shapely.geometry import box, shape
 
+from .building_fabric import fabric_metrics
 from .context import digest
 from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR
 
 OSM = "https://www.openstreetmap.org/"
+DROPPED = {"review", "variant", "label", "wall_color"}  # decided by a fabric rule the education model replaces
 
 
 class EducationCatalog:
@@ -70,8 +72,9 @@ class EducationCatalog:
             props.update(roof_shape=row["roof"], roof_source=OSM + row["osm"])
         if row["finish"] and not props.get("finish"):
             props["finish"] = dict(row["finish"], source=OSM + row["osm"])
+        fabric = {k: v for k, v in props.get("fabric", {}).items() if k not in DROPPED}
         props["fabric"] = dict(
-            props.get("fabric", {}), family=family, roof=props.get("roof_shape") or style["roof"]
+            fabric, family=family, roof=props.get("roof_shape") or style["roof"], rule="education", evidence="Derived"
         )
 
     def district(self, scene, architecture, former_sites=()):
@@ -149,9 +152,7 @@ class EducationCatalog:
             inventory_sha256=self.checksum,
             osm_snapshot=self.snapshot,
         )
-        scene["metrics"]["buildings"]["fabric_families"] = dict(
-            Counter(f["properties"]["fabric"]["family"] for f in features if f["properties"].get("fabric"))
-        )
+        scene["metrics"]["buildings"].update(fabric_metrics(features))
 
     def base(self, manifest):
         extent = box(*manifest["bbox"])

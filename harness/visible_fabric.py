@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Decide again the facade family of ordinary buildings in a joined atlas, with the city's current fabric rules.
+
+The district build writes `properties.fabric` from the rules in `building_fabric_file`. When the rules change, this
+pass reruns the same engine over the atlas's detailed districts, with the same facts and footprint forms, so a
+city can adopt a new archetype or a corrected rule without rebuilding a district. It reads the building's own
+properties only; what the build stage left out (a footprint area, a height) is still missing here, and the
+evidence counts it.
+"""
+
+import json
+from collections import Counter
+
+from shapely.geometry import shape
+
+from .building_fabric import Profile, fabric_metrics
+from .building_form import classify_forms
+
+EDUCATION = {"kindergarten", "school", "university", "academic-court"}
+# The keys the engine writes. Any other key of an existing record (a host's own note) is kept.
+MANAGED = (
+    "family",
+    "context",
+    "roof",
+    "rule",
+    "evidence",
+    "review",
+    "form",
+    "variant",
+    "label",
+    "wall_color",
+)
+
+
+def load(path):
+    document = json.loads(path.read_text(encoding="utf-8"))
+    return Profile(document, path.name)
+
+
+def _brief(fabric):
+    return dict(family=fabric.get("family"), rule=fabric.get("rule"), evidence=fabric.get("evidence"))
+
+
+def _pinned(feature, models):
+    """Why the build's decision stays: an architecture model replaced it, an education family was set by the
+    education inventory, or a reviewed roof plan came with it. None for an ordinary building."""
+    props = feature["properties"]
+    fabric = props["fabric"]
+    if feature["id"] in models:
+        return "model"
+    if fabric.get("rule") == "education" or fabric.get("family") in EDUCATION:
+        return "education"
+    if props.get("roof_plan"):
+        return "roof_plan"
+    return None
+
+
+def apply(scene, path, window=None):
+    """Rewrite `fabric` of every ordinary building of one district scene; returns the log kept in evidence.json.
+
+    `window` is the district id, the `areas` key of the profile. The context comes from the profile's zones for the
+    district and the city, then an area default or a written `default_context`; a building the profile says nothing
+    about keeps the context it has. A mapped roof shape wins as in the build. Buildings without a `fabric` record
+    are not owned here."""
+    profile = load(path)
+    features = scene["buildings"]["features"]
+    models = {model["target"] for model in scene.get("architecture", [])}
+    latitude = (scene["bbox"][1] + scene["bbox"][3]) / 2
+    forms = classify_forms(features, latitude, profile.thresholds)
+    changed, kept, missing, context_kept = {}, Counter(), Counter(), 0
+    decided = 0
+    for feature in features:
+        props = feature["properties"]
+        if not props.get("fabric"):
+            continue
+        if reason := _pinned(feature, models):
+            kept[reason] += 1
+            continue
+        old = props["fabric"]
+        point = shape(feature["geometry"]).representative_point()
+        context = profile.known_context(window, point.x, point.y)
+        if context is None:
+            context = old.get("context") or profile.default_context
+            context_kept += 1
+        for fact in ("building_type", "height_m", "footprint_area_m2"):
+            if props.get(fact) is None:
+                missing[fact] += 1
+        new = profile.decide(window, context, props, forms.get(feature["id"]), feature["id"])
+        merged = {k: v for k, v in old.items() if k not in MANAGED} | new
+        decided += 1
+        if merged != old:
+            changed[feature["id"]] = dict(before=_brief(old), after=_brief(new))
+            props["fabric"] = merged
+    if changed:
+        stats = scene.get("metrics", {}).get("buildings")
+        if isinstance(stats, dict):
+            stats.update(fabric_metrics(features))
+    return dict(
+        rules=path.name,
+        decided=decided,
+        changed=changed,
+        kept=dict(sorted(kept.items())),
+        context_kept=context_kept,
+        missing_facts=dict(sorted(missing.items())),
+    )

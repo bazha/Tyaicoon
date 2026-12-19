@@ -234,6 +234,9 @@ def main():
     builder.add_argument("--no-stage-cache", action="store_true", help="Recompute all stages.")
     builder.add_argument("--offline", action="store_true", help="Local inputs only (the default).")
     commands.add_parser("stages", help="List stages, versions and their dependencies.")
+    from . import fabric_review
+
+    fabric_review.add_command(commands)
     for command, help_text in [
         ("export-tiles", "Tile a version 1 scene and verify the feature round trip."),
         ("water", "Report open and buried water features in a built district or tiled scene."),
@@ -269,6 +272,8 @@ def main():
             return
         if args.command == "qa":
             parser.exit(quality.command(args))
+        if args.command == "fabric-review":
+            parser.exit(fabric_review.command(args))
         if args.command in {"intro", "credits"}:
             presentation.create(args)
         elif args.command == "track":

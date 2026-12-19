@@ -5,7 +5,7 @@ import {fabricRoof} from './fabric-roofs.js';
 import {entryIndexAt, entryTriangles} from './feature-ranges.js';
 import {weldEntries, simplifyEntries, simplifierReady} from './geometry-optimize.js';
 
-const bayWidths = {plaster: 3.2, brick: 3.0, timber: 2.8, panel: 3.3, office: 2.1, kindergarten: 3.8, school: 5.2, university: 3.5, 'academic-court': 3.3, hall: 6, service: 3.7};
+export const bayWidths = {plaster: 3.2, brick: 3.0, timber: 2.8, panel: 3.3, office: 2.1, kindergarten: 3.8, school: 5.2, university: 3.5, 'academic-court': 3.3, hall: 6, service: 3.7, shopfront: 4};
 const tile = ['#9a5841', '#a76249', '#975440', '#8e6051', '#ad6c4a'];
 const sheet = ['#747d7d', '#777771', '#6c797c', '#8b7669'];
 const felt = ['#757877', '#868782', '#7a807e', '#828784'];
@@ -22,7 +22,10 @@ function seedFor(id) {
 // roofs, whose smooth surface normals are returned in `surfaceNormals` from `surfaceStart`.
 // `uvOrigin` ([x, z] of the frame origin in the scene frame) keeps roof texture phase independent of the tile.
 // `dropBelow` (metres, HLOD parents): doors, balconies and roof plant narrower than this are left out; the
-// shell, roof and bands always stay (docs/MUNICIPAL.md). `roofGrid` (metres, far parents from L2 up, hlod.js): irregular
+// shell, roof and bands always stay (docs/MUNICIPAL.md). A shopfront wall is two textures: [start, groundEnd) is
+// the ground floor (display windows, fascia, doors), [groundEnd, wallEnd) the storeys above it, whose v starts
+// at 1 so the night shader keeps reading the ground profile for the shop floor only; every other family has
+// groundEnd === wallEnd. `roofGrid` (metres, far parents from L2 up, hlod.js): irregular
 // hips are cut on that grid, and each wall is one quad from the ground to the eave, without the plinth, trim, upstand,
 // entrance and balcony bands, which are under 1 m tall (REPORT.md section 21). `roofDetail` (leaf tiles, info.roofDetail,
 // fabric-roofs.js ROOF_DETAILS): a cheaper roof surface only, the walls, bands and doors stay as in the full leaf; parents ignore it.
@@ -31,13 +34,14 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
   const start = positions.length / 3;
   const {fabric, height_m: height, floors} = feature.properties;
   const {family, roof} = fabric;
+  const shop = family === 'shopfront';
   const seed = seedFor(feature.id);
   const flat = roof === 'flat';
   const {rings, faces, faceSamples, ends, rise, axis, aboveEave, surfaceNormal, interior, clearance} = fabricRoof(shape, roof, height, {minGrid: roofGrid, detail: roofGrid ? '' : roofDetail});
   const finish = feature.properties.finish ?? {};
   const plan = feature.properties.roof_plan;
   const roofFinish = plan?.finish ?? (finish.roof_material === 'roof_tiles' ? 'tile' : finish.roof_material ? 'metal'
-    : flat ? 'felt' : (family === 'academic-court' || ['plaster', 'brick'].includes(family) && (seed >>> 12) % 6) ? 'tile' : 'metal');
+    : flat ? 'felt' : (family === 'academic-court' || ['plaster', 'brick', 'shopfront'].includes(family) && (seed >>> 12) % 6) ? 'tile' : 'metal');
   const palette = roofFinish === 'felt' ? felt : roofFinish === 'tile' ? tile : sheet;
   const roofColor = new THREE.Color(mappedColor(finish.roof_color) ?? plan?.color ?? palette[(seed >>> 8) % palette.length]);
   const trim = new THREE.Color(family === 'timber' ? '#cac2aa' : flat ? '#a4a7a3' : '#c9bdab');
@@ -45,22 +49,25 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
   const white = new THREE.Color(dormantFacadeTint(feature.properties));
   const cap = Math.min(0.25, height * 0.06);
   const plant = !plan && flat && clearance > 3 && height > 7 && ['office', 'panel', 'hall'].includes(family);
-  const stack = !flat && clearance > 1.4 && height > 4 && ['plaster', 'brick', 'timber'].includes(family);
+  const stack = !flat && clearance > 1.4 && height > 4 && ['plaster', 'brick', 'timber', 'shopfront'].includes(family);
   const relief = Math.max(plant ? .8 : 0, ...(plan?.runs ?? []).map(run => run.rise_m));
   const eave = base + height - rise - relief;
   const sill = base + Math.min(height * 0.08, 0.48);
   const wallTop = eave - cap;
-  const levels = Math.max(1, floors || Math.round((wallTop - sill) / (family === 'hall' ? 6.5 : 3.25)));
+  const levels = Math.max(1, floors || Math.round((wallTop - sill - (shop ? .8 : 0)) / (family === 'hall' ? 6.5 : 3.25)));
+  // A shop floor is a little taller than the storeys above it, which keep at least 2.7 m.
+  const storey = (wallTop - sill) / levels;
+  const ground = shop && levels > 1 ? Math.max(storey, Math.min(storey * 1.25, 4.2, wallTop - sill - 2.7 * (levels - 1))) : wallTop - sill;
   function vertex(p, y, u, v, color) {
     positions.push(p.x, y, -p.y);
     uvs.push(u, v);
     colors.push(color.r, color.g, color.b);
   }
-  function quad(a, b, lowA, lowB, highA, highB, color, repeat = 0, rows = 0) {
-    vertex(a, lowA, 0, 0, color); vertex(b, lowB, repeat, 0, color); vertex(b, highB, repeat, rows, color);
-    vertex(a, lowA, 0, 0, color); vertex(b, highB, repeat, rows, color); vertex(a, highA, 0, rows, color);
+  function quad(a, b, lowA, lowB, highA, highB, color, repeat = 0, rows = 0, from = 0) {
+    vertex(a, lowA, 0, from, color); vertex(b, lowB, repeat, from, color); vertex(b, highB, repeat, rows, color);
+    vertex(a, lowA, 0, from, color); vertex(b, highB, repeat, rows, color); vertex(a, highA, 0, rows, color);
   }
-  const spans = [];
+  const spans = [], upper = [];
   for (const ring of rings) {
     ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length], length = a.distanceTo(b);
@@ -69,9 +76,14 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
       if (length < 1.4 && !roofGrid || family === 'canopy') return;
       const bays = Math.max(1, Math.round(length / bayWidths[family]));
       if (roofGrid) quad(a, b, elevation(a.x, -a.y) - 0.15, elevation(b.x, -b.y) - 0.15, eave, eave, white, bays / 3, levels);
-      else quad(a, b, sill, sill, wallTop, wallTop, white, bays / 3, levels);
+      else if (shop) {
+        quad(a, b, sill, sill, sill + ground, sill + ground, white, bays / 3, 1);
+        if (levels > 1) upper.push([a, b, bays / 3]);
+      } else quad(a, b, sill, sill, wallTop, wallTop, white, bays / 3, levels);
     });
   }
+  const groundEnd = positions.length / 3;
+  for (const [a, b, repeat] of upper) quad(a, b, sill + ground, sill + ground, wallTop, wallTop, white, repeat, levels, 1);
   const wallVertices = positions.length / 3;
   for (const [a, b, length, exterior] of roofGrid ? [] : spans) {
     const bottomA = elevation(a.x, -a.y) - 0.15, bottomB = elevation(b.x, -b.y) - 0.15;
@@ -102,7 +114,9 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
     const outside = new THREE.Vector2(direction.y, -direction.x)
       .multiplyScalar(THREE.ShapeUtils.isClockWise(rings[0]) ? -1 : 1);
     const bays = Math.max(1, Math.round(length / bayWidths[family]));
-    const center = a.clone().lerp(b, (Math.floor(bays / 2) + 0.5) / bays);
+    // A shopfront's door bay is the middle of its three-bay texture repeat: the bay nearest the middle that is one in three.
+    const doorBay = shop ? Math.min(bays - 1, Math.max(0, Math.round(((bays - 1) / 2 - 1) / 3) * 3 + 1)) : Math.floor(bays / 2);
+    const center = a.clone().lerp(b, (doorBay + 0.5) / bays);
     const threshold = elevation(center.x, -center.y);
     const head = Math.min(wallTop, base + 2.45);
     function door(width, bottom, top, offset, color) {
@@ -135,7 +149,6 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
       const depth = new THREE.Vector2(direction.y, -direction.x)
         .multiplyScalar(THREE.ShapeUtils.isClockWise(rings[0]) ? -0.85 : 0.85);
       const bays = Math.max(1, Math.round(length / bayWidths.panel)), bay = length / bays;
-      const storey = (wallTop - sill) / levels;
       for (let k = 2; k < bays; k += 3) {
         const left = a.clone().addScaledVector(direction, (k + 0.12) * bay);
         const right = a.clone().addScaledVector(direction, (k + 0.88) * bay);
@@ -194,8 +207,8 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
     });
   }
   return {
-    start, wallEnd: wallVertices, end: positions.length / 3, surfaceStart, surfaceNormals,
-    family, seed, roofFinish, wallColor: finish.wall_color,
+    start, wallEnd: wallVertices, groundEnd, end: positions.length / 3, surfaceStart, surfaceNormals,
+    family, seed, roofFinish, wallColor: mappedColor(finish.wall_color) ? finish.wall_color : mappedColor(fabric.wall_color) ?? finish.wall_color,
     roofDeckY: flat ? eave - cap * .6 : eave, modeledRoof: !flat,
   };
 }
@@ -439,6 +452,20 @@ export function batchMesh({geometry, heightColors, material, heightMaterial, ass
     Object.assign(mesh.userData, {fabricMaterials: material, heightMaterial, colorAttributes: colors});
   }
   return mesh;
+}
+
+// A vertex colour attribute painting every entry of a batch mesh (walls and roof alike) with colorFor(feature),
+// as a Survey colour mode: ends are triangle ends, or vertexEnds (cumulative vertices) in an indexed batch.
+export function entryColors(mesh, colorFor) {
+  const {entries, ends, vertexEnds} = mesh.userData;
+  const array = new Float32Array(mesh.geometry.getAttribute('position').count * 3);
+  let first = 0;
+  entries.forEach((entry, i) => {
+    const last = vertexEnds ? vertexEnds[i] : ends[i] * 3, {r, g, b} = colorFor(entry.feature);
+    for (let k = first * 3; k < last * 3; k += 3) { array[k] = r; array[k + 1] = g; array[k + 2] = b; }
+    first = last;
+  });
+  return new THREE.BufferAttribute(array, 3);
 }
 
 // Positions of the triangles [first, last) of an index, three vertices each.

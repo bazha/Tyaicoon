@@ -135,7 +135,7 @@ def signs(context, scene, models):
             bool(signs.get("names")),
             models,
             inventory.get("osm_snapshot"),
-            fabric_of=fabric_preview(context),
+            fabric_of=fabric_preview(context, scene["buildings"]),
             form=signs.get("form", "city"),
             streets=signs.get("streets"),
             tiers=tuple(signs.get("tiers", (1, 2))),

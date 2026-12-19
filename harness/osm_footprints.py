@@ -18,6 +18,7 @@ from .geography_osm import (
     _tags,
     area_document,
 )
+from .osm_attributes import mapped_year
 
 
 def outlines(context):
@@ -118,6 +119,8 @@ def build_osm_footprints(context, surface=None, *, project=None, lidar_source=No
             props["finish"] = dict(finish, source=url)
         if floors:
             props.update(floors=floors, floors_source=url)
+        if year := mapped_year(tags):
+            props.update(year_built=year, year_source=url)
         if props["roof_shape"]:
             props["roof_source"] = url
         target = f"building-osm-{kind}-{key}"

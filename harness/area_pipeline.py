@@ -65,7 +65,7 @@ def geography(context, slots, args):
 
 @stage(
     "buildings",
-    version=1,
+    version=2,
     writes=("buildings", "_building_metrics"),
     attributes={"height_m": ("Per building", "height_status, height_method and height_source")},
 )
@@ -173,10 +173,10 @@ def assemble(context, slots, args):
         slots["clock"] = dict(latitude=(s + n) / 2, longitude=(w + e) / 2) | clock
 
 
-@stage("architecture", version=1, reads=(ALL,), writes=(ALL,))
+@stage("architecture", version=2, reads=(ALL,), writes=(ALL,))
 def architecture(context, slots, args):
     from .architecture import compile_architecture
-    from .building_fabric import assign_fabric
+    from .building_fabric import assign_fabric, fabric_metrics
     from .education import compile_education
     from .fountains import compile_fountains
     from .streetscape import compile_streetscapes
@@ -202,7 +202,8 @@ def architecture(context, slots, args):
         raise ValueError("A feature can have only one architectural treatment")
     if models:
         scene["architecture"] = models
-    scene["metrics"]["buildings"]["fabric_families"] = assign_fabric(context, scene["buildings"], models)
+    counts = assign_fabric(context, scene["buildings"], models)
+    scene["metrics"]["buildings"].update(fabric_metrics(scene["buildings"]["features"]), fabric_families=counts)
     compile_education(context, scene, models)
     compile_fountains(context, scene)
     slots.absorb(scene)

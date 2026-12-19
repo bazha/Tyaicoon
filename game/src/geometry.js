@@ -1427,12 +1427,15 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
             normalsStart = part.surfaceStart;
           }
           // One wall and one roof material for all fabric; facade and roof finish are texture array layers.
-          const [wallLayer, roofLayer] = fabric.layers(part.family, part.seed, part.roofFinish, part.wallColor);
+          // A shopfront's walls are two ranges, the ground floor and the storeys above it (building-fabric.js).
+          const groundEnd = part.groundEnd ?? part.wallEnd, split = groundEnd < part.wallEnd;
+          const [wallLayer, roofLayer, upperLayer] = fabric.layers(part.family, part.seed, part.roofFinish, part.wallColor, split);
           const entry = {feature, modeledRoof: part.modeledRoof};
           const options = {normals, normalsStart, heightColor};
           use('fabric');
-          batches.add(batches.batchFor(`wall|${assumed}`, 'fabric:wall', {assumed, role: 0, heightMaterial: 'heightVertex', layered: true}),
-            entry, source, part.start, part.wallEnd, {...options, layer: wallLayer});
+          const wallBatch = batches.batchFor(`wall|${assumed}`, 'fabric:wall', {assumed, role: 0, heightMaterial: 'heightVertex', layered: true});
+          batches.add(wallBatch, entry, source, part.start, groundEnd, {...options, layer: wallLayer});
+          if (split) batches.add(wallBatch, entry, source, groundEnd, part.wallEnd, {...options, layer: upperLayer});
           batches.add(batches.batchFor(`roof|${assumed}`, 'fabric:roof', {assumed, role: 1, heightMaterial: 'heightVertex', layered: true, simplify: true}),
             entry, source, part.wallEnd, part.end, {...options, layer: roofLayer});
           continue;

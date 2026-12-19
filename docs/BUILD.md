@@ -100,13 +100,92 @@ For a simple rectangular hall, use [`gabled_hall`](../harness/gabled_hall.py). T
 ]
 ```
 
+### Ordinary buildings
+
+Every footprint without an architectural model gets a `fabric` record. It names a renderer **family** (`plaster`, `brick`, `timber`, `panel`, `office`, `hall`, `shopfront`, `service` or `canopy`), a roof, the `rule` that chose the family and the `evidence` behind it: **Observed** (a mapped wall material), **Derived** (a mapped building type or supplied use), **Estimated** (context, size, form or age) or **Synthetic** (a fallback, nothing known). A fallback rule also sets `review: true`. Rules are data. The built-in set lives in [fabric_rules.json](../harness/fabric_rules.json). A city adds its own in `building_fabric_file`. Area rules come first, then city rules, then the built-in ones, and the first rule that matches wins.
+
+A rule reads these facts. A missing fact fails any condition that needs it, so a rule about the year never fires on a building without one.
+
+| Fact | Where it comes from |
+| --- | --- |
+| `kind` | The mapped building type. |
+| `use` | `properties.activity.use` when present, else `properties.use_hint.use`, else the mapped use the build stored as `properties.use`. An adapter that knows the use of a building (a premises register, say) sets `use_hint = {"use": ..., "evidence": ..., "source": ...}` in a stage before `architecture`. The vocabulary is the one in [osm_activity.py](../harness/osm_activity.py). |
+| `context` | The zone the building stands in (below), else `default_context`, else `mixed`. |
+| `wall` | The mapped `finish.wall_material`. |
+| `height_m`, `area_m2`, `floors` | The scene properties. |
+| `height_status` | The status the build gave the height: `Observed`, `Derived`, `Estimated` or `Synthetic`. A height from a mapped storey count or a size guess is not a measurement; a rule can tell (see the built-in small shop below). A building without the property has no `height_status`. |
+| `year`, `era` | `properties.year_built`, which the OpenStreetMap adapter fills from a `start_date` written as a year, month or day (`year_source` links the object). `era` is the first entry of the profile's `eras` that contains the year. |
+| `form`, `depth_m`, `length_m`, `attached` | Computed from the footprint and its neighbours by [building_form.py](../harness/building_form.py). `attached` is true when the footprint shares a wall of at least 2 m with a neighbour, whatever its form, and false otherwise; write it as a list, `"attached": [true]` or `"attached": [false]`. |
+
+The forms carry no regional meaning. `detached` is a small building touching no neighbour. `row` is a small building sharing a wall. `perimeter` shares walls with a larger neighbour or encloses a court (an interior ring), so it is part of a closed block edge. A `slab` is at most 16 m deep, at least three times as long as deep and fills 70 % of its rectangle. A freestanding slab is a `slab`, and so is a slab that touches its neighbours only at its short ends (a chain of slabs end to end): the shape decides, as long as the shared wall is no more than 2.5 times its depth (two end walls). A slab that shares a long side stays `perimeter`. A freestanding building is otherwise a `point` (as wide as long and 25 m or taller), a `big-box` (1,500 m2 or more and at most 12 m high) or else a `block`. A very large, low building that shares walls is also a `big-box`. The thresholds have named defaults and can be changed under `forms`, for example `{"forms": {"slab_max_depth_m": 18, "slab_end_contact_max_ratio": 2}}`.
+
+A short fictional profile for a town called Lindenmere shows the keys. Every key is optional.
+
+```json
+{
+  "default_context": "mixed",
+  "zones": [
+    {"context": "estate", "polygon": [[0.0008, 0.0008], [0.0012, 0.0008], [0.0012, 0.0012], [0.0008, 0.0012]]},
+    {
+      "context": "market", "bbox": [-0.0006, -0.0004, 0.0, 0.0004],
+      "note": "Hand-drawn around the market hall and its stalls", "source": "Field notes, 2026-12-01"
+    }
+  ],
+  "disable_rules": ["timber-small"],
+  "eras": [{"id": "early", "to": 1939}, {"id": "recent", "from": 1990}],
+  "forms": {"slab_max_depth_m": 18},
+  "variants": {
+    "early-terrace": {
+      "family": "plaster", "label": "Early terrace house", "roof": "gabled",
+      "palette": ["#d4c3a3", "#c9b79a"], "reference": "Survey photographs, 2026-12-01"
+    }
+  },
+  "rules": [
+    {
+      "id": "early-terrace",
+      "when": {"form": ["row"], "era": ["early"], "height_m": [null, 12]},
+      "variant": "early-terrace",
+      "evidence": "Estimated",
+      "reference": "Street survey of the old quarter"
+    },
+    {
+      "id": "corner-shop", "when": {"use": ["retail"], "area_m2": {"lt": 120}}, "family": "shopfront",
+      "evidence": "Derived", "after": "wall-brick", "note": "Placed after the mapped walls, so a mapped wall wins."
+    }
+  ],
+  "areas": {
+    "lindenmere": {"default": "mixed", "zones": [{"context": "timber", "bbox": [0.001, -0.001, 0.0015, 0.0]}], "rules": []}
+  }
+}
+```
+
+In `when`, a list means membership (`kind`, `use`, `context`, `form`, `era`, `wall`, `height_status`, and `attached` with `true` or `false`) and a pair means an inclusive range with `null` for an open end (`height_m`, `area_m2`, `floors`, `year`, `depth_m`, `length_m`). A range can also be an object with `gt`, `gte`, `lt` and `lte` when an edge must be exclusive. A `not_` prefix (`not_kind`) matches when the fact is missing or not in the list. All keys must hold. Each rule needs an `id`, an `evidence` and exactly one of `family` or `variant`. It can add a `roof` (a mapped roof shape still wins) and a `reference`. A variant gives a family, a label, a default roof and a palette. The wall colour is chosen from the palette by the building's id, so it is the same on every build, and a mapped colour still wins in the game. Zones are `bbox` ([west, south, east, north]) or `polygon` (longitude, latitude pairs). An area's own zones come first, then the city's `zones`, then the default. A zone and a rule can each carry a text `note`, and a zone a text `source`, for the reader of the file; the engine ignores them. A rule's `reference` is text as well. `"builtin_rules": false` drops the built-in set, so end your rules with one that has no `when`.
+
+**Override a built-in rule.** City rules are tried before the built-in ones, so a city rule that replaces a built-in rule would otherwise need guards (`not_kind`, `not_wall`) to keep what the built-in rules before it decide. Two keys avoid the guards.
+
+- `"disable_rules": ["<built-in id>", ...]` drops the named built-in rules (under an area, `areas.<id>.disable_rules`, only for that area). A city rule may reuse the id of a rule dropped for the whole city. An id that is not a built-in rule stops the build, and so does a profile that no longer has a rule without conditions to fall back on.
+- `"after": "<built-in id>"` on a city or area rule places it right after that built-in rule instead of before all of them, so the built-in rules in front of it still decide first. `"after": "wall-brick"` (the last of the mapped-wall rules) keeps the canopy and service kinds and every mapped wall ahead of the rule. A dropped rule keeps its place for `after`. Rules placed at the same rule stay in order, an area's before the city's. An unknown id stops the build.
+
+The built-in small-shop rules decide a retail or supermarket footprint under 400 m2. `shop-small` takes one under 9 m. `shop-small-unmeasured` also takes one under 13 m whose `height_status` is `Estimated` or `Synthetic`, because a height guessed from storeys or footprint size must not turn a small shop into a hall. A measured height of 9 m or more (status `Observed` or `Derived`) keeps the hall.
+
+Unknown keys, families, variants, forms, eras, height statuses, contexts that no zone or default assigns, unknown `disable_rules` or `after` ids and duplicate ids stop the build with an error that names the rule. The file and `fabric_rules.json` are cache dependencies, so editing either rebuilds the `architecture` stage. The `buildings` stage notes `year_built` and `year_source`. A host context without a `bbox` (a test, say) measures the forms at the latitude of the middle of the buildings' own extent. A scene built from a synthetic source reports every observed and estimated value as synthetic, evidence included.
+
+Check the result with the counts that the build stores next to `fabric_families` (`metrics.buildings.fabric_rules` and `fabric_evidence`) or with the review command.
+
+```sh
+./city fabric-review generated/my-district/scene.json
+./city fabric-review generated/my-district/scene.json --strict
+```
+
+It prints the buildings per rule, evidence, family, context and form, then lists every building a fallback decided, with its type, use, height, area, context and form. A district atlas works too. `--strict` exits with 1 while any building remains. A city without its own rules reaches the fallback often (every building no built-in rule recognises), so expect a long list and a failing `--strict` until you have written rules for its patterns; use it as a gate only once they exist. Write a rule for each pattern you recognised in the field notes, or record why the fallback stands. The city massing level applies the same rules to buildings outside the detailed scenes. It takes its zones from the massing file, so only `rules`, `variants`, `eras` and `forms` of the fabric file apply there. A variant's palette colour reaches the far city too (a mapped wall colour still wins, and a palette colour outside the far city's lightness and saturation bounds is held to them, as a mapped one is). A city that is already joined can adopt changed rules without rebuilding its districts with the [`fabric` pass of `./city refine`](REFINE.md).
+
 ### Choose the builders for your place
 
 The agent can select modules by adding files to the area profile. The filenames below are profile **keys**. Each value points to a local catalogue you prepare from the study. Start with one site, check its ID and evidence, then reuse the treatment where the same design occurs.
 
 | What the user recognises | Builder and profile key | Evidence to collect |
 | --- | --- | --- |
-| Roofs across an ordinary block | [Building fabric](../harness/building_fabric.py) runs by default, with optional `building_fabric_file` | Compare roof shape, ridge direction and materials for a representative sample. |
+| Roofs and walls across an ordinary block | [Building fabric](../harness/building_fabric.py) runs by default. Optional `building_fabric_file` adds [rules](#ordinary-buildings) for local types, ages and forms | Compare roof shape, ridge direction, materials, building types, ages and block forms for a representative sample. |
 | A tower, dome or civic building | [Architecture](../harness/architecture.py) · `architecture_file` | Start with the [example tower](../examples/harbor/architecture.json). Record dimensions, target ID and the view used to check it. |
 | A distinctive row of shops | [Streetscape](../harness/streetscape.py) · `streetscapes_file` | Identify the street-facing wall, frontage rhythm, entrances and upper floors. |
 | Schools and campuses | [Education](../harness/education.py) · `education_file` | Match representative exteriors to footprints and retain wings and courtyards. |

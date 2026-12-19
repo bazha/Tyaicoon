@@ -18,7 +18,8 @@ import {createNightStructures} from './night-structures.js';
 import {createCascades} from './cascades.js';
 import {TREE_CASCADE_LAYERS, TREE_LAYERS, treeOptions} from './vegetation.js';
 import {platformPicker} from './transport-stops.js';
-import {familyNames} from './fabric-materials.js';
+import {facadeName} from './fabric-materials.js';
+import {entryColors} from './building-fabric.js';
 import * as THREE from 'three';
 import { createCameraRig } from './camera-rig.js';
 import { resolveExperience } from './experience.js';
@@ -66,6 +67,10 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 
 const element = id => document.getElementById(id);
+// 'Color by facade evidence': the evidence status colours of the height mode; a rule that was a fallback stands out.
+const evidenceColors = Object.fromEntries(Object.entries(statuses).map(([status, {color}]) => [status, new THREE.Color(color)]));
+const reviewColor = new THREE.Color('#d6336c');
+const facadeEvidenceColor = fabric => fabric?.review ? reviewColor : evidenceColors[fabric?.evidence] ?? evidenceColors.Estimated;
 const params = new URLSearchParams(location.search);
 const sceneUrl = params.get('scene') || import.meta.env.VITE_DEFAULT_SCENE || citySettings.scene;
 const mapStatus = element('scene-status');
@@ -561,7 +566,9 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
     row('Education footprint', knownSource(properties.education.footprint));
   }
   if (properties.fabric) {
-    row('Facade model', familyNames[properties.fabric.family]);
+    row('Facade model', facadeName(properties.fabric));
+    const {rule, evidence: ruleEvidence, review} = properties.fabric;
+    if (rule) row('Facade rule', `${rule}${ruleEvidence ? ` (${ruleEvidence})` : ''}${review ? ', needs review' : ''}`);
     row('Appearance', 'Openings and unrecorded finishes are illustrative.');
     if (properties.finish) {
       row('Mapped wall color', properties.finish.wall_color);
@@ -2386,20 +2393,28 @@ async function loadViewer(data, baseUrl) {
 
   const fabricMeshes = model.buildings.filter(mesh => mesh.userData.fabricMaterials);
   // Height colours apply to the fabric batches of every loaded tile, including tiles that arrive later.
+  // 'Color by facade evidence' wins over height evidence; both swap in the vertex colour material.
   function applyHeightColors(buildings = model.buildings) {
-    const checked = element('height-colors').checked;
+    const facade = element('facade-colors')?.checked, checked = facade || element('height-colors').checked;
     for (const mesh of buildings) {
       if (!mesh.userData.fabricMaterials) continue;
       mesh.material = checked ? mesh.userData.heightMaterial : mesh.userData.fabricMaterials;
       const colors = mesh.userData.colorAttributes;
-      if (colors) mesh.geometry.setAttribute('color', checked ? colors.height : colors.fabric);
+      if (facade) mesh.geometry.setAttribute('color', mesh.userData.facadeColors ??= entryColors(mesh, feature => facadeEvidenceColor(feature.properties.fabric)));
+      else if (colors) mesh.geometry.setAttribute('color', checked ? colors.height : colors.fabric);
     }
   }
-  element('height-colors').addEventListener('change', () => {
+  // A host page may leave out the facade evidence control; the mode then stays off.
+  for (const id of ['height-colors', 'facade-colors']) element(id)?.addEventListener('change', () => {
     applyHeightColors();
     render();
   });
-  if (fabricMeshes.length) element('height-colors-label').hidden = false;
+  const showEvidenceLabels = () => {
+    element('height-colors-label').hidden = false;
+    const facadeLabel = element('facade-colors-label');
+    if (facadeLabel) facadeLabel.hidden = false;
+  };
+  if (fabricMeshes.length) showEvidenceLabels();
   const legend = element('legend');
   // Legend counts: manifest metrics for tiled scenes, the loaded features for a wrapped version 1 scene.
   const counts = Object.fromEntries(Object.keys(statuses).map(status => [status, 0]));
@@ -2452,7 +2467,7 @@ async function loadViewer(data, baseUrl) {
       selectMesh(null);
       element('inspection').textContent = 'The selected object’s tile has unloaded.';
     }
-    if (event.type === 'added' && event.record.result.buildingBatches?.some(mesh => mesh.userData.fabricMaterials)) element('height-colors-label').hidden = false;
+    if (event.type === 'added' && event.record.result.buildingBatches?.some(mesh => mesh.userData.fabricMaterials)) showEvidenceLabels();
     // A removed record has its box reset to the nominal tile box; use the built bounds kept on arrival.
     const box = event.type === 'added' ? event.record.box?.clone() : tileShadowBoxes.get(event.record) ?? event.record.box;
     if (event.type === 'added') tileShadowBoxes.set(event.record, box); else tileShadowBoxes.delete(event.record);

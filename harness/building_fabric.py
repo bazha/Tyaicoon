@@ -1,55 +1,486 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Assign illustrative architectural families without changing the source measurements."""
 
+import functools
 import json
-from collections import Counter
+import math
+import re
+from collections import Counter, namedtuple
+from pathlib import Path
 
 from shapely import affinity
-from shapely.geometry import LineString, shape
+from shapely.geometry import LineString, Point, Polygon, shape
+from shapely.prepared import prep
+
+from .building_form import FORMS, classify_forms
+from .building_form import thresholds as form_thresholds
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
 RESIDENTIAL = {"apartments", "residential", "dormitory", "house", "detached", "terrace", "semidetached_house"}
+FAMILIES = ("plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront")
+EVIDENCE = ("Observed", "Derived", "Estimated", "Synthetic")
+LISTS = ("kind", "use", "context", "form", "era", "wall", "height_status")
+BOOLEANS = ("attached",)
+RANGES = ("height_m", "area_m2", "floors", "year", "depth_m", "length_m")
+RULE_KEYS = {"id", "when", "family", "variant", "roof", "evidence", "review", "reference", "note", "after"}
+ZONE_KEYS = {"context", "bbox", "polygon", "note", "source"}
+VARIANT_KEYS = {"family", "label", "palette", "roof", "reference"}
+BOUNDS = ("gte", "gt", "lte", "lt")
+# The roof an archetype gets when nothing maps one and no rule or variant names one. A shopfront is a small
+# commercial building with a flat roof, and every family not listed here is flat as well.
+DEFAULT_ROOFS = {
+    "timber": "gabled",
+    "brick": "gabled",
+    "plaster": "hipped",
+    "service": "shed",
+    "shopfront": "flat",
+}
+BUILTIN_RULES = Path(__file__).with_name("fabric_rules.json")
+Rule = namedtuple("Rule", "id conditions family variant roof evidence review after")
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _condition(key, value, where, eras, contexts):
+    base = key.removeprefix("not_")
+    if base in BOOLEANS:
+        values = [value] if isinstance(value, bool) else value
+        if not isinstance(values, list) or not values or not all(isinstance(v, bool) for v in values):
+            raise ValueError(f"{where}: {key} must be a non-empty list of true and false")
+        return ("not_in" if key.startswith("not_") else "in", base, frozenset(values))
+    if base in LISTS:
+        values = [value] if isinstance(value, str) else value
+        if not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values):
+            raise ValueError(f"{where}: {key} must be a non-empty list of names")
+        if base == "form" and (bad := set(values) - set(FORMS)):
+            raise ValueError(f"{where}: unknown form {sorted(bad)[0]!r}")
+        if base == "era" and (bad := set(values) - set(eras)):
+            raise ValueError(f"{where}: unknown era {sorted(bad)[0]!r}")
+        if base == "height_status" and (bad := set(values) - set(EVIDENCE)):
+            raise ValueError(
+                f"{where}: unknown height status {sorted(bad)[0]!r}. Known: {', '.join(EVIDENCE)}"
+            )
+        if base == "context" and contexts is not None and not key.startswith("not_"):
+            if bad := set(values) - contexts:
+                raise ValueError(
+                    f"{where}: context {sorted(bad)[0]!r} is never assigned by a zone or a default"
+                )
+        return ("not_in" if key.startswith("not_") else "in", base, frozenset(values))
+    if key in RANGES:
+        if isinstance(value, list):
+            if len(value) != 2:
+                raise ValueError(f"{where}: {key} needs [from, to]")
+            bounds = dict(gte=value[0], lte=value[1])
+        elif isinstance(value, dict) and value and set(value) <= set(BOUNDS):
+            bounds = value
+        else:
+            raise ValueError(f"{where}: {key} must be [from, to] or an object with {', '.join(BOUNDS)}")
+        if any(v is not None and not _number(v) for v in bounds.values()):
+            raise ValueError(f"{where}: {key} bounds must be numbers or null")
+        lows = [bounds.get("gte"), bounds.get("gt")]
+        highs = [bounds.get("lte"), bounds.get("lt")]
+        if any(a is not None and b is not None and a > b for a in lows for b in highs):
+            raise ValueError(f"{where}: {key} range is empty")
+        return ("range", key, tuple(bounds.get(name) for name in BOUNDS))
+    raise ValueError(f"{where}: unknown condition {key!r}")
+
+
+def _text(value, where, key):
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{where}: {key} must be text")
+
+
+def _compile_rule(rule, source, eras=(), variants=None, contexts=None, anchors=None):
+    if not isinstance(rule, dict) or not isinstance(rule.get("id"), str) or not rule["id"]:
+        raise ValueError(f"{source}: every rule needs a text id")
+    where = f"{source} rule {rule['id']!r}"
+    if bad := set(rule) - RULE_KEYS:
+        raise ValueError(f"{where}: unknown key {sorted(bad)[0]!r}")
+    if ("family" in rule) == ("variant" in rule):
+        raise ValueError(f"{where}: give exactly one of family and variant")
+    if "family" in rule and rule["family"] not in FAMILIES:
+        raise ValueError(f"{where}: unknown family {rule['family']!r}. Known: {', '.join(FAMILIES)}")
+    if "variant" in rule and rule["variant"] not in (variants or {}):
+        raise ValueError(f"{where}: unknown variant {rule['variant']!r}")
+    if rule.get("evidence") not in EVIDENCE:
+        raise ValueError(f"{where}: evidence must be one of {', '.join(EVIDENCE)}")
+    if "roof" in rule:
+        _roof(rule["roof"], where)
+    for key in ("reference", "note"):
+        _text(rule.get(key), where, key)
+    if "after" in rule and (anchors is None or rule["after"] not in anchors):
+        known = (
+            ", ".join(sorted(anchors))
+            if anchors
+            else "none: the built-in rules are dropped or not allowed here"
+        )
+        raise ValueError(
+            f"{where}: after names {rule['after']!r}, which is not a built-in rule. Known: {known}"
+        )
+    if not isinstance(rule.get("when", {}), dict):
+        raise ValueError(f"{where}: when must be an object")
+    conditions = tuple(
+        _condition(key, value, where, eras, contexts) for key, value in sorted(rule.get("when", {}).items())
+    )
+    return Rule(
+        rule["id"],
+        conditions,
+        rule.get("family"),
+        rule.get("variant"),
+        rule.get("roof"),
+        rule["evidence"],
+        bool(rule.get("review")),
+        rule.get("after"),
+    )
+
+
+def _roof(value, where):
+    from .osm_attributes import ROOF_SHAPES
+
+    if value not in set(ROOF_SHAPES.values()):
+        raise ValueError(f"{where}: unknown roof {value!r}")
+
+
+@functools.lru_cache(maxsize=8)
+def _builtin(text):
+    document = json.loads(text)
+    return tuple(_compile_rule(rule, "built-in") for rule in document["rules"])
+
+
+def builtin_rules():
+    return _builtin(BUILTIN_RULES.read_text())
+
+
+def _holds(conditions, facts):
+    for op, key, arg in conditions:
+        value = facts.get(key)
+        if op == "not_in":
+            if value in arg:
+                return False
+        elif value is None:
+            return False
+        elif op == "in":
+            if value not in arg:
+                return False
+        else:
+            gte, gt, lte, lt = arg
+            if (
+                (gte is not None and value < gte)
+                or (gt is not None and value <= gt)
+                or (lte is not None and value > lte)
+                or (lt is not None and value >= lt)
+            ):
+                return False
+    return True
+
+
+def use_of(props):
+    """The use a rule can read: the register or activity use, else a host's use_hint, else the mapped use."""
+    for source in (props.get("activity"), props.get("use_hint")):
+        if isinstance(source, dict) and source.get("use") not in (None, "unknown"):
+            return source["use"]
+    value = props.get("use")
+    return value if isinstance(value, str) and value != "unknown" else None
+
+
+class _Zone:
+    def __init__(self, zone, where):
+        if (
+            not isinstance(zone, dict)
+            or not isinstance(zone.get("context"), str)
+            or ("bbox" in zone) == ("polygon" in zone)
+        ):
+            raise ValueError(f"{where}: a zone needs a context and either a bbox or a polygon")
+        if bad := set(zone) - ZONE_KEYS:
+            raise ValueError(f"{where}: unknown zone key {sorted(bad)[0]!r}")
+        for key in ("note", "source"):
+            _text(zone.get(key), where, key)
+        self.context = zone["context"]
+        self.note, self.source = zone.get("note"), zone.get("source")
+        self.bbox = self.polygon = None
+        if "bbox" in zone:
+            box = zone["bbox"]
+            if not isinstance(box, list) or len(box) != 4 or not all(_number(v) for v in box):
+                raise ValueError(f"{where}: bbox must be [west, south, east, north]")
+            if box[0] > box[2] or box[1] > box[3]:
+                raise ValueError(f"{where}: bbox is inverted")
+            self.bbox = box
+        else:
+            ring = zone["polygon"]
+            if (
+                not isinstance(ring, list)
+                or len(ring) < 3
+                or not all(isinstance(p, list) and len(p) == 2 and all(_number(v) for v in p) for p in ring)
+            ):
+                raise ValueError(f"{where}: polygon must be a list of at least three [lon, lat] points")
+            polygon = Polygon(ring)
+            if not polygon.is_valid or polygon.area == 0:
+                raise ValueError(f"{where}: polygon is not a valid area")
+            self.polygon = prep(polygon)
+
+    def covers(self, x, y):
+        if self.bbox:
+            return self.bbox[0] <= x <= self.bbox[2] and self.bbox[1] <= y <= self.bbox[3]
+        return self.polygon.covers(Point(x, y))
+
+
+class Profile:
+    """A city's fabric rules (the optional building_fabric_file) over the built-in set.
+
+    `contexts` lists extra context names a host assigns itself (the massing level), so rules may name them."""
+
+    def __init__(self, document=None, source="fabric profile", contexts=()):
+        document = document if document is not None else {}
+        if not isinstance(document, dict):
+            raise ValueError(f"{source}: expected a JSON object")
+        self.source = source
+        self.default_context = document.get("default_context", "mixed")
+        self.explicit_default = "default_context" in document
+        if not isinstance(self.default_context, str):
+            raise ValueError(f"{source}: default_context must be text")
+        self.builtin = builtin_rules() if document.get("builtin_rules", True) else ()
+        eras = document.get("eras", [])
+        self.eras = self._eras(eras, source)
+        self.thresholds = form_thresholds(document.get("forms"))
+        self.variants = self._variants(document.get("variants", {}), source)
+        self.zones = [_Zone(z, f"{source} zones[{i}]") for i, z in enumerate(document.get("zones", []))]
+        self.disabled = self._disabled(document.get("disable_rules", []), source, self.builtin)
+        areas = document.get("areas", {})
+        if not isinstance(areas, dict):
+            raise ValueError(f"{source}: areas must be an object")
+        self.areas = {}
+        for key, entry in areas.items():
+            where = f"{source} area {key!r}"
+            if not isinstance(entry, dict):
+                raise ValueError(f"{where}: expected an object")
+            zones = [_Zone(z, f"{where} zones[{i}]") for i, z in enumerate(entry.get("zones", []))]
+            self.areas[key] = dict(
+                default=entry.get("default"),
+                zones=zones,
+                raw=entry,
+                disabled=self._disabled(entry.get("disable_rules", []), where, self.builtin),
+            )
+        known = {self.default_context, *contexts, "mixed"}
+        known.update(z.context for z in self.zones)
+        for entry in self.areas.values():
+            known.update(z.context for z in entry["zones"])
+            known.update([entry["default"]] if entry["default"] else [])
+        for rule in self.builtin:
+            for op, key, names in rule.conditions:
+                if key == "context":
+                    known.update(names)
+        eras_known = [era["id"] for era in self.eras]
+
+        anchors = {r.id for r in self.builtin}
+
+        def compile_all(rules, where):
+            if not isinstance(rules, list):
+                raise ValueError(f"{where}: rules must be a list")
+            return tuple(_compile_rule(r, where, eras_known, self.variants, known, anchors) for r in rules)
+
+        self.city_rules = compile_all(document.get("rules", []), source)
+        self.area_rules = {
+            k: compile_all(e["raw"].get("rules", []), f"{source} area {k!r}") for k, e in self.areas.items()
+        }
+        self._chains = {}
+        for area in (None, *self.areas):
+            if not any(not r.conditions for r in self.rules_for(area)):
+                raise ValueError(
+                    f"{source}: no rule without conditions is left as a fallback"
+                    + (f" in area {area!r}" if area else "")
+                    + ". Add a final rule with no conditions"
+                    + (
+                        " (builtin_rules is false)"
+                        if not self.builtin
+                        else " (disable_rules removed the built-in one)"
+                    )
+                )
+        # A built-in rule a profile disables for the whole city leaves its id free for the rule that replaces it.
+        kept = [r for r in self.builtin if r.id not in self.disabled]
+        ids = [r.id for rules in (self.city_rules, *self.area_rules.values(), kept) for r in rules]
+        if duplicate := next((i for i in ids if ids.count(i) > 1), None):
+            raise ValueError(f"{source}: rule id {duplicate!r} is used twice")
+        self.needs_forms = any(
+            c[1] in {"form", "depth_m", "length_m", "attached"}
+            for rules in (self.city_rules, *self.area_rules.values(), self.builtin)
+            for r in rules
+            for c in r.conditions
+        )
+
+    @staticmethod
+    def _eras(eras, source):
+        if not isinstance(eras, list):
+            raise ValueError(f"{source}: eras must be a list")
+        seen = set()
+        for era in eras:
+            if (
+                not isinstance(era, dict)
+                or not isinstance(era.get("id"), str)
+                or set(era) - {"id", "from", "to"}
+            ):
+                raise ValueError(f"{source}: an era needs an id and optional from and to years")
+            if era["id"] in seen:
+                raise ValueError(f"{source}: era {era['id']!r} is defined twice")
+            seen.add(era["id"])
+            for bound in ("from", "to"):
+                if era.get(bound) is not None and not (
+                    isinstance(era[bound], int) and not isinstance(era[bound], bool)
+                ):
+                    raise ValueError(f"{source}: era {era['id']!r} {bound} must be a year")
+            if era.get("from") is not None and era.get("to") is not None and era["from"] > era["to"]:
+                raise ValueError(f"{source}: era {era['id']!r} ends before it starts")
+        return eras
+
+    @staticmethod
+    def _variants(variants, source):
+        if not isinstance(variants, dict):
+            raise ValueError(f"{source}: variants must be an object")
+        for key, variant in variants.items():
+            where = f"{source} variant {key!r}"
+            if not isinstance(variant, dict) or set(variant) - VARIANT_KEYS:
+                raise ValueError(f"{where}: expected an object with {', '.join(sorted(VARIANT_KEYS))}")
+            if variant.get("family") not in FAMILIES:
+                raise ValueError(f"{where}: unknown family {variant.get('family')!r}")
+            if "roof" in variant:
+                _roof(variant["roof"], where)
+            palette = variant.get("palette", [])
+            if not isinstance(palette, list) or not all(
+                isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in palette
+            ):
+                raise ValueError(f"{where}: palette must be a list of #rrggbb colours")
+        return variants
+
+    def era_of(self, year):
+        if year is None:
+            return None
+        for era in self.eras:
+            if (era.get("from") is None or year >= era["from"]) and (
+                era.get("to") is None or year <= era["to"]
+            ):
+                return era["id"]
+        return None
+
+    def context_of(self, area, x, y):
+        entry = self.areas.get(area)
+        for zone in (*(entry["zones"] if entry else ()), *self.zones):
+            if zone.covers(x, y):
+                return zone.context
+        return (entry and entry["default"]) or self.default_context
+
+    def known_context(self, area, x, y):
+        """The context a zone, an area default or a written `default_context` gives a point, else None: the profile
+        says nothing about it (context_of would answer with the implied default `mixed`)."""
+        entry = self.areas.get(area)
+        for zone in (*(entry["zones"] if entry else ()), *self.zones):
+            if zone.covers(x, y):
+                return zone.context
+        return (entry and entry["default"]) or (self.default_context if self.explicit_default else None)
+
+    @staticmethod
+    def _disabled(names, where, builtin):
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError(f"{where}: disable_rules must be a list of built-in rule ids")
+        known = {r.id for r in builtin}
+        if bad := next((n for n in names if n not in known), None):
+            listing = ", ".join(sorted(known)) or "none: the built-in rules are dropped"
+            raise ValueError(
+                f"{where}: disable_rules names {bad!r}, which is not a built-in rule. Known: {listing}"
+            )
+        return frozenset(names)
+
+    def rules_for(self, area):
+        """The rules in the order they are tried: those without `after` first (area, then city), then the built-in
+        rules less the disabled ones, each followed by the rules placed `after` it (area, then city). A disabled rule
+        keeps its place for `after`."""
+        if area not in self._chains:
+            own = (*self.area_rules.get(area, ()), *self.city_rules)
+            skipped = self.disabled | self.areas.get(area, {}).get("disabled", frozenset())
+            chain = [r for r in own if not r.after]
+            for builtin in self.builtin:
+                if builtin.id not in skipped:
+                    chain.append(builtin)
+                chain.extend(r for r in own if r.after == builtin.id)
+            self._chains[area] = tuple(chain)
+        return self._chains[area]
+
+    def facts(self, context, props, form=None):
+        year = props.get("year_built")
+        year = year if isinstance(year, int) and not isinstance(year, bool) else None
+        facts = dict(
+            kind=props.get("building_type"),
+            use=use_of(props),
+            context=context,
+            wall=(props.get("finish") or {}).get("wall_material"),
+            height_m=props.get("height_m"),
+            height_status=props.get("height_status"),
+            area_m2=props.get("footprint_area_m2"),
+            floors=props.get("floors"),
+            year=year,
+            era=self.era_of(year),
+        )
+        if form:
+            facts.update(
+                form=form["form"],
+                depth_m=form.get("depth_m"),
+                length_m=form.get("length_m"),
+                attached=form.get("attached"),
+            )
+        return facts
+
+    def decide(self, area, context, props, form=None, identifier=None):
+        facts = self.facts(context, props, form)
+        rule = next((r for r in self.rules_for(area) if _holds(r.conditions, facts)), None)
+        if rule is None:
+            raise ValueError(f"{self.source}: no fabric rule matches a building in context {context!r}")
+        variant = self.variants[rule.variant] if rule.variant else None
+        family = variant["family"] if variant else rule.family
+        height = props.get("height_m") or 0
+        roof = props.get("roof_shape") or rule.roof or (variant or {}).get("roof")
+        if not roof:
+            roof = DEFAULT_ROOFS.get(family, "flat")
+            if family in {"brick", "plaster"} and (height >= 21 or context in {"estate", "market", "office"}):
+                roof = "flat"
+        fabric = dict(family=family, context=context, roof=roof, rule=rule.id, evidence=rule.evidence)
+        if rule.review:
+            fabric["review"] = True
+        if form:
+            fabric["form"] = form["form"]
+        if variant:
+            fabric["variant"] = rule.variant
+            if variant.get("label"):
+                fabric["label"] = variant["label"]
+            if variant.get("palette") and identifier is not None:
+                from .city_classify import seed_for
+
+                fabric["wall_color"] = variant["palette"][
+                    seed_for(identifier) % len(variant["palette"])
+                ].lower()
+        return fabric
+
+
+def load_profile(document=None, source="fabric profile", contexts=()):
+    return Profile(document, source, contexts)
+
+
+def load_fabric_profile(context, contexts=()):
+    """The area or city profile named by building_fabric_file, else the built-in rules alone."""
+    path = context.config.get("building_fabric_file")
+    if not path:
+        return Profile(None, "built-in rules", contexts)
+    return Profile(json.loads(context.reference(path).read_text()), str(path), contexts)
 
 
 def family_for(context, kind, height, area):
-    if kind in {"roof", "carport"}:
-        return "canopy"
-    if kind in {"garage", "garages", "shed", "service", "hut", "outbuilding"} or area < 28:
-        return "service"
-    if kind in {"warehouse", "industrial", "hangar", "supermarket", "retail", "train_station"}:
-        return "hall"
-    if kind in {"office", "commercial", "hotel"} and (context == "office" or height >= 20):
-        return "office"
-    if context == "timber" and height <= 11 and area < 320:
-        return "timber"
-    if context in {"estate", "timber"} and (height >= 13 or kind == "apartments"):
-        return "panel"
-    if context == "office" and (height >= 15 or area >= 500):
-        # Large homes in an office quarter are plastered blocks with windows, not curtain walls.
-        return "plaster" if kind in RESIDENTIAL else "office"
-    if context in {"market", "station", "estate"} and height < 14 and area >= 450 and kind != "apartments":
-        return "hall"
-    return "plaster" if context in {"historic", "avenue"} else "brick"
+    return Profile().decide(None, context, dict(building_type=kind, height_m=height, footprint_area_m2=area))[
+        "family"
+    ]
 
 
-def fabric_decision(district, props):
+def fabric_decision(district, props, form=None, profile=None, identifier=None, area=None):
     """Family and roof of an ordinary building in a district context (also used by the city massing level)."""
-    family = family_for(district, props.get("building_type"), props["height_m"], props["footprint_area_m2"])
-    wall = props.get("finish", {}).get("wall_material")
-    if family not in {"service", "canopy"}:
-        family = {"wood": "timber", "glass": "office", "plaster": "plaster", "brick": "brick"}.get(
-            wall, family
-        )
-    roof = props.get("roof_shape")
-    if not roof:
-        roof = {"timber": "gabled", "brick": "gabled", "plaster": "hipped", "service": "shed"}.get(
-            family, "flat"
-        )
-        if family in {"brick", "plaster"} and (
-            props["height_m"] >= 21 or district in {"estate", "market", "office"}
-        ):
-            roof = "flat"
-    return {"family": family, "context": district, "roof": roof}
+    return (profile or Profile()).decide(area, district, props, form, identifier)
 
 
 def validate_roof_plan(feature, plan, latitude):
@@ -73,56 +504,66 @@ def validate_roof_plan(feature, plan, latitude):
             raise ValueError(f"Invalid roof installation on {feature['id']}")
 
 
-def fabric_preview(context):
-    """The fabric the fabric stage will assign a footprint (district zones and family rules; roof plans aside), for a
-    stage that runs before it and must match the game's facade (the business signs' wall strips)."""
-    path = context.config.get("building_fabric_file")
-    rules = json.loads(context.reference(path).read_text())["areas"] if path else {}
-    areas = rules.get(context.config["id"], {"default": "mixed"})
+def _latitude(context, features=()):
+    """The latitude forms and roof plans are measured at: the middle of the context's bbox. A minimal host context
+    with no bbox falls back to the middle of the features' own extent (0 for no features, which only a test has)."""
+    try:
+        bbox = context.bbox
+    except (AttributeError, KeyError):
+        bbox = None
+    if bbox:
+        return (bbox[1] + bbox[3]) / 2
+    bounds = [shape(feature["geometry"]).bounds for feature in features]
+    return (min(b[1] for b in bounds) + max(b[3] for b in bounds)) / 2 if bounds else 0.0
 
-    def fabric_of(feature):
-        point = shape(feature["geometry"]).representative_point()
-        district = next(
-            (
-                zone["context"]
-                for zone in areas.get("zones", [])
-                if zone["bbox"][0] <= point.x <= zone["bbox"][2]
-                and zone["bbox"][1] <= point.y <= zone["bbox"][3]
-            ),
-            areas["default"],
-        )
-        return fabric_decision(district, feature["properties"])
 
-    return fabric_of
+def _decide(profile, area, feature, forms):
+    point = shape(feature["geometry"]).representative_point()
+    district = profile.context_of(area, point.x, point.y)
+    return profile.decide(area, district, feature["properties"], forms.get(feature["id"]), feature["id"])
+
+
+def fabric_preview(context, buildings=None):
+    """The fabric the fabric stage will assign a footprint (district zones and fabric rules; roof plans aside), for a
+    stage that runs before it and must match the game's facade (the business signs' wall strips). Pass the scene's
+    buildings so the forms of their neighbours are known, as they are in the fabric stage."""
+    profile, area = load_fabric_profile(context), context.config["id"]
+    forms = (
+        classify_forms(buildings["features"], _latitude(context, buildings["features"]), profile.thresholds)
+        if buildings
+        else {}
+    )
+    return lambda feature: _decide(profile, area, feature, forms)
+
+
+def fabric_metrics(features):
+    """Counts of the families, deciding rules and evidence of the buildings that have a fabric record."""
+    fabrics = [f["properties"]["fabric"] for f in features if f["properties"].get("fabric")]
+    return dict(
+        fabric_families=dict(Counter(f["family"] for f in fabrics)),
+        fabric_rules=dict(sorted(Counter(f["rule"] for f in fabrics if f.get("rule")).items())),
+        fabric_evidence=dict(sorted(Counter(f["evidence"] for f in fabrics if f.get("evidence")).items())),
+    )
 
 
 def assign_fabric(context, buildings, architecture):
-    path = context.config.get("building_fabric_file")
-    rules = json.loads(context.reference(path).read_text())["areas"] if path else {}
-    areas = rules.get(context.config["id"], {"default": "mixed"})
+    profile, area = load_fabric_profile(context), context.config["id"]
     reviewed = {model["target"] for model in architecture}
     plans = {}
     if catalog := context.config.get("roof_plans_file"):
         document = json.loads(context.reference(catalog).read_text())
         plans = dict(document["buildings"])
+    latitude = _latitude(context, buildings["features"])
+    forms = classify_forms(buildings["features"], latitude, profile.thresholds)
     counts = Counter()
     for feature in buildings["features"]:
         if plan := plans.pop(feature["id"], None):
-            validate_roof_plan(feature, plan, (context.bbox[1] + context.bbox[3]) / 2)
+            validate_roof_plan(feature, plan, latitude)
             feature["properties"]["roof_plan"] = dict(plan, source=document["source"])
         if feature["id"] in reviewed:
             continue
-        props = feature["properties"]
-        footprint = shape(feature["geometry"])
-        point = footprint.representative_point()
-        district = areas["default"]
-        for zone in areas.get("zones", []):
-            w, s, e, n = zone["bbox"]
-            if w <= point.x <= e and s <= point.y <= n:
-                district = zone["context"]
-                break
-        props["fabric"] = fabric_decision(district, props)
-        counts[props["fabric"]["family"]] += 1
+        feature["properties"]["fabric"] = _decide(profile, area, feature, forms)
+        counts[feature["properties"]["fabric"]["family"]] += 1
     if plans:
         raise ValueError(f"Unmatched roof plans: {sorted(plans)}")
     return dict(counts)

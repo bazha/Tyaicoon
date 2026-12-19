@@ -21,12 +21,13 @@ Read companion paths relative to their manifest. When distributing output, keep 
 
 The bounding box uses west, south, east, north. GeoJSON positions use longitude, latitude. Building heights and terrain are metres. The local model frame uses **x east, y up, z south**. A building may extend beyond the district boundary.
 
-- `buildings.features` contains footprints, stable feature IDs and height evidence. A fabric record describes an ordinary building's family and roof.
+- `buildings.features` contains footprints, stable feature IDs and height evidence. A fabric record describes an ordinary building's family and roof, the `rule` and `evidence` behind the family, and optionally its `form`, `variant`, `label` and `wall_color`. `year_built` and `year_source` appear when the map gives a construction year. Older scenes without these keys remain valid.
 - `architecture` contains optional models. Join each `target` to a feature ID. Translate the model's local parts using its geographic `origin`.
 - `geography.features` includes roads, paths, crossings, platforms and water. Select by `properties.kind`.
 - Optional `hydrography.features` stores surfaces, channels, routes and piers in WGS84. A district or tiled scene can be inspected with `./city water`. See the [water guide](WATER.md) for evidence, geometry and seasonal behaviour.
 - `vegetation` and `land_cover` separate individual trees from surface polygons.
 - `terrain` stores a row-major elevation grid. `experience` records a suggested starting view and limits. `clock` is optional.
+- `geometry` is optional: viewer geometry settings copied from the configuration (`roof_detail`, `roof_tolerance_m`; see [the geometry audit](GEOMETRY-AUDIT.md#what-the-generator-does-about-it)).
 - `bench` is optional and not written by the build. Its `stops` list names the views that `?perf=report`, `?bench=1` and `game/scripts/bench.mjs` fly on a tiled scene (`name`, `lon`, `lat`, `distance_m`, `heading_deg`, `tilt_deg`, optional `hour`, the fields of `experience.home`). Without it a tiled scene gets a route derived from its home view. See [Bench stops](../game/README.md#bench-stops-on-a-tiled-scene).
 
 Read the status together with the method and source. **Observed** means a source recorded the attribute. **Derived** means it was calculated from evidence. **Estimated** marks an inference or uncertain measurement. **Synthetic** marks an invented input or fallback. A synthetic example uses OSM-style identifiers to exercise the parser. Its IDs do not refer to real mapped objects.
