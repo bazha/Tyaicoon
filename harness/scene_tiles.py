@@ -110,7 +110,6 @@ RENDER_ALLOWLIST = {
         "maxspeed:forward",
         "maxspeed:backward",
         "gauge_mm",
-        "tram",
         "sport",
         "pavingFinish.slab_m",
         "pavingFinish.bands",
@@ -907,7 +906,7 @@ def street_way(feature):
         p.get("osmType") == "way"
         and p.get("osmId") is not None
         and (
-            p["kind"] in {"road", "path", "rail"} or (p["kind"] == "bridge" and p.get("highway") == "footway")
+            p["kind"] in {"road", "path", "rail", "tram"} or (p["kind"] == "bridge" and p.get("highway") == "footway")
         )
         and feature["geometry"]["type"] == "LineString"
     ):

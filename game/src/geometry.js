@@ -601,8 +601,8 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
     road: { color: surface.asphalt, width: 4.5, offset: 0.62 },
     rail: { color: surface.rail, width: 3.2, offset: 0.25 },
     railHead: { color: surface.railHead, width: 0.115, offset: 0.34 },
-    // Street tram track (tram_rails): a paved bed just above the carriageway with two bright rail heads on it.
-    tramBed: { color: '#5f6365', width: 2.7, offset: 0.74 },
+    // Street tram track (kind "tram", tram_rails): a paved bed just above the carriageway, two bright rail heads on it.
+    tram: { color: '#5f6365', width: 2.7, offset: 0.74 },
     tramRail: { color: '#a7acae', width: 0.07, offset: 0.77 },
     path: { color: surface.paving, width: 1.5, offset: 0.95 },
     // A deck's road top is drawn as high above its deck profile as a street above the ground (road offset), so
@@ -619,7 +619,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
     geometry.computeVertexNormals();
     const user = {};
     if (kind === 'water') user.waterColor = true;
-    if (['path','road','plaza','tramBed','tramRail'].includes(kind)) user.lightingReceiver = 'ground';
+    if (['path','road','plaza','tram','tramRail'].includes(kind)) user.lightingReceiver = 'ground';
     out.mesh(geometry, material, {receiveShadow: kind !== 'water', castShadow: kind === 'bridge', user, ...picking});
   }
   function addCourt(feature) {
@@ -1011,8 +1011,8 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
       if (tunnel || feature.properties.standalone_deck || roadDecks.has(feature.properties.deck_outline_id) ||
           (kind === 'bridge' && structure === 'centerline' && namedDecks.has(name))) continue;
       if (!Object.hasOwn(landStyles, kind)) continue;
-      const tram = kind === 'rail' && feature.properties.tram;
-      const { offset, width: defaultWidth } = landStyles[tram ? 'tramBed' : kind];
+      const tram = kind === 'tram';
+      const { offset, width: defaultWidth } = landStyles[kind];
       if (architecture.has(feature.id)) {
         const roadDeck = roadDecks.get(feature.id);
         const deck = roadDeck ?? namedDecks.get(name) ?? elevation;
@@ -1057,7 +1057,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
         : kind === 'bridge' ? feature.properties.width ?? null : null);
       const roadWidth = Number.isFinite(mappedWidth) && mappedWidth > 0 ? mappedWidth : defaultWidth;
       const deckFinish = feature.properties.deck_axis && feature.properties.deck_lift_m && feature.properties.surface;
-      const output = kind === 'plaza' || deckFinish ? [] : positionsByKind[tram ? 'tramBed' : kind];
+      const output = kind === 'plaza' || deckFinish ? [] : positionsByKind[kind];
       for (const rings of polygons(feature.geometry)) {
         const shape = footprintShape(rings, project);
         if (!shape) continue;
@@ -1208,7 +1208,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
             const a = edge(start, -1), b = edge(start, 1), c = edge(end, -1), d = edge(end, 1);
             output.push(...a, ...b, ...c, ...b, ...d, ...c);
             const head = tram ? landStyles.tramRail : landStyles.railHead;
-            if (kind === 'rail' && feature.properties.gauge_mm > 0 && head.width >= dropBelow) {
+            if ((kind === 'rail' || tram) && feature.properties.gauge_mm > 0 && head.width >= dropBelow) {
               const railWidth = head.width;
               // The heads are centred at ±gauge/2. For a tram, gauge_mm is between the heads' inner faces.
               const gauge = feature.properties.gauge_mm / 1000 + (tram ? railWidth : 0);

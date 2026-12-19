@@ -149,7 +149,7 @@ def _occupied(buildings, geography, window, metres):
         p = feature["properties"]
         kind = p["kind"]
         if (
-            kind not in {"road", "path", "rail", "water", "plaza", "court", "platform"}
+            kind not in {"road", "path", "rail", "tram", "water", "plaza", "court", "platform"}
             or p.get("underground")
             or p.get("tunnel")
             or p.get("indoor")
@@ -164,7 +164,7 @@ def _occupied(buildings, geography, window, metres):
             width = (
                 (p.get("width_m") if kind == "water" else None)
                 or p.get("width")
-                or {"rail": 3.2, "water": 3.2, "platform": 2.4}.get(kind, 2)
+                or {"rail": 3.2, "tram": 2.7, "water": 3.2, "platform": 2.4}.get(kind, 2)
             )
             geom = geom.buffer(width / 2, cap_style="flat", join_style="round", quad_segs=3)
         if geom.geom_type in {"Polygon", "MultiPolygon"}:

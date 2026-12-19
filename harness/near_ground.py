@@ -58,7 +58,7 @@ ROAD_WIDTH = {
     "service": 4,
     "track": 3,
 }
-OTHER_WIDTH = {"path": 2.0, "rail": 3.2, "platform": 2.4, "crossing": 3.0}
+OTHER_WIDTH = {"path": 2.0, "rail": 3.2, "tram": 2.7, "platform": 2.4, "crossing": 3.0}
 BALLAST_HALF_M = 2.6  # ballast bed each side of a rail centre line (estimate)
 WATER_EDGE_M = 3.0  # wet bank strip beyond a water outline (estimate)
 CONTENT_MARGIN_M = 30.0  # tile ground beyond its content bounds that still gets classes
@@ -589,12 +589,12 @@ def tile_class_map(
         cls[holes] = nearest_fill(cls, mapped)[holes]
         status[holes] = ESTIMATED
         mapped |= holes
-    # Reserved: buildings, carriageways, paths, platforms, rails (their own geometry draws there).
+    # Reserved: buildings, carriageways, paths, platforms, rails and tram track (their own geometry draws there).
     lines, widths, polys = [], [], []
     for f in geography:
         p = f["properties"]
         kind = p.get("kind")
-        if kind not in ("road", "path", "rail", "platform", "crossing", "plaza", "court") or p.get("tunnel"):
+        if kind not in ("road", "path", "rail", "tram", "platform", "crossing", "plaza", "court") or p.get("tunnel"):
             continue
         if f["geometry"]["type"] == "LineString":
             width = p.get("width") or (

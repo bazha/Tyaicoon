@@ -472,19 +472,19 @@ def build_vectors(context):
             context.config.get("tram_rails")
             and tags.get("railway") == "tram"
             and tags.get("bridge") in {None, "no"}
+            and tags.get("tunnel") in {None, "no"}
         ):
-            # Street tram track: drawn as a paved bed with its two rail heads (geometry.js tramBed, tramRail), on the
-            # ground. Track on a bridge is left out: the bed follows the terrain, not a deck.
+            # Street tram track, its own kind "tram": a paved bed with two rail heads (geometry.js), on the ground.
+            # Track on a bridge or in a tunnel is left out: the bed follows the terrain, not a deck or a bore.
             coordinates = _coordinates(way, nodes)
             if len(coordinates) >= 2:
                 gauge = tags.get("gauge", "")
                 append(
                     "way",
                     way,
-                    "rail",
+                    "tram",
                     LineString(coordinates),
                     {"LineString"},
-                    tram=True,
                     gauge_mm=int(gauge) if gauge.isdigit() else 1435,
                     gauge_source="OSM gauge tag" if gauge.isdigit() else "Standard gauge (estimated)",
                     **_placement(tags),
