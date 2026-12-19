@@ -24,15 +24,16 @@ function seedFor(id) {
 // `dropBelow` (metres, HLOD parents): doors, balconies and roof plant narrower than this are left out; the
 // shell, roof and bands always stay (docs/MUNICIPAL.md). `roofGrid` (metres, far parents from L2 up, hlod.js): irregular
 // hips are cut on that grid, and each wall is one quad from the ground to the eave, without the plinth, trim, upstand,
-// entrance and balcony bands, which are under 1 m tall (REPORT.md section 21).
-export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {positions: [], uvs: [], colors: []}, uvOrigin = [0, 0], {dropBelow = 0, roofGrid = 0} = {}) {
+// entrance and balcony bands, which are under 1 m tall (REPORT.md section 21). `roofDetail` (leaf tiles, info.roofDetail,
+// fabric-roofs.js ROOF_DETAILS): a cheaper roof surface only, the walls, bands and doors stay as in the full leaf; parents ignore it.
+export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {positions: [], uvs: [], colors: []}, uvOrigin = [0, 0], {dropBelow = 0, roofGrid = 0, roofDetail = ''} = {}) {
   const {positions, uvs, colors} = out;
   const start = positions.length / 3;
   const {fabric, height_m: height, floors} = feature.properties;
   const {family, roof} = fabric;
   const seed = seedFor(feature.id);
   const flat = roof === 'flat';
-  const {rings, faces, faceSamples, ends, rise, axis, aboveEave, surfaceNormal, interior, clearance} = fabricRoof(shape, roof, height, {minGrid: roofGrid});
+  const {rings, faces, faceSamples, ends, rise, axis, aboveEave, surfaceNormal, interior, clearance} = fabricRoof(shape, roof, height, {minGrid: roofGrid, detail: roofGrid ? '' : roofDetail});
   const finish = feature.properties.finish ?? {};
   const plan = feature.properties.roof_plan;
   const roofFinish = plan?.finish ?? (finish.roof_material === 'roof_tiles' ? 'tile' : finish.roof_material ? 'metal'
@@ -204,9 +205,9 @@ function writeNormals(geometry, normals, start) {
 }
 
 // One mesh per footprint with groups [walls, roof]; kept for tests and for footprints with roof fittings.
-export function ordinaryBuilding(feature, shape, base, elevation, materials, uvOrigin = [0, 0]) {
+export function ordinaryBuilding(feature, shape, base, elevation, materials, uvOrigin = [0, 0], options = {}) {
   const out = {positions: [], uvs: [], colors: []};
-  const part = appendOrdinaryBuilding(feature, shape, base, elevation, out, uvOrigin);
+  const part = appendOrdinaryBuilding(feature, shape, base, elevation, out, uvOrigin, options);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(out.positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(out.uvs, 2));

@@ -137,6 +137,31 @@ function histogramMedian(counts, total) {
   return 10 ** (PX_FIRST_EXP + counts.length / PX_PER_DECADE);
 }
 
+// Triangle area in m2 in a quarter decade per bucket from 1e-6 (bucket 0 also holds smaller) to 1e4, for the median
+// triangle area of a group.
+const AREA_FIRST_EXP = -6, AREA_BUCKETS_PER_DECADE = 4, AREA_QUARTER_BUCKETS = 40;
+function areaQuarterBucket(area) {
+  if (!(area > 1e-6)) return 0;
+  return Math.min(AREA_QUARTER_BUCKETS - 1, Math.floor((Math.log10(area) - AREA_FIRST_EXP) * AREA_BUCKETS_PER_DECADE));
+}
+function areaQuarterMedian(counts, total) {
+  if (!total) return 0;
+  let seen = 0;
+  for (let i = 0; i < counts.length; i++) {
+    if (seen + counts[i] >= total / 2) {
+      const low = 10 ** (AREA_FIRST_EXP + i / AREA_BUCKETS_PER_DECADE), fraction = counts[i] ? (total / 2 - seen) / counts[i] : 0;
+      return low * 10 ** (fraction / AREA_BUCKETS_PER_DECADE);
+    }
+    seen += counts[i];
+  }
+  return 10 ** (AREA_FIRST_EXP + counts.length / AREA_BUCKETS_PER_DECADE);
+}
+
+// Distance sweep views (see sweepViews) carry this prefix. They count triangles under 1 px2 and 4 px2 only (no
+// histogram, no median) and never appear in the review tables or raise findings.
+export const SWEEP_PREFIX = 'sweep:';
+export const isSweepView = name => String(name).startsWith(SWEEP_PREFIX);
+
 // --- Vertex layout and welding ----------------------------------------------------------------------------
 
 function floatArray(array) {
@@ -221,13 +246,23 @@ function emptyRaw() {
     geometries: 0, indexedGeometries: 0, triangles: 0, vertices: 0, bytes: 0, indexBytes: 0,
     uniqueVertices: 0, indexSavingBytes: 0, degenerate: 0, area: 0, quantiseSavingBytes: 0,
     areaCounts: new Array(AREA_BUCKETS.length).fill(0), attributeBytes: {}, views: {},
-    reducible: null,
+    reducible: null, groups: {},
   };
 }
 
 function viewRaw(view) {
   return {pxPerM: pixelsPerMetre(view), distance: view.distance, tilt: view.tilt, heightPx: view.heightPx,
-    under1px: 0, under4px: 0, histogram: new Array(PX_BUCKETS).fill(0)};
+    under1px: 0, under4px: 0, histogram: isSweepView(view.name) ? null : new Array(PX_BUCKETS).fill(0)};
+}
+
+// A group of entries inside a category (building form, family, material): the same figures as a category, but
+// only what is cheap to sum. `buildings` counts entries (footprint parts) that wrote triangles.
+function emptyGroup() {
+  return {buildings: 0, triangles: 0, area: 0, areaCounts: new Array(AREA_QUARTER_BUCKETS).fill(0), views: {}};
+}
+
+function groupView(name) {
+  return {under1px: 0, under4px: 0, histogram: isSweepView(name) ? null : new Array(PX_BUCKETS).fill(0)};
 }
 
 function accumulate(raw, pack, options) {
@@ -258,7 +293,28 @@ function accumulate(raw, pack, options) {
   const views = (options.views ?? []).map(view => ({name: view.name, basis: viewBasis(view), scale2: pixelsPerMetre(view) ** 2}));
   for (const view of options.views ?? []) raw.views[view.name] ??= viewRaw(view);
   const counters = views.map(view => raw.views[view.name]);
+  const pixels = new Float64Array(views.length);
+  // Groups (options.groupRuns = {ends, dims: {dimension: [key per run]}}): run r is triangles [ends[r - 1], ends[r]);
+  // triangles after the last end are filed under 'unmapped'. Several dimensions partition the same triangles.
+  const runs = options.groupRuns ?? null;
+  const dimensions = runs ? Object.keys(runs.dims) : [];
+  const bounds = runs ? Array.from(runs.ends, end => Math.min(triangles, Math.max(0, Math.floor(end)))) : [];
+  if (runs) bounds.push(triangles);
+  let run = 0, open = null;
+  const openRun = () => {
+    open = dimensions.map(dimension => {
+      const key = run < runs.ends.length ? runs.dims[dimension][run] ?? 'unmapped' : 'unmapped';
+      const group = (raw.groups[dimension] ??= {})[key] ??= emptyGroup();
+      if (run < runs.ends.length) group.buildings++;
+      return {group, counters: views.map(view => group.views[view.name] ??= groupView(view.name))};
+    });
+  };
   for (let t = 0; t < triangles; t++) {
+    if (runs) {
+      let moved = false;
+      while (run < bounds.length - 1 && t >= bounds[run]) { run++; moved = true; }
+      if (moved || !open) openRun();
+    }
     const a = (index ? index[t * 3] : t * 3) * 3, b = (index ? index[t * 3 + 1] : t * 3 + 1) * 3, c = (index ? index[t * 3 + 2] : t * 3 + 2) * 3;
     const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
     const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
@@ -271,9 +327,24 @@ function accumulate(raw, pack, options) {
     for (let k = 0; k < views.length; k++) {
       const counter = counters[k];
       const px = degenerate ? 0 : area * views[k].scale2 * headingMeanDot(nx / twice, ny / twice, nz / twice, views[k].basis);
+      pixels[k] = px;
       if (px < 1) counter.under1px++;
       if (px < 4) counter.under4px++;
-      counter.histogram[pixelBucket(px)]++;
+      if (counter.histogram) counter.histogram[pixelBucket(px)]++;
+    }
+    if (open) {
+      const bucket = areaQuarterBucket(area);
+      for (const {group, counters: groupCounters} of open) {
+        group.triangles++;
+        group.area += area;
+        group.areaCounts[bucket]++;
+        for (let k = 0; k < views.length; k++) {
+          const counter = groupCounters[k], px = pixels[k];
+          if (px < 1) counter.under1px++;
+          if (px < 4) counter.under4px++;
+          if (counter.histogram) counter.histogram[pixelBucket(px)]++;
+        }
+      }
     }
   }
 
@@ -382,9 +453,10 @@ function finish(raw) {
       pxPerM: round(view.pxPerM, 4), distance: view.distance, tilt: view.tilt, heightPx: view.heightPx,
       under1px: view.under1px, under4px: view.under4px,
       shareUnder1px: triangles ? view.under1px / triangles : 0, shareUnder4px: triangles ? view.under4px / triangles : 0,
-      medianPx2: round(histogramMedian(view.histogram, triangles), 3), histogram: view.histogram.slice(),
+      ...(view.histogram ? {medianPx2: round(histogramMedian(view.histogram, triangles), 3), histogram: view.histogram.slice()} : {}),
     };
   }
+  if (Object.keys(raw.groups).length) out.groups = finishGroups(raw.groups);
   if (raw.reducible) {
     const {base} = raw.reducible;
     out.reducible = {
@@ -392,6 +464,31 @@ function finish(raw) {
       lossless: {errorM: LOSSLESS_ERROR_M, triangles: raw.reducible.lossless, saved: base - raw.reducible.lossless, share: base ? (base - raw.reducible.lossless) / base : 0},
       views: Object.fromEntries(Object.entries(raw.reducible.views).map(([name, v]) => [name, {errorM: round(v.errorM, 5), triangles: v.triangles, saved: base - v.triangles, share: base ? (base - v.triangles) / base : 0}])),
     };
+  }
+  return out;
+}
+
+// Groups of one category: {dimension: {key: {buildings, triangles, trianglesPerBuilding, area, medianAreaM2, areaCounts,
+// views[name]: {under1px, under4px, shareUnder1px, shareUnder4px, medianPx2?, histogram?}}}}, biggest group first.
+function finishGroups(groups) {
+  const out = {};
+  for (const [dimension, table] of Object.entries(groups)) {
+    out[dimension] = {};
+    for (const [key, g] of Object.entries(table).sort(([, a], [, b]) => b.triangles - a.triangles)) {
+      const {triangles, buildings} = g;
+      const views = {};
+      for (const [name, v] of Object.entries(g.views)) {
+        views[name] = {
+          under1px: v.under1px, under4px: v.under4px,
+          shareUnder1px: triangles ? v.under1px / triangles : 0, shareUnder4px: triangles ? v.under4px / triangles : 0,
+          ...(v.histogram ? {medianPx2: round(histogramMedian(v.histogram, triangles), 3), histogram: v.histogram.slice()} : {}),
+        };
+      }
+      out[dimension][key] = {
+        buildings, triangles, trianglesPerBuilding: buildings ? round(triangles / buildings, 1) : 0, area: round(g.area, 2),
+        medianAreaM2: Number(areaQuarterMedian(g.areaCounts, triangles).toPrecision(3)), areaCounts: g.areaCounts.slice(), views,
+      };
+    }
   }
   return out;
 }
@@ -420,23 +517,41 @@ export function auditGeometry(pack, options = {}) {
 }
 
 // Sum reports (of geometries, categories or leaves) into one.
-export function mergeReports(reports) {
+// `groups: false` leaves the building and material groups out (a total of categories has no meaningful groups).
+export function mergeReports(reports, {groups = true} = {}) {
   const raw = emptyRaw();
-  for (const report of reports) addReport(raw, report);
+  for (const report of reports) addReport(raw, report, groups);
   return finish(raw);
 }
 
-function addReport(raw, report) {
+function addReport(raw, report, withGroups = true) {
   for (const key of ['geometries', 'indexedGeometries', 'triangles', 'vertices', 'bytes', 'indexBytes', 'uniqueVertices', 'indexSavingBytes', 'degenerate', 'area', 'quantiseSavingBytes']) {
     raw[key] += report[key] ?? 0;
   }
   report.areaCounts.forEach((n, i) => { raw.areaCounts[i] += n; });
   for (const [name, bytes] of Object.entries(report.attributeBytes)) raw.attributeBytes[name] = (raw.attributeBytes[name] ?? 0) + bytes;
   for (const [name, view] of Object.entries(report.views)) {
-    const into = raw.views[name] ??= {pxPerM: view.pxPerM, distance: view.distance, tilt: view.tilt, heightPx: view.heightPx, under1px: 0, under4px: 0, histogram: new Array(PX_BUCKETS).fill(0)};
+    const into = raw.views[name] ??= {pxPerM: view.pxPerM, distance: view.distance, tilt: view.tilt, heightPx: view.heightPx, under1px: 0, under4px: 0, histogram: view.histogram ? new Array(PX_BUCKETS).fill(0) : null};
     into.under1px += view.under1px;
     into.under4px += view.under4px;
-    view.histogram.forEach((n, i) => { into.histogram[i] += n; });
+    view.histogram?.forEach((n, i) => { into.histogram[i] += n; });
+  }
+  if (withGroups) {
+    for (const [dimension, table] of Object.entries(report.groups ?? {})) {
+      for (const [key, g] of Object.entries(table)) {
+        const into = (raw.groups[dimension] ??= {})[key] ??= emptyGroup();
+        into.buildings += g.buildings;
+        into.triangles += g.triangles;
+        into.area += g.area;
+        g.areaCounts.forEach((n, i) => { into.areaCounts[i] += n; });
+        for (const [name, v] of Object.entries(g.views)) {
+          const view = into.views[name] ??= {under1px: 0, under4px: 0, histogram: v.histogram ? new Array(PX_BUCKETS).fill(0) : null};
+          view.under1px += v.under1px;
+          view.under4px += v.under4px;
+          v.histogram?.forEach((n, i) => { view.histogram[i] += n; });
+        }
+      }
+    }
   }
   if (report.reducible) {
     raw.reducible ??= {base: 0, lossless: 0, views: {}};
@@ -496,17 +611,38 @@ export function leafFootprint(result) {
   return {bytes, megabytes: round(bytes / 1048576, 1)};
 }
 
+// The runs of an item whose triangles are split into groups (see accumulate, options.groupRuns), or null.
+//   Building batches of the roofs and walls categories: options.entryGroups = {dimension: [key per tile-wide entry]}
+//   (the script builds it from the tile's source features, scripts/lib/audit-building-groups.mjs); item.entries maps
+//   the batch's runs to those entries.
+//   Landmarks: one dimension, 'material' (the batch's material key), one run per entry of the batch.
+function groupRunsOf(category, item, options) {
+  if ((category === 'roofs' || category === 'walls') && options.entryGroups && item.entries && item.ends) {
+    const dims = {};
+    for (const [dimension, keys] of Object.entries(options.entryGroups)) dims[dimension] = Array.from(item.entries, entry => keys[entry]);
+    return {ends: item.ends, dims};
+  }
+  if (category === 'landmarks') {
+    const material = String((Array.isArray(item.material) ? item.material[0] : item.material) ?? 'unknown').replace(/:\d+$/, '');
+    const ends = item.ends?.length ? item.ends : [Infinity];
+    return {ends, dims: {material: Array.from(ends, () => material)}};
+  }
+  return null;
+}
+
 // Audit of one leaf (a computeTile result): static geometry by category, then the instanced content estimated
-// from INSTANCE_TRIANGLES. Same options as auditGeometry.
+// from INSTANCE_TRIANGLES. Same options as auditGeometry, plus entryGroups (see groupRunsOf).
 export function auditTile(result, options = {}) {
   const raws = new Map();
-  const add = (category, pack, ends) => {
+  const add = (category, pack, ends, groupRuns = null) => {
     if (!pack?.attributes?.position) return;
     if (!raws.has(category)) raws.set(category, emptyRaw());
-    accumulate(raws.get(category), pack, ends ? {...options, ends} : {...options, ends: undefined});
+    accumulate(raws.get(category), pack, {...options, ends: ends || undefined, groupRuns});
   };
   for (const item of result.items ?? []) {
-    if (item.geometry) add(categoryOf(item), item.geometry, item.ends);
+    if (!item.geometry) continue;
+    const category = categoryOf(item);
+    add(category, item.geometry, item.ends, groupRunsOf(category, item, options));
   }
   const furniture = new Map();
   const streets = [[result.street, 'street'], ...(result.decks ?? []).map(deck => [deck.street, 'deck'])];
@@ -516,7 +652,7 @@ export function auditTile(result, options = {}) {
   }
   const categories = {};
   for (const [name, raw] of [...raws].sort(([a], [b]) => a.localeCompare(b))) categories[name] = finish(raw);
-  const total = mergeReports(Object.values(categories));
+  const total = mergeReports(Object.values(categories), {groups: false});
   const trees = (result.vegetation ?? []).reduce((sum, cell) => sum + (cell.n ?? 0), 0);
   const furnitureKinds = {};
   let furnitureTotal = 0;
@@ -582,6 +718,8 @@ export function summarize(tiles, options = {}) {
   })).sort((a, b) => b.triangles - a.triangles).slice(0, options.top ?? 10);
   const summary = {leaves: tiles.length, budgets, total, categories, instanced: {trees, furniture}, heaviest, findings: []};
   summary.findings = findingsFor(summary, tiles, budgets);
+  summary.waste = wasteRanking(summary, options.wasteTop ?? 20);
+  if (options.sweep) summary.sweep = sweepTable(summary, options.sweep);
   return summary;
 }
 
@@ -617,7 +755,7 @@ function findingsFor(summary, tiles, budgets) {
           message: `${name}: ${count(v.saved)} of ${count(c.triangles)} triangles (${pct(v.share)}) are wasted at ${view} (error under half a pixel, ${(v.errorM * 100).toFixed(1)} cm).`});
       }
     }
-    for (const [view, v] of Object.entries(c.views)) {
+    for (const [view, v] of Object.entries(c.views).filter(([name]) => !isSweepView(name))) {
       if (v.under1px >= budgets.subPixelMinTriangles && v.shareUnder1px >= budgets.subPixelShare) {
         add({category: name, metric: `views.${view}.shareUnder1px`, value: v.shareUnder1px, threshold: budgets.subPixelShare, rung: 'LOD or impostor',
           saving: {triangles: v.under1px}, remedy: 'Choose the LOD or an impostor by projected size: triangles under one pixel add vertex cost and shimmer and no detail.',
@@ -652,10 +790,118 @@ function findingsFor(summary, tiles, budgets) {
   return findings.sort((a, b) => b.impact - a.impact);
 }
 
+// --- Wasted triangles -------------------------------------------------------------------------------------------
+
+// Group dimensions that take part in the ranking. 'family' is left out: it partitions the same triangles as 'form', so
+// listing both would count the roofs twice.
+export const WASTE_DIMENSIONS = Object.freeze(['form', 'material']);
+
+// Categories and their groups, at each review view, ranked by the absolute number of triangles under 1 px2 (not the
+// share), so the biggest absolute waste comes first. Rows overlap (a group is part of its category): do not add them up.
+// Row: {scope: 'category'|'group', category, dimension?, group?, view, triangles, under1px, shareUnder1px, medianPx2,
+//       shareOfViewUnder1px (of all triangles under 1 px2 at that view)}.
+function wasteRanking(summary, top) {
+  const rows = [];
+  const push = (scope, category, dimension, group, view, stats, triangles) => {
+    const all = summary.total.views[view]?.under1px ?? 0;
+    rows.push({scope, category, ...(dimension ? {dimension, group} : {}), view, triangles, under1px: stats.under1px,
+      shareUnder1px: triangles ? stats.under1px / triangles : 0, medianPx2: stats.medianPx2 ?? null,
+      shareOfViewUnder1px: all ? stats.under1px / all : 0});
+  };
+  for (const [category, c] of Object.entries(summary.categories)) {
+    for (const [view, v] of Object.entries(c.views)) if (!isSweepView(view)) push('category', category, null, null, view, v, c.triangles);
+    for (const dimension of WASTE_DIMENSIONS) {
+      for (const [key, g] of Object.entries(c.groups?.[dimension] ?? {})) {
+        for (const [view, v] of Object.entries(g.views)) if (!isSweepView(view)) push('group', category, dimension, key, view, v, g.triangles);
+      }
+    }
+  }
+  return rows.filter(row => row.under1px > 0).sort((a, b) => b.under1px - a.under1px).slice(0, top);
+}
+
+// --- Distance sweep -----------------------------------------------------------------------------------------------
+
+export const DEFAULT_SWEEP_DISTANCES = Object.freeze([300, 600, 900, 1500, 2500, 4000, 6000]);
+
+// sweep: {distances: [m], profiles: [{name, heightPx}], tilt (deg), fovDeg?}. One view per profile and distance, named
+// `sweep:<profile>:<distance>`; pass them to auditTile next to the review views (the audit machinery is the same).
+export function sweepViews(sweep) {
+  return sweep.profiles.flatMap(profile => sweep.distances.map(distance => ({
+    name: `${SWEEP_PREFIX}${profile.name}:${distance}`, distance, tilt: sweep.tilt, heightPx: profile.heightPx, fovDeg: sweep.fovDeg ?? DEFAULT_FOV_DEG,
+  })));
+}
+
+// The sweep as data: per profile, rows for the total, every category and the groups of the sweep dimensions, each with the
+// triangles under 1 px2 and 4 px2 at every distance. Group rows are limited to groups of at least 0.5 percent of all triangles.
+function sweepTable(summary, sweep) {
+  const fovDeg = sweep.fovDeg ?? DEFAULT_FOV_DEG;
+  const profiles = {};
+  for (const profile of sweep.profiles) {
+    const read = (stats, triangles, label) => ({
+      ...label, triangles,
+      at: sweep.distances.map(distance => {
+        const v = stats?.[`${SWEEP_PREFIX}${profile.name}:${distance}`];
+        return {distance, under1px: v?.under1px ?? 0, under4px: v?.under4px ?? 0,
+          shareUnder1px: v?.shareUnder1px ?? 0, shareUnder4px: v?.shareUnder4px ?? 0};
+      }),
+    });
+    const rows = [read(summary.total.views, summary.total.triangles, {category: 'total'})];
+    for (const [category, c] of Object.entries(summary.categories)) {
+      rows.push(read(c.views, c.triangles, {category}));
+      for (const dimension of WASTE_DIMENSIONS) {
+        for (const [group, g] of Object.entries(c.groups?.[dimension] ?? {})) {
+          if (g.triangles >= 0.005 * summary.total.triangles) rows.push(read(g.views, g.triangles, {category, dimension, group}));
+        }
+      }
+    }
+    profiles[profile.name] = {heightPx: profile.heightPx, rows};
+  }
+  return {tilt: sweep.tilt, fovDeg, distances: [...sweep.distances], profiles};
+}
+
+const DIMENSION_LABELS = {form: 'building form (roof form; ":irregular" marks irregular hips)', family: 'building family', material: 'material'};
+
+// One table per category and dimension that has groups: buildings (entries), triangles, triangles per building, median
+// triangle area and the share (and count) under 1 px2 at each review view.
+function groupTables(summary, views) {
+  const lines = [];
+  for (const [category, c] of Object.entries(summary.categories)) {
+    for (const [dimension, table] of Object.entries(c.groups ?? {})) {
+      lines.push('', `### ${category} by ${DIMENSION_LABELS[dimension] ?? dimension}`, '');
+      const header = ['Group', 'Buildings', 'Triangles', 'Share', 'Triangles/building', 'Median triangle m2', ...views.map(v => `<1 px2 ${v}`)];
+      lines.push(`| ${header.join(' | ')} |`, `|${' --- |'.repeat(header.length)}`);
+      for (const [key, g] of Object.entries(table)) {
+        lines.push(`| ${[key, count(g.buildings), count(g.triangles), pct(c.triangles ? g.triangles / c.triangles : 0), g.trianglesPerBuilding, g.medianAreaM2,
+          ...views.map(v => g.views[v] ? `${pct(g.views[v].shareUnder1px)} (${count(g.views[v].under1px)})` : '')].join(' | ')} |`);
+      }
+    }
+  }
+  return lines;
+}
+
+// The distance sweep: per profile, the triangles under 1 px2 and then under 4 px2 at every distance, as count (share).
+// Rows: the total, categories with at least 0.5 percent of the triangles, and the groups the data holds.
+function sweepMarkdown(sweep) {
+  const lines = ['', '## Distance sweep', '',
+    `Triangles whose projected area is under 1 px2 (then under 4 px2) when the camera looks at the scene from each distance, at the home tilt of ${sweep.tilt} deg and a field of view of ${sweep.fovDeg} deg. All content is taken to be at the look-at distance (see the limits in docs/GEOMETRY-AUDIT.md). Cells read count (share of the row's triangles).`];
+  for (const [name, profile] of Object.entries(sweep.profiles)) {
+    const rows = profile.rows.filter(r => r.category === 'total' || r.triangles >= 0.005 * profile.rows[0].triangles);
+    for (const [label, count1, share1] of [['under 1 px2', 'under1px', 'shareUnder1px'], ['under 4 px2', 'under4px', 'shareUnder4px']]) {
+      lines.push('', `### ${name} (${profile.heightPx} px tall), ${label}`, '');
+      const header = ['Row', 'Triangles', ...sweep.distances.map(d => `${d} m`)];
+      lines.push(`| ${header.join(' | ')} |`, `|${' --- |'.repeat(header.length)}`);
+      for (const r of rows) {
+        lines.push(`| ${[r.group ? `${r.category} / ${r.group}` : r.category, count(r.triangles), ...r.at.map(a => `${count(a[count1])} (${pct(a[share1])})`)].join(' | ')} |`);
+      }
+    }
+  }
+  return lines;
+}
+
 // A human table of a summary (check-triangles.mjs --markdown).
 export function markdownReport(summary, {title = 'Geometry audit', context = []} = {}) {
   const lines = [`# ${title}`, '', ...context, ''];
-  const views = Object.keys(summary.total.views);
+  const views = Object.keys(summary.total.views).filter(name => !isSweepView(name));
   lines.push(`Leaves audited: ${summary.leaves}. Static triangles: ${count(summary.total.triangles)}, vertices ${count(summary.total.vertices)}, ${mb(summary.total.bytes)} of geometry.`, '');
   if (views.length) {
     lines.push('Views (pixels per metre, tilt from vertical):', '');
@@ -673,6 +919,7 @@ export function markdownReport(summary, {title = 'Geometry audit', context = []}
     ...views.map(v => pct(c.views[v]?.shareUnder1px ?? 0)), ...(reducible ? [pct(c.reducible?.lossless.share ?? 0)] : []), (c.bytes / 1048576).toFixed(1)];
   for (const [name, c] of Object.entries(summary.categories)) lines.push(`| ${row(name, c, c.shareOfTriangles).join(' | ')} |`);
   lines.push(`| ${row('**total**', summary.total, 1).join(' | ')} |`);
+  lines.push(...groupTables(summary, views));
   const {trees, furniture} = summary.instanced;
   lines.push('', '## Instanced content (estimated, not in the position arrays)', '',
     `- Trees: ${count(trees.count)}. Triangles if all drawn near ${count(trees.triangles.near)}, mid ${count(trees.triangles.mid)}, impostor ${count(trees.triangles.impostor)}.`,
@@ -680,6 +927,13 @@ export function markdownReport(summary, {title = 'Geometry audit', context = []}
   lines.push('', '## Findings', '');
   if (!summary.findings.length) lines.push('No budget exceeded.');
   summary.findings.forEach((f, i) => lines.push(`${i + 1}. **${f.rung}** (${f.category}, ${f.metric}): ${f.message} Saving: ${[f.saving.triangles ? `${count(f.saving.triangles)} triangles` : '', f.saving.bytes ? mb(f.saving.bytes) : ''].filter(Boolean).join(', ') || 'none estimated'}. Remedy: ${f.remedy}`));
+  if (summary.waste?.length) {
+    lines.push('', '### Wasted triangles, largest first', '',
+      'Triangles under 1 px2 by absolute count, per category and group at each review view. A group is part of its category, so rows overlap: do not add them up.', '',
+      '| # | Category | Group | View | Under 1 px2 | Share of its triangles | Median px2 | Share of all under 1 px2 at the view |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
+    summary.waste.forEach((w, i) => lines.push(`| ${i + 1} | ${w.category} | ${w.group ? `${w.dimension}: ${w.group}` : '(whole category)'} | ${w.view} | ${count(w.under1px)} | ${pct(w.shareUnder1px)} of ${count(w.triangles)} | ${w.medianPx2 ?? ''} | ${pct(w.shareOfViewUnder1px)} |`));
+  }
+  if (summary.sweep) lines.push(...sweepMarkdown(summary.sweep));
   lines.push('', '## Heaviest leaves', '', '| Leaf | Triangles | Vertices | MB | Trees | Top category |', '| --- | --- | --- | --- | --- | --- |');
   for (const leaf of summary.heaviest) lines.push(`| ${leaf.key} | ${count(leaf.triangles)} | ${count(leaf.vertices)} | ${leaf.megabytes} | ${count(leaf.trees)} | ${leaf.topCategory} |`);
   return lines.join('\n') + '\n';

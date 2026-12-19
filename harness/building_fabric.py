@@ -2,11 +2,11 @@
 """Assign illustrative architectural families without changing the source measurements."""
 
 import json
-import math
 from collections import Counter
 
 from shapely import affinity
 from shapely.geometry import LineString, shape
+from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
 RESIDENTIAL = {"apartments", "residential", "dormitory", "house", "detached", "terrace", "semidetached_house"}
 
@@ -53,10 +53,10 @@ def fabric_decision(district, props):
 
 
 def validate_roof_plan(feature, plan, latitude):
-    scale_x = 111320 * math.cos(math.radians(latitude))
+    scale_x = metres_per_degree_lon(latitude)
 
     def metres(geometry):
-        return affinity.scale(geometry, xfact=scale_x, yfact=111132, origin=(0, 0))
+        return affinity.scale(geometry, xfact=scale_x, yfact=METRES_PER_DEGREE_LAT, origin=(0, 0))
 
     footprint = metres(shape(feature["geometry"]))
     for run in plan["runs"]:

@@ -31,6 +31,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, METRES_PER_DEGREE_LON_EQUATOR as METRES_LON_EQUATOR
 
 MAGIC = b"VTFT"
 VERSION = 1
@@ -50,7 +51,6 @@ CLASS_ORDER = (
     "residential",
     "living_street",
 )
-METRES_LON_EQUATOR, METRES_LAT = 111320.0, 111132.0  # the game's equirectangular frame (scene_tiles.Frame)
 
 # traffic-demand.js demandScale fallbacks, used when the profile does not set ambientDemand.
 DEMAND_FALLBACK = {"serviceAccess": 0.008, "localAccess": 0.08, "localThrough": 0.45}

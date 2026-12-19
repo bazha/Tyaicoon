@@ -15,6 +15,7 @@ import json
 import math
 from collections import Counter, defaultdict
 from pathlib import Path
+from .geo import METRES_PER_DEGREE_LON_EQUATOR
 
 STATUSES = ("documented", "observed", "derived", "estimated")
 TARGETS = ("facade", "crown", "signage", "railing", "underside")
@@ -164,7 +165,7 @@ def deduplicate(records, merge_m=40):
             lat = math.radians(r["point"][1])
             near = any(
                 math.hypot(
-                    (b["point"][0] - r["point"][0]) * 111320 * math.cos(lat),
+                    (b["point"][0] - r["point"][0]) * METRES_PER_DEGREE_LON_EQUATOR * math.cos(lat),
                     (b["point"][1] - r["point"][1]) * 110540,
                 )
                 < merge_m
@@ -348,7 +349,7 @@ def osm_candidates(path, boundary, profile):
 
 def _local_area(geom):
     lat = geom.representative_point().y
-    return geom.area * (111320 * math.cos(math.radians(lat))) * 110540
+    return geom.area * (METRES_PER_DEGREE_LON_EQUATOR * math.cos(math.radians(lat))) * 110540
 
 
 def candidates(osm_buildings, structures, footprints, decks, districts, landmarks=()):

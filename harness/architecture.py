@@ -8,6 +8,7 @@ import re
 from shapely.geometry import Point, Polygon, shape
 
 from .geography_osm import _coordinates, _tags, area_document
+from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
 
 def _number(value):
@@ -105,7 +106,7 @@ def compile_architecture(context, buildings, geography):
         recipes.update(LANDMARKS())
     features = {f["id"]: f for layer in (buildings, geography) for f in layer["features"]}
     _, south, _, north = context.bbox
-    metres_lon = 111320 * math.cos(math.radians((south + north) / 2))
+    metres_lon = metres_per_degree_lon((south + north) / 2)
     result = []
     targets = set()
     osm = None
@@ -123,7 +124,7 @@ def compile_architecture(context, buildings, geography):
         lon, lat = footprint.centroid.coords[0]
 
         def local(coords):
-            return [[(x - lon) * metres_lon, (lat - y) * 111132] for x, y in coords]
+            return [[(x - lon) * metres_lon, (lat - y) * METRES_PER_DEGREE_LAT] for x, y in coords]
 
         ring = local(footprint.coords if point_model else footprint.exterior.coords)
         x, z = zip(*ring)
@@ -160,7 +161,7 @@ def compile_architecture(context, buildings, geography):
             frame["carriageway_width_m"] = feature["properties"]["carriageway_width_m"]
         if spec["recipe"] in DECK_RECIPES:
             def geographic(point):
-                return [lon + point[0] / metres_lon, lat - point[1] / 111132]
+                return [lon + point[0] / metres_lon, lat - point[1] / METRES_PER_DEGREE_LAT]
 
             FIT_DECK(frame, feature, geography["features"], local, geographic)
         frame["part_rings"], frame["part_attributes"] = {}, {}

@@ -29,10 +29,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
+from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, metres_per_degree_lon
 
 ROOT = Path(__file__).absolute().parents[1]
 CONFIG = ROOT / "configs" / "near-ground.json"
-METRES_LAT = 111132.0
 MAGIC = b"NGC1"
 HEADER = struct.Struct("<4sBBHHBBff")  # magic, version, cell_m, n, tint_n, tint_cell_m, reserved, x0, z0
 RESERVED, OBSERVED, DERIVED, ESTIMATED = 0, 1, 2, 3
@@ -97,7 +97,7 @@ class Frame:
 
     def __init__(self, origin):
         self.lon0, self.lat0 = origin
-        self.mlon = 111320.0 * math.cos(math.radians(self.lat0))
+        self.mlon = metres_per_degree_lon(self.lat0)
 
     def unproject(self, x, z):
         return self.lon0 + x / self.mlon, self.lat0 - z / METRES_LAT

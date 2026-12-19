@@ -24,6 +24,7 @@ from shapely.geometry import LineString, Point, box, mapping, shape
 from .atlas_io import read_detail
 from .buildings import _as_polygon
 from .context import ROOT, area, write_json
+from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, METRES_PER_DEGREE_LON_EQUATOR as METRES_LON_EQUATOR
 
 VERSION = 3
 KIND = "city-tiles"
@@ -31,8 +32,6 @@ TILE_SIZE_M = 500
 CONTEXT_RADIUS_M = 30
 # transport-stops.js curbFrame looks for the nearest road within 38 m of a stop.
 PLATFORM_CONTEXT_RADIUS_M = 40
-METRES_LAT = 111132
-METRES_LON_EQUATOR = 111320
 COMPRESSED_BUDGET = 1.5 * 1024 * 1024
 # Radius queries run from these owned features (street-space.js, vegetation.js) ...
 QUERY_KINDS = {"road", "path", "platform", "crossing", "signal", "sign"}
@@ -589,7 +588,7 @@ def terrain_weld_sampler(terrain, detail, frame):
             )
             / 100
         )
-        mx = 111320 * math.cos((s + n) * math.pi / 360)
+        mx = METRES_LON_EQUATOR * math.cos((s + n) * math.pi / 360)
         distance = min((lon - w) * mx, (e - lon) * mx, (lat - s) * METRES_LAT, (n - lat) * METRES_LAT)
         t = min(1, distance / detail["fade_m"])
         return h + (z - h) * t * t * (3 - 2 * t)

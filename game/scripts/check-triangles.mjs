@@ -7,12 +7,16 @@
 // walls, landmarks, ground, plazas, bridges and tunnels, street surfaces by kind), welding and degenerate figures,
 // the projected pixel-area distribution at each view, with --simplify what meshoptimizer's simplifier could remove
 // (lossless at 1 mm and at half a pixel at the views, borders locked per entry), and the instanced trees and
-// street furniture estimated from the constants in geometry-audit.js.
+// street furniture estimated from the constants in geometry-audit.js. Roofs and walls are also split by the roof form and
+// family of each building, with the irregular hips apart (scripts/lib/audit-building-groups.mjs), and landmarks by material.
 //   node game/scripts/check-triangles.mjs --scene <bundle dir or scene.json>
 //        [--center lon,lat --radius m | --leaves c,r;c,r | all]
 //        [--views name:distance_m,tilt_deg,heightPx[,fovDeg];...]    default: home-desktop, home-phone (home view of the
 //                                                                      manifest, 1800 px and 1278 px tall) and street (120 m, 62 deg, 1800 px)
 //        [--simplify] [--simplify-views a,b] [--simplify-pixels 0.5] [--profile phone|desktop]
+//        [--sweep [phone:1278;desktop:1800]] [--sweep-distances 300,600,...] [--sweep-tilt deg]   distance sweep: triangles under
+//                                                                      1 px2 and 4 px2 per category at each distance (default 300, 600,
+//                                                                      900, 1500, 2500, 4000, 6000 m, both profiles, the manifest's home tilt)
 //        [--workers N] [--out report.json] [--markdown report.md] [--budget key=value ...] [--strict]
 // Prints the summary as JSON on stdout (--out also keeps every leaf). With --strict, exits 1 when a budget
 // (DEFAULT_BUDGETS in geometry-audit.js, overridden with --budget) is exceeded or a leaf cannot be built.
@@ -29,7 +33,8 @@ import {Worker, isMainThread, parentPort, workerData} from 'node:worker_threads'
 import {fileURLToPath} from 'node:url';
 import {computeTile} from '../src/geometry.js';
 import {tileInfo} from '../src/tile-build.js';
-import {DEFAULT_BUDGETS, DEFAULT_FOV_DEG, auditTile, markdownReport, pixelsPerMetre, summarize} from '../src/geometry-audit.js';
+import {DEFAULT_BUDGETS, DEFAULT_FOV_DEG, DEFAULT_SWEEP_DISTANCES, auditTile, markdownReport, pixelsPerMetre, summarize, sweepViews} from '../src/geometry-audit.js';
+import {buildingEntryGroups} from './lib/audit-building-groups.mjs';
 import {generatorHash} from './lib/generator-hash.mjs';
 import {checkProfile} from './lib/check-profile.mjs';
 
@@ -51,9 +56,11 @@ if (!isMainThread) {
     const key = `${entry.column},${entry.row}`;
     try {
       const started = performance.now();
-      const result = computeTile(JSON.parse(fs.readFileSync(path.join(dir, entry.file), 'utf8')), info);
+      const tile = JSON.parse(fs.readFileSync(path.join(dir, entry.file), 'utf8'));
+      const result = computeTile(tile, info);
       const built = performance.now();
-      const audit = auditTile(result, {views, simplifier, simplifyViews, simplifyPixels});
+      const entryGroups = buildingEntryGroups(tile, result, info);
+      const audit = auditTile(result, {views, simplifier, simplifyViews, simplifyPixels, entryGroups});
       parentPort.postMessage({key, audit, buildMs: Math.round(built - started), auditMs: Math.round(performance.now() - built)});
     } catch (error) {
       parentPort.postMessage({key, error: error?.stack ?? String(error)});
@@ -115,6 +122,22 @@ function parseFrameViews(text) {
   });
 }
 
+// --sweep: true (both profiles) or "phone:1278;desktop:1800" / "phone,desktop" (a name alone takes its default height).
+function parseSweep(opts, home) {
+  const text = opts.sweep === true ? '' : String(opts.sweep);
+  const profiles = (text ? text.split(/[;,]/) : Object.keys(DEFAULT_HEIGHT_PX)).filter(Boolean).map(part => {
+    const [name, height] = part.split(':');
+    const heightPx = height === undefined ? DEFAULT_HEIGHT_PX[name] : Number(height);
+    if (!name || !(heightPx > 0)) throw new Error(`Sweep profile "${part}" is not name:heightPx (names alone known: ${Object.keys(DEFAULT_HEIGHT_PX).join(', ')})`);
+    return {name, heightPx};
+  });
+  const distances = opts.sweepDistances === undefined ? [...DEFAULT_SWEEP_DISTANCES] : String(opts.sweepDistances).split(',').filter(Boolean).map(Number);
+  if (!distances.length || distances.some(d => !(d > 0))) throw new Error('--sweep-distances needs positive metres, e.g. 300,600,1500');
+  const tilt = opts.sweepTilt === undefined ? home.tilt : Number(opts.sweepTilt);
+  if (!Number.isFinite(tilt)) throw new Error('--sweep-tilt needs degrees from vertical');
+  return {distances, profiles, tilt, fovDeg: DEFAULT_FOV_DEG};
+}
+
 function homeOf(manifest) {
   const home = manifest.experience?.home;
   if (home) return {lon: home.lon, lat: home.lat, distance: home.distance_m, tilt: home.tilt_deg ?? 55};
@@ -169,6 +192,9 @@ async function audit(opts, host) {
   const unknown = simplifyViews.filter(name => !views.some(view => view.name === name));
   if (unknown.length) throw new Error(`--simplify-views names no view: ${unknown.join(', ')}`);
   const simplifyPixels = Number(opts.simplifyPixels ?? 0.5);
+  const sweep = opts.sweep ? parseSweep(opts, home) : null;
+  // The sweep views ride along with the review views through the same audit; only the review views are reported as views.
+  const auditViews = sweep ? [...views, ...sweepViews(sweep)] : views;
   const budgets = parseBudgets(opts.budget);
   const lean = String(opts.profile ?? 'phone') !== 'desktop';
   const tiles = selection.leaves;
@@ -179,7 +205,7 @@ async function audit(opts, host) {
     const queue = [...tiles];
     let pending = tiles.length;
     if (!pending) { resolve(); return; }
-    const data = {dir, views, simplify, simplifyViews, simplifyPixels, lean};
+    const data = {dir, views: auditViews, simplify, simplifyViews, simplifyPixels, lean};
     const pool = Array.from({length: count}, () => new Worker(fileURLToPath(import.meta.url), {workerData: data}));
     const next = worker => { const entry = queue.shift(); if (entry) worker.postMessage(entry); };
     for (const worker of pool) {
@@ -194,7 +220,7 @@ async function audit(opts, host) {
     }
   });
   audits.sort((a, b) => a.key.localeCompare(b.key, 'en', {numeric: true}));
-  const summary = summarize(audits, {budgets});
+  const summary = summarize(audits, {budgets, sweep});
   const report = {
     scene: dir, generator: generatorHash(), profile: lean ? 'phone (lean tiles)' : 'desktop', selection: {...selection, leaves: audits.length + Object.keys(failed).length},
     views: views.map(view => ({...view, pxPerM: Number(pixelsPerMetre(view).toFixed(4))})),
@@ -208,7 +234,8 @@ async function audit(opts, host) {
   if (opts.markdown) {
     fs.mkdirSync(path.dirname(path.resolve(String(opts.markdown))), {recursive: true});
     const context = [`Scene: ${dir}`, `Selection: ${selection.mode}${selection.center ? `, centre ${selection.center.join(',')}, radius ${selection.radiusM} m` : ''}, ${audits.length} leaves${Object.keys(failed).length ? `, ${Object.keys(failed).length} failed` : ''}.`,
-      `Profile: ${report.profile}. Simplification: ${simplify ? `on (lossless 1 mm; half a pixel at ${simplifyViews.join(', ')}; locked borders)` : 'off'}. Generator ${report.generator}.`];
+      `Profile: ${report.profile}. Simplification: ${simplify ? `on (lossless 1 mm; half a pixel at ${simplifyViews.join(', ')}; locked borders)` : 'off'}. Generator ${report.generator}.`,
+      ...(sweep ? [`Sweep: ${sweep.profiles.map(p => `${p.name} ${p.heightPx} px`).join(', ')}; distances ${sweep.distances.join(', ')} m; tilt ${sweep.tilt} deg.`] : [])];
     fs.writeFileSync(String(opts.markdown), markdownReport(summary, {context}));
   }
   console.log(JSON.stringify(report));

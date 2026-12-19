@@ -18,6 +18,7 @@ import unicodedata
 from shapely.geometry import LineString, Point, shape
 
 from .architecture import Model
+from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
 AMENITY = {
     "cafe",
@@ -334,7 +335,7 @@ def vertices_of(part):
 class Frame:
     def __init__(self, lon, lat):
         self.lon, self.lat = lon, lat
-        self.kx, self.ky = 111320 * math.cos(math.radians(lat)), 111132
+        self.kx, self.ky = metres_per_degree_lon(lat), METRES_PER_DEGREE_LAT
 
     def to(self, c):
         return ((c[0] - self.lon) * self.kx, (c[1] - self.lat) * self.ky)

@@ -25,6 +25,7 @@ from shapely.geometry import LineString, Point
 from shapely.strtree import STRtree
 
 from .traffic_controls import InventoryUnavailable, point_feature
+from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
 # Coded values of the supports layer ("svfr_Atr_aukstis", "svfr_Atr_g_ilgis", "svfr_Atr_spalva", "svfr_Atr_tipas").
 HEIGHT_M = {1: 1.35, 2: 4.0, 3: 6.0, 4: 8.0}
@@ -137,7 +138,7 @@ class Frame:
 
     def __init__(self, lon, lat):
         self.lon, self.lat = lon, lat
-        self.kx, self.ky = 111320 * math.cos(math.radians(lat)), 111132
+        self.kx, self.ky = metres_per_degree_lon(lat), METRES_PER_DEGREE_LAT
 
     def to(self, c):
         return ((c[0] - self.lon) * self.kx, (c[1] - self.lat) * self.ky)

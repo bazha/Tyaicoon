@@ -13,7 +13,16 @@ from zipfile import BadZipFile
 from . import experience, research, scene_tiles, stages
 from .area_pipeline import AREA, scene_of
 from .bundle_io import store
-from .context import DEFAULT_CACHE, ROOT, BuildContext, area, digest, write_json
+from .context import (
+    DEFAULT_CACHE,
+    ROOT,
+    BuildContext,
+    area,
+    digest,
+    recording_profile_reads,
+    unread_profile_keys,
+    write_json,
+)
 from .geography_osm import OSM_SOURCE
 from .package import package
 from .validation import validate_scene, verify
@@ -52,6 +61,22 @@ def export(path, out, city=None):
 
 
 def build(args):
+    with recording_profile_reads() as reads:
+        config, rows = _build(args)
+    # Only a --tiles build runs every builder (the tile export reads keys such as tile_size_m and stories_file),
+    # so a shorter build would report keys that are in use. Other commands (export, refine, facts, package)
+    # read their own keys; the message says what the build did not read rather than what has no effect.
+    if not args.tiles:
+        return
+    # Stages restored from the cache did not run, so add the keys each stage recorded when it last did.
+    for row in rows:
+        reads.update(row.get("dependencies", {}).get("config", {}))
+    for key, close in unread_profile_keys(config, reads):
+        hint = f" Did you mean {close!r}?" if close else ""
+        print(f"Warning: build --tiles did not read the profile key {key!r}.{hint}", file=sys.stderr)
+
+
+def _build(args):
     config = load_area(args.config)
     if args.tiles:
         scene_tiles.city_frame(args.config)
@@ -123,7 +148,8 @@ def build(args):
         inputs["transit"] = schedule["source"]["sha256"]
         if config.get("live_transit_fleet"):
             inputs["transit_fleet"] = digest(context.reference(config["live_transit_fleet"]))
-    for label, name in config.items():
+    # Bookkeeping, not a read: hash every *_file the profile names without marking the whole profile read.
+    for label, name in dict.items(config):
         if label.endswith("_file") and isinstance(name, str):
             inputs[label] = digest(context.reference(name))
     write_json(path, scene)
@@ -159,6 +185,7 @@ def build(args):
             verify(bundle, json.loads(path.read_text()))
     if args.preview:
         preview(path)
+    return config, rows
 
 
 def preview(path):

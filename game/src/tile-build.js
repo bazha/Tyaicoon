@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {tileFrame, computeTile, indexOutput, statuses, courtMaterial, deckWay, streetBlind} from './geometry.js';
 import {geometryReady} from './geometry-optimize.js';
+import {ROOF_DETAILS} from './fabric-roofs.js';
 import {makeStreetSpace, createStreetMaterials, streetInstanceGeometry} from './street-space.js';
 import {streamedVegetation, vegetationResources} from './vegetation.js';
 import {landCoverMaterial, landCoverGrain, terrainParcels, parcelRaster} from './land-cover.js';
@@ -87,6 +88,8 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
   }
   // Optional simplification of leaf roofs (geometry-optimize.js): metres of position error, absent or 0 = off.
   const roofTolerance = manifest.geometry?.roof_tolerance_m;
+  // Optional cheaper roof surface of leaf tiles (fabric-roofs.js ROOF_DETAILS): `exact`; absent or unknown = full.
+  const roofDetail = ROOF_DETAILS.includes(manifest.geometry?.roof_detail) ? manifest.geometry.roof_detail : null;
   return {
     origin, center, ground,
     tile_size_m: manifest.tile_size_m ?? 500,
@@ -94,6 +97,7 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
     datum_m: manifest.terrain?.datum_m ?? null,
     land_cover: manifest.totals ? (manifest.totals.land_cover ?? 0) > 0 : undefined,
     ...(roofTolerance > 0 ? {roofTolerance} : {}),
+    ...(roofDetail ? {roofDetail} : {}),
   };
 }
 

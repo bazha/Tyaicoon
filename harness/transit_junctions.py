@@ -32,6 +32,7 @@ from .signal_supports import Frame
 
 from .city_defaults import JUNCTION_DECKS, JUNCTION_NODES
 from .transit_sweep import BODIES
+from .geo import cumulative as _cumulative
 
 STAGE_NODES = JUNCTION_NODES
 DEFAULTS = dict(
@@ -59,13 +60,6 @@ DEFAULTS = dict(
 
 
 # ------------------------------------------------------------------------------------------------ geometry helpers
-
-
-def _cumulative(points):
-    out = [0.0]
-    for a, b in zip(points, points[1:]):
-        out.append(out[-1] + math.dist(a, b))
-    return out
 
 
 def _heading(a, b):

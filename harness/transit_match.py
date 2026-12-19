@@ -26,6 +26,7 @@ from shapely.strtree import STRtree
 
 from .signal_supports import Frame
 from .stages import Pipeline
+from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR, cumulative as _cumulative
 
 DEFAULTS = dict(
     step_m=20.0,
@@ -531,13 +532,6 @@ def apex_cut(points, stops=(), median=None, reach=80.0, near=8.0, end_m=80.0):
             continue
         points, cuts = candidate, cuts + 1
     return points, cuts, kept
-
-
-def _cumulative(points):
-    out = [0.0]
-    for a, b in zip(points, points[1:]):
-        out.append(out[-1] + math.dist(a, b))
-    return out
 
 
 def _heading_at(line, m):
@@ -1338,7 +1332,7 @@ def match_calls_hinted(shape, positions, hints):
     import numpy as np
 
     xy = np.array([p[:2] for p in shape])
-    scale = np.array([111320 * cos(radians(xy[:, 1].mean())), 111132])
+    scale = np.array([METRES_PER_DEGREE_LON_EQUATOR * cos(radians(xy[:, 1].mean())), METRES_PER_DEGREE_LAT])
     points = (xy - xy[0]) * scale
     delta = np.diff(points, axis=0)
     lengths = np.linalg.norm(delta, axis=1)
@@ -1763,7 +1757,7 @@ def shape_mode(key):
 def _at_spur(r, lon, lat):
     """A fold of a matched shape at one of its spur turns (the feed's own fold, taken through)."""
     return any(
-        math.hypot((lon - x) * 111320 * math.cos(math.radians(lat)), (lat - y) * 111132) <= SPUR_NEAR_M
+        math.hypot((lon - x) * METRES_PER_DEGREE_LON_EQUATOR * math.cos(math.radians(lat)), (lat - y) * METRES_PER_DEGREE_LAT) <= SPUR_NEAR_M
         for x, y, *_ in r.get("spur_turns", ())
     )
 
@@ -1863,7 +1857,7 @@ def excused(place, shapes, exceptions, radius_m=15.0):
     for e in exceptions or ():
         lon, lat = e["at"]
         if math.hypot(
-            (place[0] - lon) * 111320 * math.cos(math.radians(lat)), (place[1] - lat) * 111132
+            (place[0] - lon) * METRES_PER_DEGREE_LON_EQUATOR * math.cos(math.radians(lat)), (place[1] - lat) * METRES_PER_DEGREE_LAT
         ) <= e.get("radius_m", radius_m) and set(shapes) <= set(e["shapes"]):
             return e
     return None

@@ -1412,7 +1412,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
           if (runs?.length) {
             // Roof fittings sit on the footprint's own roof, found by casting rays at a single mesh.
             // Raycasting a grouped mesh needs a material side for both wall and roof.
-            const mesh = ordinaryBuilding(feature, shape, base, elevation, () => [castSide.shell, castSide.shell], uvOrigin);
+            const mesh = ordinaryBuilding(feature, shape, base, elevation, () => [castSide.shell, castSide.shell], uvOrigin, {roofDetail: info.roofDetail});
             addRoofRuns(mesh, runs, project, mesh.userData.roofDeckY, 1);
             const {position, uv, color, normal} = mesh.geometry.attributes;
             source = {positions: position.array, uvs: uv.array, colors: color.array};
@@ -1422,7 +1422,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
           } else {
             fabricOut.positions.length = fabricOut.uvs.length = fabricOut.colors.length = 0;
             source = fabricOut;
-            part = appendOrdinaryBuilding(feature, shape, base, elevation, fabricOut, uvOrigin, {dropBelow, roofGrid: info.roofGrid ?? 0});
+            part = appendOrdinaryBuilding(feature, shape, base, elevation, fabricOut, uvOrigin, {dropBelow, roofGrid: info.roofGrid ?? 0, roofDetail: info.roofDetail});
             normals = part.surfaceNormals;
             normalsStart = part.surfaceStart;
           }

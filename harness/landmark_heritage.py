@@ -23,18 +23,12 @@ from math import radians, tan
 
 from shapely import constrained_delaunay_triangles
 from shapely.geometry import Point, Polygon
-from shapely.geometry.polygon import orient
 
 from .landmark_next import _Side, _Surfaces
+from .geo import polygon_rings as _rings
 
 RING_STEP_M = 0.9
 SINK_M = 1.5
-
-
-def _rings(polygon):
-    yield list(orient(polygon, sign=1).exterior.coords)
-    for hole in orient(polygon, sign=1).interiors:
-        yield list(hole.coords)
 
 
 def _parts(geometry):

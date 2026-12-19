@@ -15,6 +15,7 @@ from .bundle_io import store
 from .context import digest
 from .inventory_transit import active_services, route_mode, rows
 from .vehicle_fleet import resolve_liveries
+from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR
 
 
 def seconds(value):
@@ -25,7 +26,7 @@ def seconds(value):
 def match_calls(shape, positions):
     """Project in call order, discarding geometrically ambiguous visits."""
     xy = np.array([p[:2] for p in shape])
-    scale = np.array([111320 * cos(radians(xy[:, 1].mean())), 111132])
+    scale = np.array([METRES_PER_DEGREE_LON_EQUATOR * cos(radians(xy[:, 1].mean())), METRES_PER_DEGREE_LAT])
     points = (xy - xy[0]) * scale
     delta = np.diff(points, axis=0)
     lengths = np.linalg.norm(delta, axis=1)
@@ -76,7 +77,7 @@ def service(path, checksum, day, url, terms):
             xy = np.array([p[1:] for p in sorted(pts)])
             if len(xy) < 2:
                 continue
-            delta = np.diff(xy, axis=0) * [111320 * cos(radians(xy[:, 1].mean())), 111132]
+            delta = np.diff(xy, axis=0) * [METRES_PER_DEGREE_LON_EQUATOR * cos(radians(xy[:, 1].mean())), METRES_PER_DEGREE_LAT]
             geometry[key] = [
                 [x, y, round(m, 1)]
                 for (x, y), m in zip(xy, accumulate(np.linalg.norm(delta, axis=1), initial=0))
