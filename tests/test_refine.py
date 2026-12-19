@@ -92,7 +92,18 @@ class FabricPass(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.base = self.root / "base"
-        atlas = self.base / "port"
+        self.before = self.make_base(self.base)
+        west, north = at(650, 250)
+        east, south = at(760, 360)
+        self.rules = dict(zones=[dict(bbox=[west, south, east, north], context="historic")])
+        self.config = self.root / "settings.json"
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json")))
+        write_json(self.root / "fabric.json", self.rules)
+
+    def make_base(self, base, rename=None, contexts=None):
+        """A joined atlas of the fictional port; `rename` gives buildings another id, `contexts` another context."""
+        rename, contexts = rename or {}, contexts or {}
+        atlas = base / "port"
         atlas.mkdir(parents=True)
         scene = synthetic()
         features = scene["buildings"]["features"]
@@ -103,7 +114,7 @@ class FabricPass(unittest.TestCase):
         features += [
             feature("shop", square(700, 300, 710, 310), **shops, fabric=old_hall()),
             feature("pitched", square(720, 300, 730, 310), **shops, roof_shape="gabled",
-                    fabric=old_hall("gabled")),
+                    fabric=old_hall("gabled", contexts.get("pitched", "mixed"))),
             feature("mart", square(1000, 500, 1040, 540), building_type="retail", height_m=6,
                     footprint_area_m2=1600),
             feature("legacy", square(1200, 800, 1210, 810), building_type="house", height_m=6,
@@ -121,20 +132,17 @@ class FabricPass(unittest.TestCase):
             if f["id"] in {"mart", "b-centroid-1"}:
                 f["properties"]["fabric"] = fabric_decision("mixed", f["properties"], forms[f["id"]],
                                                              identifier=f["id"])
-        self.before = {f["id"]: f["properties"]["fabric"] for f in features if f["properties"].get("fabric")}
+        before = {rename.get(f["id"], f["id"]): f["properties"]["fabric"] for f in features if f["properties"].get("fabric")}
+        for f in features:
+            f["id"] = rename.get(f["id"], f["id"])
         write_json(atlas / "block.json", scene)
         detail = dict(id="block", scene="block.json", title=scene["title"], bbox=scene["bbox"],
                       sha256=hashlib.sha256((atlas / "block.json").read_bytes()).hexdigest())
         write_json(atlas / "scene.json", dict(version=2, kind="street-atlas", title="Port",
                                              bbox=scene["bbox"], details=[detail]))
         sources, extra = tiles.sources_for(atlas / "scene.json")
-        tiles.export(sources, self.base / "port-tiles", ORIGIN, **extra)
-        west, north = at(650, 250)
-        east, south = at(760, 360)
-        self.rules = dict(zones=[dict(bbox=[west, south, east, north], context="historic")])
-        self.config = self.root / "settings.json"
-        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json")))
-        write_json(self.root / "fabric.json", self.rules)
+        tiles.export(sources, base / "port-tiles", ORIGIN, **extra)
+        return before
 
     def fabrics(self, out):
         atlas = out / "port"
@@ -225,12 +233,78 @@ class FabricPass(unittest.TestCase):
             rules=[dict(id="parade", when=dict(kind=["house"]), variant="parade", evidence="Estimated")],
         )
         write_json(self.root / "fabric.json", self.rules)
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), fabric_context="derive"))
         after = self.fabrics(assemble(self.config, self.base, self.root / "first"))[0]
         self.assertEqual((after["legacy"]["variant"], after["legacy"]["label"]), ("parade", "Parade"))
         self.assertEqual(after["legacy"]["wall_color"], "#d4c3a3")
         self.assertEqual(after["legacy"]["context"], "avenue")  # a written default_context is a decision
         self.assertEqual(after["mart"]["context"], "avenue")
         self.assertEqual(after["shop"]["context"], "historic")  # the zone still comes first
+
+    def test_a_context_the_atlas_carries_is_kept_unless_it_is_the_default_or_the_settings_derive_it_again(self):
+        base = self.root / "reviewed"
+        self.make_base(base, contexts=dict(pitched="estate"))  # an earlier, reviewed context inside the zone
+        first = assemble(self.config, base, self.root / "first")
+        after = self.fabrics(first)[0]
+        self.assertEqual(after["pitched"]["context"], "estate")  # the zone does not overwrite it
+        self.assertEqual(after["shop"]["context"], "historic")  # a context equal to the default gives way to the zone
+        self.assertEqual(after["legacy"]["context"], "estate")
+        log = read(first / "evidence.json")["block"]["fabric"]
+        self.assertEqual((log["context_kept"], log["context_reviewed"]), (4, 2))
+        self.assertEqual(log["context_moves"], {"mixed->historic": 1})
+        # Only a context equal to the profile's own default gives way: with a default of `avenue` the stored `mixed` stays.
+        self.rules["default_context"] = "avenue"
+        write_json(self.root / "fabric.json", self.rules)
+        after = self.fabrics(assemble(self.config, base, self.root / "avenue"))[0]
+        self.assertEqual((after["shop"]["context"], after["mart"]["context"]), ("mixed", "mixed"))
+        # `derive` decides every building from the profile again, as the pass did before.
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), fabric_context="derive"))
+        again = assemble(self.config, base, self.root / "derive")
+        after = self.fabrics(again)[0]
+        self.assertEqual((after["pitched"]["context"], after["legacy"]["context"], after["mart"]["context"]),
+                         ("historic", "avenue", "avenue"))
+        self.assertEqual(read(again / "evidence.json")["block"]["fabric"]["context_reviewed"], 0)
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), fabric_context="sometimes"))
+        with self.assertRaisesRegex(ValueError, "fabric_context must be"):
+            assemble(self.config, base, self.root / "bad")
+
+    def test_a_notable_building_keeps_its_fabric_unless_the_settings_derive_it_again(self):
+        base = self.root / "listed"
+        before = self.make_base(base, rename=dict(shop="building-shop", pitched="building-pitched"))
+        facts = base / "port-facts"
+        facts.mkdir()
+        write_json(facts / "facts-0-0.json", dict(things={
+            "building-shop": dict(name=dict(value="Old Exchange"), kpd_ref=dict(value="12345")),
+            "building-pitched": dict(name=dict(value="Plain shed")),  # a name alone is not notable
+            "building-a-wikidata-item-elsewhere": dict(wikidata=dict(value="Q1")),
+            "street-1": dict(architect=dict(value="Someone")),  # not a building
+        }))
+        first = assemble(self.config, base, self.root / "first")
+        after = self.fabrics(first)[0]
+        self.assertEqual(after["building-shop"], before["building-shop"])  # a hall stays a hall
+        self.assertEqual(after["building-pitched"]["family"], "shopfront")
+        log = read(first / "evidence.json")["block"]["fabric"]
+        self.assertEqual(log["kept"], dict(education=1, model=1, notable=1, roof_plan=1))
+        self.assertEqual(sorted(log["changed"]), ["building-pitched", "legacy"])
+        # A building that is notable and carries a reviewed roof plan is counted once, as a roof plan.
+        # The settings can name another bundle, or ask for the full re-decision.
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), fabric_notable="derive"))
+        derived = self.fabrics(assemble(self.config, base, self.root / "derive"))[0]
+        self.assertEqual(derived["building-shop"]["family"], "shopfront")
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        write_json(elsewhere / "facts-0-0.json", dict(things={"building-pitched": dict(style=dict(value=[]))}))
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), notable_facts="elsewhere"))
+        named = self.fabrics(assemble(self.config, base, self.root / "named"))[0]
+        self.assertEqual(named["building-shop"]["family"], "shopfront")
+        self.assertEqual(named["building-pitched"], before["building-pitched"])
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), notable_facts="nowhere"))
+        with self.assertRaisesRegex(ValueError, "no facts bundle"):
+            assemble(self.config, base, self.root / "bad")
+        # Without a bundle next to the atlas nothing is protected (the earlier behaviour).
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json")))
+        plain = self.fabrics(assemble(self.config, self.base, self.root / "plain"))[0]
+        self.assertEqual(plain["shop"]["family"], "shopfront")
 
     def test_disabled_rules_placed_rules_notes_and_the_attached_fact_work_in_the_pass(self):
         west, north = at(650, 250)

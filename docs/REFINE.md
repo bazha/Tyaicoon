@@ -26,6 +26,23 @@ Profile paths are relative to the settings file. Omit `--passes` to run the conf
 | [monuments](../harness/visible_monuments.py) | Reviewed window, geometry recipe, observed dimensions, estimated details and camera. |
 | [power](../harness/visible_power.py) | Survey centre, dimensions, mapped stacks, towers or halls, source and terms. Set `industrialSource` for the credit label. |
 
+## Carry the viewer geometry settings
+
+The tile export copies a configuration's `geometry` block to the manifest, and the game reads the manifest only ([geometry settings](GEOMETRY-AUDIT.md#what-the-generator-does-about-it)). An atlas exported before the configuration had the block has none, and refine copies the base manifest, so a refined atlas would ship without the settings. An optional `geometry` key next to `profiles` in the refine settings sets them:
+
+```json
+{"city": "port", "profiles": {"sites": "construction.json"}, "geometry": "port.json"}
+```
+
+The value is a filename relative to the settings file naming the city configuration to read `geometry` from (the file must have the block), or the block itself: `"geometry": {"roof_detail": "exact", "strip_tolerance_m": 0.01}`. Prefer the filename, so the configuration stays the one source. Both go through the export's validation (`GEOMETRY_SETTINGS`): an unknown key or value stops the run before anything is written. The manifest gets exactly the block the export would write, sorted, and no block when it is empty (`{}`), so a rebuild and a refine agree.
+
+- **Without the key** the manifest is exactly what it was: a block the base manifest has stays, and none is added.
+- **With the key** the manifest's block is replaced, whatever it was. `evidence.json` gets a `_geometry` entry with `source` (the filename, or `settings`), `before`, `after` and `changed`.
+- **Only the block changes.** A run that no pass changes anything in, but that changes the block, still writes the output, with every leaf, detail and atlas file as the baseline's own bytes and `audit.json` listing no changed leaf. Set `"profiles": {}` to run no pass at all (it reads no district), or leave passes in that find nothing to do. Reviewed targets are validated only when a pass changes leaves. A run that changes neither a leaf nor the block stops with `Nothing changed`, and writes nothing: refining the output again with the same settings is a no-op.
+- **What goes stale.** `metrics.tile_geometry` is removed (the settings change the leaf geometry it measured) and so is the `facts` pointer (the facts record the digest of the manifest they were built from). The baked HLOD parents stay when only the block changed: `parentInfo` leaves the leaf-only settings out of a parent, so the parent keys do not depend on them. When a pass changed leaves, `hlod` goes as before.
+
+Order after a refine that sets the block: run [`tile-budget`](../game/scripts/tile-budget.mjs) (`./city qa --run budget`, or `./city municipal` with the tile budget on) on the output, because the script builds every leaf with `tileInfo(manifest)` and so measures the leaves with the settings on; it writes `metrics.tile_geometry` again. Then bake parents if `hlod` is absent, rebuild the facts bundle and its pointer, then the cards (both name the manifest digest without the `facts` pointer, so every later edit to the manifest makes them stale), and only then pack and lock the release. Anything derived from the manifest hash is the caller's job: refine does not write it.
+
 Review `changes.json` for ownership, `evidence.json` for decisions and `audit.json` for changed leaves, models and cleared trees. The output invalidates the tile budget, facts index and baked parent references. Rebuild derived assets, credits and stories, then verify the release package. Publish only reviewed, referenced assets. Compare the edited block, the adjacent tile and the distant view in the game before accepting the change.
 
 ## Decide ordinary buildings again
@@ -36,17 +53,20 @@ The `fabric` pass runs the district build's [fabric rules](BUILD.md#ordinary-bui
 {"city": "port", "profiles": {"fabric": "building-fabric.json"}}
 ```
 
-For each building that has a `fabric` record it uses the same engine, facts (type, use, size, year, wall) and footprint forms (computed from the district's own footprints) as the build, and writes `family`, `context`, `roof`, `rule`, `evidence`, `review`, `form`, `variant`, `label`, `wall_color` and `facts`; other keys of the record stay. A mapped roof shape wins. The context is the district's zone for the building, then the city's zone, then an area `default` or a written `default_context`. A building that the file says nothing about keeps the context it already has. The decision stays as it was for a building that
+For each building that has a `fabric` record it uses the same engine, facts (type, use, size, year, wall) and footprint forms (computed from the district's own footprints) as the build, and writes `family`, `context`, `roof`, `rule`, `evidence`, `review`, `form`, `variant`, `label`, `wall_color` and `facts`; other keys of the record stay. A mapped roof shape wins. A joined atlas carries contexts that reviewed per-area profiles gave its districts (`estate`, `market`, `timber` ...), so the pass keeps the context a building already has, unless that context is missing or equals the profile's default context (`default_context`, `mixed` when not written). Only then the district's zone for the building decides, then the city's zone, then an area `default` or a written `default_context`; a building that the file says nothing about keeps the context it has. The decision stays as it was for a building that
 
 - an architecture model replaces,
-- the education inventory set (`rule` is `education`, or the family is an education family), or
-- carries a reviewed roof plan, because a heritage review may have pinned its family with the plan and the atlas does not record which plans did.
+- the education inventory set (`rule` is `education`, or the family is an education family),
+- carries a reviewed roof plan, because a heritage review may have pinned its family with the plan and the atlas does not record which plans did, or
+- the notable-building check counts: its record in the city facts has a Wikidata item, a heritage register code, an architect or a style (the predicate of `heritage-gaps`). The facts bundle is `BASE/<city>-facts`, or the directory the settings name with `notable_facts` (relative to the settings file; a missing directory is an error). Without a bundle no building is protected as notable, and the run says so.
+
+Two settings keys next to `profiles` choose the earlier, fuller re-decision: `"fabric_context": "derive"` decides every building's context from the profile again, and `"fabric_notable": "derive"` decides notable buildings again. Both default to `"keep"`. Use `derive` only when the profile's zones are the reviewed source for the whole atlas.
 
 To decide with a [building facts file](BUILD.md#building-facts) as well, name it next to `profiles` in the settings, relative to the settings file: `{"city": "port", "profiles": {"fabric": "building-fabric.json"}, "building_facts": "building-facts.json"}`. The pass matches its records to each district's footprints (a point outside the district's bounding box is not counted), merges them as the build does, writes `fabric.facts` and the supplied `year_built` again and credits the file's sources in the atlas. `evidence.json` then adds a `facts` count per district (`records`, `matched`, `unmatched`, `ambiguous`, `outside`, `buildings` and `own_architecture`), and the district's `metrics.buildings.fabric_fact_records` is updated. A year the earlier build wrote from a facts file stays when a later file no longer supplies it.
 
 The pass reads only what the atlas holds. A building without `footprint_area_m2` or `height_m` fails the rules that need them, as in the build; `evidence.json` counts those buildings under `missing_facts`. The pass takes the district's identifier as the key of `areas` in the file.
 
-`evidence.json` lists each changed building with its family, rule and evidence before and after, the number of buildings kept per reason, and how many kept their context. The pass runs before the other passes of the same run, which then see the new family. An atlas built before rules were recorded gains `rule` and `evidence` on every ordinary building, so every leaf with such a building is rewritten once. A run that changes nothing stops with an error instead of writing a copy. Run `./city fabric-review` on the refined atlas to see what still needs a rule.
+`evidence.json` lists each changed building with its family, rule and evidence before and after, the number of buildings kept per reason (`model`, `education`, `roof_plan`, `notable`), how many kept their context (`context_kept`, of which `context_reviewed` because it differed from the default) and each context change as `old->new` (`context_moves`). The pass runs before the other passes of the same run, which then see the new family. An atlas built before rules were recorded gains `rule` and `evidence` on every ordinary building, so every leaf with such a building is rewritten once. A run that changes nothing stops with an error instead of writing a copy. Run `./city fabric-review` on the refined atlas to see what still needs a rule.
 
 ## Irregular filling stations
 
