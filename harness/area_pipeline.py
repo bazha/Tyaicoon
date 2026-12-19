@@ -202,8 +202,12 @@ def architecture(context, slots, args):
         raise ValueError("A feature can have only one architectural treatment")
     if models:
         scene["architecture"] = models
-    counts = assign_fabric(context, scene["buildings"], models)
+    facts_report = {}
+    counts = assign_fabric(context, scene["buildings"], models, facts_report)
     scene["metrics"]["buildings"].update(fabric_metrics(scene["buildings"]["features"]), fabric_families=counts)
+    if facts_report:
+        scene["sources"].extend(facts_report.pop("credits"))
+        scene["metrics"]["buildings"]["fabric_fact_records"] = facts_report
     compile_education(context, scene, models)
     compile_fountains(context, scene)
     slots.absorb(scene)

@@ -12,28 +12,31 @@ from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, shape
 from shapely.prepared import prep
 
+from .building_facts import EVIDENCE, load_for, record_year, resolve, used_facts, weakest
+from .building_facts import metrics as facts_metrics
 from .building_form import FORMS, classify_forms
 from .building_form import thresholds as form_thresholds
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
 RESIDENTIAL = {"apartments", "residential", "dormitory", "house", "detached", "terrace", "semidetached_house"}
-FAMILIES = ("plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront")
-EVIDENCE = ("Observed", "Derived", "Estimated", "Synthetic")
-LISTS = ("kind", "use", "context", "form", "era", "wall", "height_status")
-BOOLEANS = ("attached",)
+FAMILIES = ("plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront", "rendered")
+LISTS = ("kind", "use", "context", "form", "era", "wall", "finish", "height_status")
+BOOLEANS = ("attached", "renovated")
 RANGES = ("height_m", "area_m2", "floors", "year", "depth_m", "length_m")
 RULE_KEYS = {"id", "when", "family", "variant", "roof", "evidence", "review", "reference", "note", "after"}
 ZONE_KEYS = {"context", "bbox", "polygon", "note", "source"}
 VARIANT_KEYS = {"family", "label", "palette", "roof", "reference"}
 BOUNDS = ("gte", "gt", "lte", "lt")
 # The roof an archetype gets when nothing maps one and no rule or variant names one. A shopfront is a small
-# commercial building with a flat roof, and every family not listed here is flat as well.
+# commercial building with a flat roof, a rendered block has a flat roof with a parapet, and every family not listed
+# here is flat as well.
 DEFAULT_ROOFS = {
     "timber": "gabled",
     "brick": "gabled",
     "plaster": "hipped",
     "service": "shed",
     "shopfront": "flat",
+    "rendered": "flat",
 }
 BUILTIN_RULES = Path(__file__).with_name("fabric_rules.json")
 Rule = namedtuple("Rule", "id conditions family variant roof evidence review after")
@@ -405,20 +408,29 @@ class Profile:
             self._chains[area] = tuple(chain)
         return self._chains[area]
 
-    def facts(self, context, props, form=None):
-        year = props.get("year_built")
+    def facts(self, context, props, form=None, supplied=None):
+        """The facts a rule reads. `supplied` are the facts from a facts file that stand for this building (see
+        building_facts.resolve); they replace the mapped wall, floors and year and add finish and renovated."""
+        supplied = supplied or {}
+
+        def value(field, mapped):
+            return supplied[field]["value"] if field in supplied else mapped
+
+        year = value("year_built", props.get("year_built"))
         year = year if isinstance(year, int) and not isinstance(year, bool) else None
         facts = dict(
             kind=props.get("building_type"),
             use=use_of(props),
             context=context,
-            wall=(props.get("finish") or {}).get("wall_material"),
+            wall=value("wall", (props.get("finish") or {}).get("wall_material")),
             height_m=props.get("height_m"),
             height_status=props.get("height_status"),
             area_m2=props.get("footprint_area_m2"),
-            floors=props.get("floors"),
+            floors=value("floors", props.get("floors")),
             year=year,
             era=self.era_of(year),
+            finish=value("finish", None),
+            renovated=value("renovated", None),
         )
         if form:
             facts.update(
@@ -429,11 +441,19 @@ class Profile:
             )
         return facts
 
-    def decide(self, area, context, props, form=None, identifier=None):
-        facts = self.facts(context, props, form)
+    def decide(self, area, context, props, form=None, identifier=None, supplied=None):
+        """The fabric record of a building. `supplied` are the facts a facts file gave it, merged by
+        building_facts.Facts.match (a mapped fact still wins over a weaker supplied one). The evidence of the deciding
+        rule is the weakest of its own and that of the supplied facts its conditions read."""
+        winners = resolve(props, supplied) if supplied else {}
+        facts = self.facts(context, props, form, winners)
         rule = next((r for r in self.rules_for(area) if _holds(r.conditions, facts)), None)
         if rule is None:
             raise ValueError(f"{self.source}: no fabric rule matches a building in context {context!r}")
+        evidence = rule.evidence
+        if winners:
+            used = used_facts(winners, {condition[1] for condition in rule.conditions})
+            evidence = weakest(evidence, *(winners[field]["status"] for field in used))
         variant = self.variants[rule.variant] if rule.variant else None
         family = variant["family"] if variant else rule.family
         height = props.get("height_m") or 0
@@ -442,7 +462,7 @@ class Profile:
             roof = DEFAULT_ROOFS.get(family, "flat")
             if family in {"brick", "plaster"} and (height >= 21 or context in {"estate", "market", "office"}):
                 roof = "flat"
-        fabric = dict(family=family, context=context, roof=roof, rule=rule.id, evidence=rule.evidence)
+        fabric = dict(family=family, context=context, roof=roof, rule=rule.id, evidence=evidence)
         if rule.review:
             fabric["review"] = True
         if form:
@@ -457,6 +477,8 @@ class Profile:
                 fabric["wall_color"] = variant["palette"][
                     seed_for(identifier) % len(variant["palette"])
                 ].lower()
+        if winners:
+            fabric["facts"] = {field: dict(entry) for field, entry in winners.items()}
         return fabric
 
 
@@ -478,9 +500,9 @@ def family_for(context, kind, height, area):
     ]
 
 
-def fabric_decision(district, props, form=None, profile=None, identifier=None, area=None):
+def fabric_decision(district, props, form=None, profile=None, identifier=None, area=None, supplied=None):
     """Family and roof of an ordinary building in a district context (also used by the city massing level)."""
-    return (profile or Profile()).decide(area, district, props, form, identifier)
+    return (profile or Profile()).decide(area, district, props, form, identifier, supplied)
 
 
 def validate_roof_plan(feature, plan, latitude):
@@ -517,10 +539,19 @@ def _latitude(context, features=()):
     return (min(b[1] for b in bounds) + max(b[3] for b in bounds)) / 2 if bounds else 0.0
 
 
-def _decide(profile, area, feature, forms):
+def _decide(profile, area, feature, forms, supplied=None):
     point = shape(feature["geometry"]).representative_point()
     district = profile.context_of(area, point.x, point.y)
-    return profile.decide(area, district, feature["properties"], forms.get(feature["id"]), feature["id"])
+    return profile.decide(
+        area, district, feature["properties"], forms.get(feature["id"]), feature["id"], (supplied or {}).get(feature["id"])
+    )
+
+
+def _bbox(context):
+    try:
+        return context.bbox
+    except (AttributeError, KeyError):
+        return None
 
 
 def fabric_preview(context, buildings=None):
@@ -533,21 +564,36 @@ def fabric_preview(context, buildings=None):
         if buildings
         else {}
     )
-    return lambda feature: _decide(profile, area, feature, forms)
+    supplied = {}
+    if buildings and (facts := load_for(context)):
+        supplied, _ = facts.match(buildings["features"], _bbox(context))
+    return lambda feature: _decide(profile, area, feature, forms, supplied)
 
 
 def fabric_metrics(features):
-    """Counts of the families, deciding rules and evidence of the buildings that have a fabric record."""
+    """Counts of the families, deciding rules and evidence of the buildings that have a fabric record, and (only
+    when a facts file supplied any) the buildings per supplied fact and status."""
     fabrics = [f["properties"]["fabric"] for f in features if f["properties"].get("fabric")]
-    return dict(
+    counts = dict(
         fabric_families=dict(Counter(f["family"] for f in fabrics)),
         fabric_rules=dict(sorted(Counter(f["rule"] for f in fabrics if f.get("rule")).items())),
         fabric_evidence=dict(sorted(Counter(f["evidence"] for f in fabrics if f.get("evidence")).items())),
     )
+    if supplied := facts_metrics(features):
+        counts["fabric_facts"] = supplied
+    return counts
 
 
-def assign_fabric(context, buildings, architecture):
+def assign_fabric(context, buildings, architecture, facts_report=None):
+    """Decide the fabric of every ordinary building. With a `building_facts_file`, the facts it supplies are read by
+    the rules and kept in `fabric.facts`. `facts_report`, when given, receives the match counts of the records."""
     profile, area = load_fabric_profile(context), context.config["id"]
+    facts = load_for(context)
+    supplied = {}
+    if facts:
+        supplied, report = facts.match(buildings["features"], _bbox(context))
+        if facts_report is not None:
+            facts_report.update(report, own_architecture=0, credits=[])
     reviewed = {model["target"] for model in architecture}
     plans = {}
     if catalog := context.config.get("roof_plans_file"):
@@ -561,9 +607,22 @@ def assign_fabric(context, buildings, architecture):
             validate_roof_plan(feature, plan, latitude)
             feature["properties"]["roof_plan"] = dict(plan, source=document["source"])
         if feature["id"] in reviewed:
+            if facts_report is not None and feature["id"] in supplied:
+                facts_report["own_architecture"] += 1
             continue
-        feature["properties"]["fabric"] = _decide(profile, area, feature, forms)
-        counts[feature["properties"]["fabric"]["family"]] += 1
+        fabric = _decide(profile, area, feature, forms, supplied)
+        feature["properties"]["fabric"] = fabric
+        if fabric.get("facts"):
+            record_year(feature["properties"], fabric["facts"], facts.sources)
+        counts[fabric["family"]] += 1
     if plans:
         raise ValueError(f"Unmatched roof plans: {sorted(plans)}")
+    if facts_report is not None and facts:
+        used = {
+            entry["source"]
+            for feature in buildings["features"]
+            for entry in (feature["properties"].get("fabric") or {}).get("facts", {}).values()
+            if entry.get("source")
+        }
+        facts_report["credits"] = facts.credits(used)
     return dict(counts)

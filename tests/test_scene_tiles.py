@@ -541,9 +541,15 @@ class GeometrySettings(unittest.TestCase):
     def test_configured_settings_reach_the_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             manifest = tiles.export(
-                self.source(), directory, ORIGIN, geometry={"roof_tolerance_m": 0.02, "roof_detail": "exact"}
+                self.source(),
+                directory,
+                ORIGIN,
+                geometry={"roof_tolerance_m": 0.02, "roof_detail": "exact", "strip_tolerance_m": 0.01},
             )
-            self.assertEqual(manifest["geometry"], {"roof_detail": "exact", "roof_tolerance_m": 0.02})
+            self.assertEqual(
+                manifest["geometry"],
+                {"roof_detail": "exact", "roof_tolerance_m": 0.02, "strip_tolerance_m": 0.01},
+            )
             stored = json.loads((Path(directory) / "scene.json").read_text())
             self.assertEqual(stored["geometry"], manifest["geometry"])
             self.assertIn("geometry", stored["layers"]["global"])
@@ -559,6 +565,10 @@ class GeometrySettings(unittest.TestCase):
             {"roofs": "exact"},
             {"roof_tolerance_m": 0},
             {"roof_tolerance_m": True},
+            {"strip_tolerance_m": 0},
+            {"strip_tolerance_m": -0.01},
+            {"strip_tolerance_m": True},
+            {"strip_tolerance_m": "0.01"},
             ["roof_detail"],
         ):
             with self.subTest(block=block), self.assertRaises(ValueError):

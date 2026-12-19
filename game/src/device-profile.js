@@ -37,6 +37,7 @@ export const PROFILES = Object.freeze({
     tileWorkersMax: 4,                // tile worker pool (min with hardwareConcurrency − 1)
     treeDetailMetres: null,           // null keeps the vegetation default (70 m)
     vehicleMinPixels: 0,              // vehicles projecting shorter than this are not drawn
+    thinStreetMinPixels: 0,           // a leaf's kerbs, markings and wires narrower than this many pixels are hidden (0: off, desktop; thin-visibility.js)
     vehicleDrawMetres: 3000,          // vehicles farther than this from the camera are not drawn (hysteresis 10 %)
     vehicleNearCapacity: 64,          // cars drawn as full models (nearest first)
     vehicleFarCapacity: 512,          // cars drawn as far boxes, per body family
@@ -80,6 +81,7 @@ export const PROFILES = Object.freeze({
     tileWorkersMax: 1,
     treeDetailMetres: 45,
     vehicleMinPixels: 4,
+    thinStreetMinPixels: 0.75,
     vehicleDrawMetres: 1600,
     vehicleNearCapacity: 48,
     vehicleFarCapacity: 256,
@@ -118,6 +120,7 @@ export const PROFILES = Object.freeze({
     tileWorkersMax: 1,
     treeDetailMetres: 30,
     vehicleMinPixels: 8,
+    thinStreetMinPixels: 0.75,
     vehicleDrawMetres: 1000,
     vehicleNearCapacity: 24,
     vehicleFarCapacity: 128,

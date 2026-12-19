@@ -18,7 +18,7 @@ import {createNightStructures} from './night-structures.js';
 import {createCascades} from './cascades.js';
 import {TREE_CASCADE_LAYERS, TREE_LAYERS, treeOptions} from './vegetation.js';
 import {platformPicker} from './transport-stops.js';
-import {facadeName} from './fabric-materials.js';
+import {facadeName, factRows} from './fabric-materials.js';
 import {entryColors} from './building-fabric.js';
 import * as THREE from 'three';
 import { createCameraRig } from './camera-rig.js';
@@ -30,7 +30,7 @@ import { createSelectionName } from './hud/selection-name.js';
 import { selectableType, describe as describeSelection, nearestOnLine, isClick } from './hud/selectable.js';
 import { footprintsOf, roofCentre, tallestPart } from './hud/landmark-anchor.js';
 import { createHud } from './hud/hud.js';
-import { decodeCamera } from './hud/share.js';
+import { decodeCamera, decodePhoto, photoOf } from './hud/share.js';
 import { createBaseLayer, releaseBaseWorker, warmBaseWorker } from './base-layer.js';
 import { setGroundPatch, setNearGround } from './land-cover.js';
 import { createNearGround } from './near-ground.js';
@@ -112,7 +112,11 @@ const pageTitle = () => citySettings.title + (surveyMode ? ' · City survey' : '
 document.title = pageTitle();
 // A shared link carries the camera (cam=lon,lat,distance,heading,tilt; hud/share.js). The game opens there instead of
 // at the home view; Home still goes home.
-const sharedCamera = surveyMode ? null : decodeCamera(params.get('cam'));
+// `photo=lon,lat,height,heading,tilt,fov,roll` stands at a point instead, with any lens (camera-rig.js hold).
+const sharedPhoto = surveyMode ? null : decodePhoto(params.get('photo'));
+const sharedCamera = surveyMode ? null : sharedPhoto
+  ? {lon: sharedPhoto.lon, lat: sharedPhoto.lat, distance: 200, azimuth: -sharedPhoto.heading, polar: 1.4}
+  : decodeCamera(params.get('cam'));
 if (params.get('hud') === '0') document.body.classList.add('no-hud');
 function openingHome(resolved, project) {
   if (!sharedCamera) return resolved.home;
@@ -177,6 +181,9 @@ if (params.get('traffic') === '0') Object.assign(profile, {traffic: false, trans
 // farther out. Keep the two older modes as explicit comparisons.
 // ?cars=0 (phones) still turns road traffic off altogether.
 if (params.get('cars') === '0' && profile.leanTiles) Object.assign(profile, {traffic: false});
+// Kerbs, markings and wires narrower than this many pixels are hidden per leaf (thin-visibility.js); the profile decides,
+// ?thinStreet=<pixels> overrides it for review (0: off).
+const thinStreetPixels = params.has('thinStreet') ? Math.max(0, Number(params.get('thinStreet')) || 0) : profile.thinStreetMinPixels ?? 0;
 
 // Flight recorder (flight-recorder.js): phones keep their last tile events in sessionStorage; after a kill the
 // next load shows them in ?perf=1. The desktop profile records nothing.
@@ -569,6 +576,7 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
     row('Facade model', facadeName(properties.fabric));
     const {rule, evidence: ruleEvidence, review} = properties.fabric;
     if (rule) row('Facade rule', `${rule}${ruleEvidence ? ` (${ruleEvidence})` : ''}${review ? ', needs review' : ''}`);
+    for (const [label, value] of factRows(properties)) row(label, value);
     row('Appearance', 'Openings and unrecorded finishes are illustrative.');
     if (properties.finish) {
       row('Mapped wall color', properties.finish.wall_color);
@@ -1429,6 +1437,7 @@ async function loadViewer(data, baseUrl) {
       introRun?.frame();
       sky?.update(scene.background, sunVector);
       model.updateVegetation(camera);
+      model.updateThinStreet(camera, thinStreetPixels, renderer.domElement.height);
       cascades.update(camera);
     }
     secrets?.update(controls.target, yard || introRun?.active() || !showBuildings.checked);
@@ -2721,9 +2730,16 @@ async function loadViewer(data, baseUrl) {
     startWalk({bounds:data.bbox, controls, project: point => model.project(point), minutes: Number(params.get('walkMinutes')) || 12,
       home: () => setView('home'), onStep: step => console.info(`walk: ${step}`)});
   }
+  const standAt = ({lon, lat, height, ...look}) => {
+    const [x, z] = model.project([lon, lat]);
+    controls.hold({position: {x, y: model.elevation(x, z) + height, z}, ...look});
+  };
+  if (sharedPhoto) standAt(sharedPhoto);
   // Camera hooks for scripted input tests and camera-path captures (game/scripts/check-camera.mjs,
   // camera-path.mjs). Coordinates are CSS pixels of the page and scene metres.
   window.__viewer.camera = {
+    stand: photo => standAt(photo),
+    standing: () => photoOf(controls.held(), model),
     mode: surveyMode ? 'survey' : 'game',
     hud,
     experience: {...experience, manifest: data.experience ?? null},

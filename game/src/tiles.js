@@ -24,6 +24,7 @@ import {sharedUploads, needsTextureUpload, requestFrame, setUploadRenderer, SLIC
 import {compileTile, tileGeometryUploader, tileTextures} from './gpu-streaming.js';
 import {buildQuadtree, nodeKey, pixelScale, selectNodes} from './hlod.js';
 import {startScan} from './building-scan.js';
+import {applyThinVisibility, thinMeshesOf} from './thin-visibility.js';
 import {FADE_SECONDS, installFade, setFading} from './hlod-fade.js';
 
 export const METRES_LAT = 111132;
@@ -1509,6 +1510,13 @@ export function createTileModel(manager, manifest) {
   // Picking, selection outlines and feature lists use drawn leaves only (HLOD parents carry feature stubs).
   const leaves = () => manager.pickable().map(record => record.result);
   let night = false, blind = false, vegetationVisible = true, baseElevation = null, blendElevation = null;
+  // The thin street meshes of a tile (kerb, marking, wire; its decks' too), found once per tile result.
+  const thinMeshes = new WeakMap();
+  const thinMeshesFor = result => {
+    if (!thinMeshes.has(result)) thinMeshes.set(result, thinMeshesOf(result.streetSpace));
+    return thinMeshes.get(result);
+  };
+  let thinActive = false;
   // Loaded squares by tile-grid cell (numeric column/row key -> records in loaded() order), rebuilt when
   // loaded() changes. Every vehicle asks for its ground height several times a frame: string keys and pairs made
   // here were a large share of the main thread's allocation (REPORT.md section 18).
@@ -1630,6 +1638,25 @@ export function createTileModel(manager, manifest) {
       get visible() { return vegetationVisible; },
       set visible(value) { vegetationVisible = value; for (const result of results()) if (result.vegetation) result.vegetation.visible = value; },
       get children() { return results().flatMap(result => result.vegetation?.children ?? []); },
+    },
+    // Device profile thinStreetMinPixels (thin-visibility.js): a drawn leaf's kerb, marking and wire meshes are hidden
+    // while their width projects to fewer than `minPixels` at the nearest point of the leaf's bounds. 0 restores them.
+    // `viewportHeight` is the drawing buffer's height. Returns how many meshes changed.
+    updateThinStreet(camera, minPixels, viewportHeight = camera.userData.viewportHeight) {
+      const records = manager.loaded().filter(record => !record.entry.parent && record.result);
+      if (!(minPixels > 0)) {
+        if (thinActive) for (const record of records) for (const mesh of thinMeshesFor(record.result)) mesh.visible = true;
+        thinActive = false;
+        return 0;
+      }
+      thinActive = true;
+      let changed = 0;
+      for (const record of records) {
+        changed += applyThinVisibility(thinMeshesFor(record.result), {
+          distance: record.box.distanceToPoint(camera.position), viewportHeight, fovDegrees: camera.fov, minPixels,
+        });
+      }
+      return changed;
     },
     // makeVegetation brings the camera into each vegetation group's frame itself.
     updateVegetation(camera) {

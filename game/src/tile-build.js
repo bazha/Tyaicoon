@@ -90,6 +90,8 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
   const roofTolerance = manifest.geometry?.roof_tolerance_m;
   // Optional cheaper roof surface of leaf tiles (fabric-roofs.js ROOF_DETAILS): `exact`; absent or unknown = full.
   const roofDetail = ROOF_DETAILS.includes(manifest.geometry?.roof_detail) ? manifest.geometry.roof_detail : null;
+  // Optional merging of collinear points in leaf kerbs, markings and wires (street-space.js thinKeep): metres, absent or 0 = off.
+  const stripTolerance = typeof manifest.geometry?.strip_tolerance_m === 'number' ? manifest.geometry.strip_tolerance_m : 0;
   return {
     origin, center, ground,
     tile_size_m: manifest.tile_size_m ?? 500,
@@ -98,6 +100,7 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
     land_cover: manifest.totals ? (manifest.totals.land_cover ?? 0) > 0 : undefined,
     ...(roofTolerance > 0 ? {roofTolerance} : {}),
     ...(roofDetail ? {roofDetail} : {}),
+    ...(stripTolerance > 0 ? {stripTolerance} : {}),
   };
 }
 

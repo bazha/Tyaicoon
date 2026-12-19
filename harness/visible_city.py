@@ -30,12 +30,12 @@ def component(value):
     return value
 
 
-def process(scene, key, profile, passes):
+def process(scene, key, profile, passes, facts=None):
     logs = {}
     # Fabric first: the reviewed passes below read and overlay the family it decides.
     if "fabric" in passes:
         from .visible_fabric import apply
-        logs["fabric"] = apply(scene, profile["fabric"], window=key)
+        logs["fabric"] = apply(scene, profile["fabric"], window=key, facts=facts)
     if "sites" in passes:
         from .visible_sites import apply
         logs["sites"] = apply(scene, profile["sites"])
@@ -102,6 +102,10 @@ def _assemble(config, base, out, passes):
     passes = passes or list(profile)
     if not passes or set(passes) - profile.keys() or set(passes) - PASSES:
         raise ValueError("Unknown building pass")
+    facts = None
+    if "fabric" in passes and settings.get("building_facts"):
+        from .visible_fabric import load_facts
+        facts = load_facts(config.parent / settings["building_facts"])
     old, src = base/city, base/(city+"-tiles")
     atlas, dest = out/old.name, out/src.name
     joined, manifest = read(old/"scene.json"), read(src/"scene.json")
@@ -117,6 +121,8 @@ def _assemble(config, base, out, passes):
     dest.mkdir()
     changed, models, owners, added, views, logs = {}, {}, {}, {}, {}, {}
     sources = []
+    if facts:
+        sources.extend(facts.credits(set(facts.sources)))
     cleared = set()
     if "power" in passes:
         data = read(profile["power"])
@@ -144,7 +150,7 @@ def _assemble(config, base, out, passes):
         old_views = {v["id"]:encode(v) for v in scene.get("monument_views",[])}
         trees = scene.get("vegetation", {}).get("features", [])
         prior_trees = {f["id"] for f in trees}
-        result = process(scene,key,profile,passes)
+        result = process(scene,key,profile,passes,facts)
         cleared.update(prior_trees.difference(f["id"] for f in trees))
         dirty = set()
         for f in bs:

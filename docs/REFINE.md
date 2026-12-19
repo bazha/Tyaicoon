@@ -18,7 +18,7 @@ Profile paths are relative to the settings file. Omit `--passes` to run the conf
 
 | Pass | Reviewed input |
 | --- | --- |
-| [fabric](../harness/visible_fabric.py) | The city's building fabric file (`building_fabric_file`), with its zones, eras, forms, variants and rules. Decides ordinary buildings again; see below. |
+| [fabric](../harness/visible_fabric.py) | The city's building fabric file (`building_fabric_file`), with its zones, eras, forms, variants and rules, and optionally its [building facts](BUILD.md#building-facts). Decides ordinary buildings again; see below. |
 | [sites](../harness/visible_sites.py) | Dated construction status or a model of a known stage. Only remove recorded trees where clearance is supported. |
 | [heritage](../harness/visible_heritage.py) | Footprint digest, evidence, measured or inferred roof plans and volumes. The default local tangent plane can be replaced by a host survey grid. |
 | [ruins](../harness/visible_ruins.py) | Condition, retained walls and documented roof damage. A vacant address alone cannot establish roof loss. |
@@ -36,11 +36,13 @@ The `fabric` pass runs the district build's [fabric rules](BUILD.md#ordinary-bui
 {"city": "port", "profiles": {"fabric": "building-fabric.json"}}
 ```
 
-For each building that has a `fabric` record it uses the same engine, facts (type, use, size, year, wall) and footprint forms (computed from the district's own footprints) as the build, and writes `family`, `context`, `roof`, `rule`, `evidence`, `review`, `form`, `variant`, `label` and `wall_color`; other keys of the record stay. A mapped roof shape wins. The context is the district's zone for the building, then the city's zone, then an area `default` or a written `default_context`. A building that the file says nothing about keeps the context it already has. The decision stays as it was for a building that
+For each building that has a `fabric` record it uses the same engine, facts (type, use, size, year, wall) and footprint forms (computed from the district's own footprints) as the build, and writes `family`, `context`, `roof`, `rule`, `evidence`, `review`, `form`, `variant`, `label`, `wall_color` and `facts`; other keys of the record stay. A mapped roof shape wins. The context is the district's zone for the building, then the city's zone, then an area `default` or a written `default_context`. A building that the file says nothing about keeps the context it already has. The decision stays as it was for a building that
 
 - an architecture model replaces,
 - the education inventory set (`rule` is `education`, or the family is an education family), or
 - carries a reviewed roof plan, because a heritage review may have pinned its family with the plan and the atlas does not record which plans did.
+
+To decide with a [building facts file](BUILD.md#building-facts) as well, name it next to `profiles` in the settings, relative to the settings file: `{"city": "port", "profiles": {"fabric": "building-fabric.json"}, "building_facts": "building-facts.json"}`. The pass matches its records to each district's footprints (a point outside the district's bounding box is not counted), merges them as the build does, writes `fabric.facts` and the supplied `year_built` again and credits the file's sources in the atlas. `evidence.json` then adds a `facts` count per district (`records`, `matched`, `unmatched`, `ambiguous`, `outside`, `buildings` and `own_architecture`), and the district's `metrics.buildings.fabric_fact_records` is updated. A year the earlier build wrote from a facts file stays when a later file no longer supplies it.
 
 The pass reads only what the atlas holds. A building without `footprint_area_m2` or `height_m` fails the rules that need them, as in the build; `evidence.json` counts those buildings under `missing_facts`. The pass takes the district's identifier as the key of `areas` in the file.
 

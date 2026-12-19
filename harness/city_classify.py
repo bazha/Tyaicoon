@@ -23,6 +23,7 @@ WALL_PALETTES = {
     "service": ["#938d7e", "#ac9c8b", "#9b9f99"],
     "canopy": ["#aaa9a1"],
     "shopfront": ["#d3c6ab", "#c2b4a3", "#b4beb8", "#cbb9a0", "#a8b3a1"],
+    "rendered": ["#e7e3d8", "#eadfb4", "#cfdcc6", "#c4d1da", "#ddd0b4"],
     "kindergarten": ["#eadbc7", "#ddd6be"],
     "school": ["#b9886c", "#d2bd9b"],
     "university": ["#b1b8b7", "#c5c6bc"],

@@ -14,6 +14,7 @@ from collections import Counter
 from shapely.geometry import shape
 
 from .building_fabric import Profile, fabric_metrics
+from .building_facts import Facts, record_year
 from .building_form import classify_forms
 
 EDUCATION = {"kindergarten", "school", "university", "academic-court"}
@@ -29,12 +30,17 @@ MANAGED = (
     "variant",
     "label",
     "wall_color",
+    "facts",
 )
 
 
 def load(path):
     document = json.loads(path.read_text(encoding="utf-8"))
     return Profile(document, path.name)
+
+
+def load_facts(path):
+    return Facts(json.loads(path.read_text(encoding="utf-8")), path.name)
 
 
 def _brief(fabric):
@@ -55,26 +61,35 @@ def _pinned(feature, models):
     return None
 
 
-def apply(scene, path, window=None):
+def apply(scene, path, window=None, facts=None):
     """Rewrite `fabric` of every ordinary building of one district scene; returns the log kept in evidence.json.
 
     `window` is the district id, the `areas` key of the profile. The context comes from the profile's zones for the
     district and the city, then an area default or a written `default_context`; a building the profile says nothing
     about keeps the context it has. A mapped roof shape wins as in the build. Buildings without a `fabric` record
-    are not owned here."""
+    are not owned here.
+
+    `facts` is the city's building facts file (a path, or a Facts the caller loaded once for every district). Its
+    records are matched to this district's footprints (points outside the district's bbox are not counted), merged and
+    read by the rules as in the build, and `fabric.facts` and `year_built` are written again."""
     profile = load(path)
     features = scene["buildings"]["features"]
+    if facts is not None and not isinstance(facts, Facts):
+        facts = load_facts(facts)
+    supplied, found = facts.match(features, scene["bbox"]) if facts else ({}, None)
     models = {model["target"] for model in scene.get("architecture", [])}
     latitude = (scene["bbox"][1] + scene["bbox"][3]) / 2
     forms = classify_forms(features, latitude, profile.thresholds)
     changed, kept, missing, context_kept = {}, Counter(), Counter(), 0
     decided = 0
+    own = 0
     for feature in features:
         props = feature["properties"]
         if not props.get("fabric"):
             continue
         if reason := _pinned(feature, models):
             kept[reason] += 1
+            own += feature["id"] in supplied
             continue
         old = props["fabric"]
         point = shape(feature["geometry"]).representative_point()
@@ -85,7 +100,11 @@ def apply(scene, path, window=None):
         for fact in ("building_type", "height_m", "footprint_area_m2"):
             if props.get(fact) is None:
                 missing[fact] += 1
-        new = profile.decide(window, context, props, forms.get(feature["id"]), feature["id"])
+        new = profile.decide(
+            window, context, props, forms.get(feature["id"]), feature["id"], supplied.get(feature["id"])
+        )
+        if new.get("facts"):
+            record_year(props, new["facts"], facts.sources)
         merged = {k: v for k, v in old.items() if k not in MANAGED} | new
         decided += 1
         if merged != old:
@@ -95,6 +114,8 @@ def apply(scene, path, window=None):
         stats = scene.get("metrics", {}).get("buildings")
         if isinstance(stats, dict):
             stats.update(fabric_metrics(features))
+            if found:
+                stats["fabric_fact_records"] = dict(found, own_architecture=own)
     return dict(
         rules=path.name,
         decided=decided,
@@ -102,4 +123,5 @@ def apply(scene, path, window=None):
         kept=dict(sorted(kept.items())),
         context_kept=context_kept,
         missing_facts=dict(sorted(missing.items())),
+        **({"facts": dict(found, own_architecture=own)} if found else {}),
     )

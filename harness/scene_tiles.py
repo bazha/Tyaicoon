@@ -1747,6 +1747,9 @@ GEOMETRY_SETTINGS = {
     "roof_tolerance_m": lambda value: (
         isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
     ),
+    "strip_tolerance_m": lambda value: (
+        isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+    ),
 }
 
 

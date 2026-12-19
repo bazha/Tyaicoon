@@ -253,6 +253,35 @@ class FabricPass(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "disable_rules names 'no-such-rule'"):
             assemble(self.config, self.base, self.root / "bad")
 
+    def test_a_building_facts_file_reaches_the_pass_through_the_settings(self):
+        sources = dict(survey=dict(name="Lindenmere survey", url="https://example.org/survey", licence="CC0", retrieved="2026-12-01"))
+        records = [
+            dict(id="legacy", wall="panel", floors=4, year_built=1972, source="survey"),
+            dict(id="mart", renovated=True, source="survey"),
+            dict(id="nobody", wall="brick", source="survey"),
+        ]
+        write_json(self.root / "facts.json", dict(version=1, sources=sources, records=records))
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json"), building_facts="facts.json"))
+        first = assemble(self.config, self.base, self.root / "first")
+        after, features = self.fabrics(first)
+        legacy = after["legacy"]
+        self.assertEqual((legacy["family"], legacy["rule"], legacy["evidence"]), ("panel", "wall-panel", "Observed"))
+        self.assertEqual(legacy["facts"]["floors"], dict(value=4, status="Observed", source="survey"))
+        props = {f["id"]: f["properties"] for f in features}
+        self.assertEqual((props["legacy"]["year_built"], props["legacy"]["year_built_status"]), (1972, "Observed"))
+        self.assertNotIn("facts", after["shop"])
+        log = read(first / "evidence.json")["block"]["fabric"]
+        self.assertEqual(log["facts"]["matched"], 2)
+        self.assertEqual(log["facts"]["unmatched"], 1)
+        credits = read(first / "port" / "scene.json")["sources"]
+        self.assertIn(dict(name="Lindenmere survey", url="https://example.org/survey", license="CC0", date="2026-12-01"), credits)
+        self.assertEqual(self.FILES(first), self.FILES(assemble(self.config, self.base, self.root / "second")))
+        # Without the setting the pass decides as before and writes no facts.
+        write_json(self.config, dict(city="port", profiles=dict(fabric="fabric.json")))
+        plain = self.fabrics(assemble(self.config, self.base, self.root / "plain"))[0]
+        self.assertNotIn("facts", plain["legacy"])
+        self.assertEqual(plain["legacy"]["family"], "brick")
+
     def test_a_bad_rule_file_or_a_missing_entry_stops_the_pass_before_anything_is_written(self):
         write_json(self.root / "fabric.json", dict(rules=[dict(id="bad", family="castle", evidence="Estimated")]))
         with self.assertRaisesRegex(ValueError, "bad.*unknown family"):

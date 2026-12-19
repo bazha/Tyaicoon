@@ -13,6 +13,7 @@ export const palettes = {
   service: ['#938d7e', '#ac9c8b', '#9b9f99'],
   canopy: ['#aaa9a1'],
   shopfront: ['#d3c6ab', '#c2b4a3', '#b4beb8', '#cbb9a0', '#a8b3a1'],
+  rendered: ['#e7e3d8', '#eadfb4', '#cfdcc6', '#c4d1da', '#ddd0b4'],
   kindergarten: ['#eadbc7', '#ddd6be'], school: ['#b9886c', '#d2bd9b'],
   university: ['#b1b8b7', '#c5c6bc'], 'academic-court': ['#e1cfae', '#e7dcc6'],
 };
@@ -23,13 +24,49 @@ export const familyNames = {
   kindergarten: 'Kindergarten group wing', school: 'School classroom block',
   university: 'University teaching block', 'academic-court': 'Historic academic courtyard',
   service: 'Utility building', canopy: 'Open canopy', shopfront: 'Shopfront block',
+  rendered: 'Rendered apartment block',
 };
 
 // What the selection card calls a building's facade: the city variant's label, else the archetype.
 export const facadeName = fabric => fabric?.label || familyNames[fabric?.family];
 
+// "Built" and "Renovated" rows of the selection card, from `fabric.facts` (building facts supplied for the building:
+// {year_built, renovated_year, renovated, wall: {value, status, source}}) and the mapped `year_built`. Every key is
+// optional and an older scene has none of them, so anything that is not a plain value is skipped.
+const yearOf = value => Number.isInteger(value) ? value : typeof value === 'string' && /^\d{4}$/.test(value.trim()) ? Number(value) : null;
+const statusOf = fact => typeof fact?.status === 'string' && fact.status ? fact.status : null;
+const withStatus = (text, status) => status ? `${text} (${status})` : text;
+export function factRows(properties) {
+  const facts = properties?.fabric?.facts, supplied = facts && typeof facts === 'object' ? facts : {};
+  const rows = [];
+  const year = yearOf(supplied.year_built?.value) ?? yearOf(properties?.year_built);
+  if (year != null) rows.push(['Built', withStatus(String(year), statusOf(supplied.year_built) ?? (properties?.year_built_status || null))]);
+  const renovatedYear = yearOf(supplied.renovated_year?.value), renovated = supplied.renovated?.value;
+  if (renovatedYear != null) rows.push(['Renovated', withStatus(String(renovatedYear), statusOf(supplied.renovated_year))]);
+  else if (renovated === true || renovated === false) rows.push(['Renovated', withStatus(renovated ? 'yes' : 'no', statusOf(supplied.renovated))]);
+  return rows;
+}
+
 // A family whose wall is two textures: its ground floor, and the storeys above it (building-fabric.js).
 const upperFamilies = {shopfront: 'shopfront-upper'};
+
+// The tones of a rendered block, all derived from its wall colour and all calm: the accent is a pastel one
+// step deeper than the wall (the same hue, saturation only slightly raised), the parapet cap is nearly neutral and a
+// little darker than the wall, the plinth a muted grey-brown clearly darker than the wall. The accent colours the
+// vertical panels in the texture; the cap and plinth are the final colours of the geometry bands (building-fabric.js
+// divides them by the wall texel, because the bands sample the wall texture and multiply it by their vertex colour).
+export function renderedTones(wall) {
+  const hsl = {};
+  new THREE.Color(wall).getHSL(hsl, THREE.SRGBColorSpace);
+  const hex = (h, s, l) => '#' + new THREE.Color().setHSL(h, s, l, THREE.SRGBColorSpace).getHexString(THREE.SRGBColorSpace);
+  return {
+    accent: hex(hsl.h, Math.min(0.42, hsl.s * 1.1 + 0.03), Math.max(0.2, hsl.l - 0.15)),
+    cap: hex(hsl.h, hsl.s * 0.15, Math.max(0.2, Math.min(0.78, hsl.l - 0.1))),
+    plinth: hex(0.1, 0.08, Math.max(0.2, Math.min(0.55, hsl.l - 0.26))),
+  };
+}
+export const renderedAccent = wall => renderedTones(wall).accent;
+
 export const wallOf = (family, seed, wallColor) => mappedColor(wallColor) ?? palettes[family][seed % palettes[family].length];
 
 function canvas(width, height, paint, options) {
@@ -74,6 +111,7 @@ export function paintFacade(family, wall, mask = false) {
     }
     rect(0, 0, 384, 128, wall);
     if (family === 'shopfront' || family === 'shopfront-upper') return paintShop(ctx, rect, family === 'shopfront');
+    if (family === 'rendered') return paintRendered(ctx, rect, wall);
     if (family === 'brick' || family === 'timber') {
       const row = family === 'brick' ? 5 : 8;
       for (let y = 0; y < 128; y += row) {
@@ -200,6 +238,36 @@ function paintShop(ctx, rect, ground) {
       for (let i = 0; i < 10; i++) rect(x + 6 + i * 11.6, 36, 11.6, 20, i % 2 ? '#e6dfcf' : '#a2574b');
       rect(x + 6, 56, 116, 3, '#3b2f2a55');
     }
+  }
+}
+
+// Rendered (insulated) apartment block, three bays of 128 px, one storey high: a flat colour field with no joints or
+// courses, two plain windows and a vertical accent panel that carries a glazed balcony, so the panels stack into
+// a column over the storeys. Glass is a gradient (the night mask lights it); frames, panel and railings stay dark.
+function paintRendered(ctx, rect, wall) {
+  const accent = renderedAccent(wall), frame = '#eceae3';
+  const glass = (y, h, bay) => {
+    const fill = ctx.createLinearGradient(0, y, 0, y + h);
+    fill.addColorStop(0, '#4a6066');
+    fill.addColorStop(0.5, ['#8a9c9e', '#7b8f93', '#9aa8a6'][bay]);
+    fill.addColorStop(1, '#58666a');
+    return fill;
+  };
+  for (let bay = 0; bay < 3; bay++) {
+    const x = bay * 128;
+    if (bay < 2) {
+      rect(x + 28, 34, 72, 62, frame);
+      rect(x + 31, 37, 66, 56, glass(37, 56, bay));
+      rect(x + 62, 37, 4, 56, frame);
+      rect(x + 26, 96, 76, 3, '#d9d6cc');
+      continue;
+    }
+    rect(x + 8, 0, 112, 128, accent);
+    rect(x + 14, 18, 100, 86, frame);
+    rect(x + 17, 21, 94, 80, glass(21, 80, bay));
+    for (const left of [48, 79]) rect(x + left, 21, 3, 80, frame);
+    rect(x + 17, 74, 94, 3, frame);
+    rect(x + 8, 108, 112, 4, '#00000026');
   }
 }
 
