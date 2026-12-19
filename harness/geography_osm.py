@@ -468,6 +468,27 @@ def build_vectors(context):
                         else attributes(tags)
                     ),
                 )
+        if (
+            context.config.get("tram_rails")
+            and tags.get("railway") == "tram"
+            and tags.get("bridge") in {None, "no"}
+        ):
+            # Street tram track: drawn as a paved bed with its two rail heads (geometry.js tramBed, tramRail), on the
+            # ground. Track on a bridge is left out: the bed follows the terrain, not a deck.
+            coordinates = _coordinates(way, nodes)
+            if len(coordinates) >= 2:
+                gauge = tags.get("gauge", "")
+                append(
+                    "way",
+                    way,
+                    "rail",
+                    LineString(coordinates),
+                    {"LineString"},
+                    tram=True,
+                    gauge_mm=int(gauge) if gauge.isdigit() else 1435,
+                    gauge_source="OSM gauge tag" if gauge.isdigit() else "Standard gauge (estimated)",
+                    **_placement(tags),
+                )
         if context.config.get("station_rail") and tags.get("railway") == "rail":
             coordinates = _coordinates(way, nodes)
             if len(coordinates) >= 2:

@@ -71,7 +71,155 @@ function surfaceTexture(windows) {
   return map;
 }
 
+// A low-floor street tram (bodyStyle "tram"): spec.sections gives the relative lengths of its modules, which
+// hang one behind the other from articulations. The running rig has one bend (front module to last); pose()
+// shares it evenly between the articulations, so the modules follow a curve. Doors are on the right (+Z) side,
+// a pantograph stands on the middle module, and the bogies are hidden behind dark skirts.
+function tramTemplate(spec,{display=''}={}) {
+  const library=new Map(), root=new T.Group(), maps=[];
+  const finish=spec.finish ?? {};
+  const mat=key=>{
+    if(!library.has(key)) library.set(key,material(key==='paint'?'#ffffff':key));
+    return library.get(key);
+  };
+  const paintMap=surfaceTexture(false);maps.push(paintMap);mat('paint').map=paintMap;
+  const glassMap=surfaceTexture(true);maps.push(glassMap);mat(glass).map=glassMap;mat(glass).color.set('#97b4c3');mat(glass).roughness=.28;
+  const light=(key,color)=>library.set(key,material(color,{emissive:color,emissiveIntensity:1.2}));
+  light('indicatorLeft','#ff990f');light('indicatorRight','#ff990f');light('head','#fff0bf');light('tail','#c32b22');
+  if(display){
+    const map=lettering(display,'#ffc759','#161c1d',false);maps.push(map);
+    library.set('sign',material('#ffffff',{map,emissive:'#ffffff',emissiveMap:map,emissiveIntensity:.65}));
+  }
+  const cabinMap=cabinArtwork();maps.push(cabinMap);
+  library.set('cabin',material('#97b4c3',{map:glassMap,emissiveMap:cabinMap}));
+  const L=spec.length,W=spec.width??2.4,H=spec.height??3.5,w=W/2,gap=.55;
+  const weights=spec.sections??[8,4.2,7.6,4.2,8], sum=weights.reduce((a,b)=>a+b,0);
+  const lengths=weights.map(v=>v*(L-gap*(weights.length-1))/sum);
+  const floor=.30, sill=.95, top=H-.16, joints=[];
+  function module(len,first,last,index){
+    const group=new T.Group(), batches=new Map();
+    function part(geometry,key,x=0,y=0,z=0,ry=0){
+      let g=geometry.index?geometry.toNonIndexed():geometry;
+      if(g!==geometry)geometry.dispose();
+      g.rotateY(ry);g.translate(x,y,z);
+      if(key==='paint'||key===glass||key==='cabin'||key==='sign'){
+        if(key!=='sign'){
+          const position=g.getAttribute('position'),uv=[];
+          for(let i=0;i<position.count;i++)uv.push(position.getX(i)/2,Math.max(0,Math.min(1,position.getY(i)/H)));
+          g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+        }
+      }else g.deleteAttribute('uv');
+      if(!batches.has(key))batches.set(key,[]);
+      batches.get(key).push(g);
+    }
+    const box=(key,x,y,z,l,h,d)=>part(new T.BoxGeometry(l,h,d),key,x,y,z);
+    const f=len/2;
+    // Body shell: a cab end slopes back to a raked windscreen; an inner end is cut square at the articulation.
+    const nose=(sign)=>[[sign*(f-1.0),w,floor,top],[sign*(f-.32),w-.05,floor,top-.05],[sign*(f-.06),w-.24,floor+.08,top-.42],[sign*f,w-.42,floor+.22,top-.95]];
+    const shell=[...(last?nose(-1).reverse():[[-f,w-.04,floor,top]]),...(first?nose(1):[[f,w-.04,floor,top]])];
+    part(hull(shell),'paint');
+    // Livery bands: red skirt over the bogies and a crown band under the roof.
+    const skirtColour=finish.skirt??trim;
+    part(hull(shell.map(([x,hw])=>[x,hw+.012,floor,sill-.42])),skirtColour);
+    part(hull(shell.map(([x,hw,,t])=>[x,hw+.012,t-.32,t-.06])),finish.crown??'paint');
+    box(finish.roof??metal,0,top+.06,0,len-(first||last?1.4:.4),.12,W-.36);
+    // Glazing: a continuous window band, with doors (two-leaf, glazed) on the right.
+    const span=len-(first?1.25:.3)-(last?1.25:.3), mid=((last?1.25:.3)-(first?1.25:.3))/2;
+    const doors=len>6?[mid-span*.25,mid+span*.25]:len>3.5?[mid]:[];
+    for(const side of [-1,1]){
+      const z=side*(w+.014);
+      box(finish.glazing??rubber,mid,(sill+top-.36)/2,z,span,top-.36-sill+.12,.02);
+      const panes=Math.max(1,Math.round(span/1.45));
+      for(let i=0;i<panes;i++){
+        const x=mid-span/2+(i+.5)*span/panes;
+        if(side===1 && doors.some(d=>Math.abs(d-x)<.75))continue;
+        box('cabin',x,(sill+top-.36)/2+.04,z+side*.012,span/panes-.12,top-.36-sill-.12,.02);
+      }
+      if(side===1)for(const d of doors){
+        box(rubber,d,(floor+top-.36)/2,z+.012,1.42,top-.36-floor,.03);
+        for(const k of [-1,1])box('cabin',d+k*.34,(floor+.25+top-.42)/2,z+.03,.6,top-.42-floor-.3,.02);
+        box('#e1b244',d,floor+.06,z+.03,1.42,.05,.025);
+      }
+    }
+    // Bogies: dark wheel frames under the skirt at both ends of a cab module and under the middle module.
+    const bogie=x=>{for(const side of [-1,1])box('#2b2e30',x,.22,side*(w-.18),1.9,.36,.12);box('#2b2e30',x,.16,0,1.9,.14,W-.5);};
+    if(first)bogie(f-2.6);
+    if(last)bogie(-f+2.6);
+    if(!first && !last && len>6)bogie(0);
+    // Pantograph on the middle module: a frame on the roof, two lower and two upper arms, and the collector head.
+    if(index===Math.floor(weights.length/2)){
+      box(trim,0,top+.18,0,2.2,.12,1.5);
+      for(const k of [-1,1]){
+        for(const [from,to] of [[[-.9,top+.24,k*.45],[.1,top+.95,k*.25]],[[.1,top+.95,k*.25],[-.35,top+1.55,k*.05]]]){
+          const a=new T.Vector3(...from),b=new T.Vector3(...to),axis=b.clone().sub(a);
+          const g=new T.CylinderGeometry(.03,.03,axis.length(),6);
+          g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.clone().normalize()));
+          const c=a.clone().lerp(b,.5);part(g,metal,c.x,c.y,c.z);
+        }
+      }
+      box(metal,-.35,top+1.58,0,.12,.05,1.7);
+      box(rubber,-.35,top+1.62,0,.06,.03,1.5);
+    }
+    if(first){
+      box(glass,f-.12,(top-.42+sill+.1)/2+.05,0,.05,top-.42-sill-.2,W-.9);
+      if(display)part(new T.PlaneGeometry(W-1.1,.32),'sign',f-.07,top-.62,0,Math.PI/2);
+      for(const s of [-1,1]){
+        box('head',f-.03,.78,s*w*.62,.06,.12,.3);
+        box(s<0?'indicatorLeft':'indicatorRight',f-.03,.98,s*w*.62,.06,.08,.18);
+      }
+      box(rubber,f-.02,.55,0,.08,.16,W-.95);
+    }
+    if(display && len>6){
+      for(const side of [-1,1])part(new T.PlaneGeometry(1.8,.26),'sign',mid,top-.52,side*(w+.04),side===1?0:Math.PI);
+    }
+    if(last){
+      box(glass,-f+.12,(top-.42+sill+.1)/2+.05,0,.05,top-.42-sill-.2,W-.9);
+      for(const s of [-1,1]){
+        box('tail',-f+.03,.85,s*w*.62,.06,.16,.28);
+        box(s<0?'indicatorLeft':'indicatorRight',-f+.03,1.05,s*w*.62,.06,.08,.18);
+      }
+    }
+    for(const [key,parts] of batches){
+      const combined=mergeGeometries(parts);parts.forEach(p=>p.dispose());
+      const mesh=new T.Mesh(combined,mat(key));mesh.name=key;mesh.castShadow=true;group.add(mesh);
+    }
+    return group;
+  }
+  // Module i hangs from the articulation behind module i-1; the first module's front is at +L/2.
+  let parent=root, front=L/2;
+  lengths.forEach((len,i)=>{
+    const m=module(len,i===0,i===lengths.length-1,i);
+    m.position.x=front-len/2;parent.add(m);
+    if(i<lengths.length-1){
+      const joint=new T.Group();joint.position.x=front-len-gap/2;parent.add(joint);
+      const bellows=new T.Mesh(new T.BoxGeometry(gap+.2,top-floor-.2,W-.3),mat(rubber));
+      bellows.position.y=(top+floor)/2;joint.add(bellows);
+      joints.push(joint);parent=joint;front=-gap/2;
+    }
+  });
+  function lighting(night,brake=false,beacons=false,seconds=0,indicator=null){
+    for(const [side,key] of [['left','indicatorLeft'],['right','indicatorRight']]){
+      const active=indicator===side && Math.floor(seconds*2.8)%2===0;
+      mat(key).color.set(active?'#ffad18':'#633d14');mat(key).emissiveIntensity=active?2.5:.02;
+    }
+    mat('head').emissiveIntensity=night?2:.25;
+    mat('tail').emissiveIntensity=brake?3:night?.95:.12;
+    const cabin=mat('cabin');
+    cabin.map=night?cabinMap:glassMap;
+    cabin.color.set(night?'#fff5dc':'#97b4c3');
+    cabin.emissive.set(night?'#ffebc5':'#000000');
+    cabin.emissiveIntensity=night?.96:0;
+  }
+  function pose(bend=0){
+    for(const joint of joints)joint.rotation.y=bend/joints.length;
+  }
+  pose();lighting(false);
+  root.traverse(o=>o.layers.set(MOVING_LAYER));
+  return {root,lighting,pose,dispose(){root.traverse(o=>o.geometry?.dispose());library.forEach(m=>m.dispose());maps.forEach(m=>m.dispose());}};
+}
+
 export function vehicleTemplate(spec,{older=false,display=''}={}) {
+  if(spec.bodyStyle==='tram')return tramTemplate(spec,{display});
   const library=new Map(), root=new T.Group();
   const finish=spec.finish ?? {}, highFloor=spec.bodyStyle==='high-floor';
   const maps=[];

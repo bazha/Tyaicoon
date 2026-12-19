@@ -149,7 +149,7 @@ def service_models(profile, data):
     assignments = {}
     blocks = {}
     for model in models:
-        mode = "trolleybus" if model["trolley"] else "bus"
+        mode = model.get("mode") or ("trolleybus" if model["trolley"] else "bus")
         for route in model.get("estimatedRoutes", []):
             if (mode, route) in assignments:
                 raise ValueError(f"Conflicting vehicle estimates for {mode} {route}")

@@ -138,7 +138,7 @@ def transit(path, service_date, boundary, peak_hours):
 
 
 def route_mode(row):
-    return {"3": "bus", "11": "trolleybus", "800": "trolleybus"}.get(
+    return {"0": "tram", "900": "tram", "3": "bus", "11": "trolleybus", "800": "trolleybus"}.get(
         row["route_type"], f"gtfs-{row['route_type']}"
     )
 

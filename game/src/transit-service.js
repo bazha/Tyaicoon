@@ -507,7 +507,10 @@ export function tripState(data, trip, time, plan={times:trip[5],legs:[],curbs:[]
 }
 export function selectBody(models,trip,date){
   const id=trip[0].replace(/^previous-day:/,"");
-  const eligible=models.filter(m=>Boolean(m.trolley)===(trip[2]==='trolleybus') && !m.heritage);
+  // A model may name the mode it serves ("mode": "tram"); otherwise buses and trolleybuses are told apart by the
+  // trolley poles. A mode with no model of its own falls back to the buses.
+  const own=models.filter(m=>m.mode===trip[2] && !m.heritage);
+  const eligible=own.length?own:models.filter(m=>!m.mode && Boolean(m.trolley)===(trip[2]==='trolleybus') && !m.heritage);
   // A line-specific body is never part of the generic fleet draw.
   const assigned=eligible.find(m=>m.estimatedRoutes?.includes(trip[1]) || m.estimatedTrips?.includes(id));
   if(assigned)return assigned;
