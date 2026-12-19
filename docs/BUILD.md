@@ -49,6 +49,8 @@ The first build writes both outputs under `generated/`. To use another directory
 
 The stages track configuration values, code, files and upstream results. Changing the tree positions invalidates the XML-dependent work. Changing a tower cap only affects stages that use the architecture catalogue. Compare the `hits`, `runs` and `stages` entries of `stages.json` after two builds. Timing data and the local cache path can vary. Compare the scene hash in `sources.json` for content identity.
 
+Stage-cache entries written before entry ids covered the stored contents are not read: the first build of every district after that update runs cold once.
+
 Use `--no-stage-cache` to run all stages, or set `CITY_CACHE` to an external directory you own. The defaults are `~/Library/Application Support/Tyaicoon/sources` on macOS and `$XDG_DATA_HOME/tyaicoon/sources` on Linux, falling back to `~/.local/share/tyaicoon/sources`. Intermediate data lives under `.stages/`. Keep the cache local and separate from any files you publish.
 
 ## 3. Add detail when you have evidence

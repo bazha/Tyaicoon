@@ -15,7 +15,7 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
   drawMetres=3000,nearCapacity=16,repeatable=false,follow=false}) {
   // Shader warm-up (warmup.js): paint, sign and body programs of every model, compiled at idle.
   for (const spec of data.liveTransit.models ?? []) registerWarmup('transit '+spec.id,()=>vehicleTemplate(spec,{display:'0  Warm-up'}).root);
-  const ref=data.liveTransit, index=await readService(ref,baseUrl,traffic,{follow});
+  const ref=data.liveTransit, index=await readService(ref,baseUrl,traffic,{follow,repeatable});
   const panel=transitControls(index,ref,clock,null,(trip,time)=>transitStateWithTraffic(index,trip,time,traffic));
   const assets=new Map(), focus=new Vector3();
   const deckList=()=>(typeof roads==='function'?roads():roads).filter(f=>f.properties.deck_axis && f.geometry.type==='Polygon');

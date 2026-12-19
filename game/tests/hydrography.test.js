@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import {installWater, pointInRings, tileBankSkirt} from '../src/hydrography.js';
+import {installWater, installWaterSliced, pointInRings, tileBankSkirt} from '../src/hydrography.js';
 
 test('island and shore use the same even-odd rule for map inspection and river height',()=>{
   const rings=[[[0,0],[4,0],[4,4],[0,4]],[[1,1],[2,1],[2,2],[1,2]]];
@@ -81,6 +81,37 @@ test('provisional banks cannot rise to a remote hill before the base terrain arr
     assert.ok(Math.abs(Math.max(...Array.from({length: walls.count}, (_, i) => walls.getY(i))) - lip) < .001);
     for (const mesh of meshes) { mesh.geometry.dispose(); mesh.material.dispose(); }
   }
+});
+
+test('water built in slices on a terrain snapshot has the geometry of the one-piece water, though the terrain changes meanwhile', async () => {
+  // The viewer builds the provisional water this way before the first frame (main.js): tiles arrive between slices.
+  let lift = 0;
+  const hills = (x, z) => 2 + Math.sin(x / 3) * Math.cos(z / 4) * 1.5;
+  const model = {project: ([x, z]) => [x, z], elevation: (x, z) => hills(x, z) + lift};
+  const lake = {geometry: {coordinates: [[[0, 0], [24, 0], [24, 16], [0, 16], [0, 0]], [[8, 5], [12, 5], [12, 9], [8, 9], [8, 5]]]},
+    properties: {role: 'surface', waterType: 'pond'}};
+  const river = {geometry: {coordinates: [[-6, 8], [10, 7], [30, 9]]}, properties: {role: 'channel', waterType: 'river', width_m: 5}};
+  const stream = {geometry: {coordinates: [[12, -6], [13, 10], [12, 24]]}, properties: {role: 'channel', waterType: 'stream'}};
+  const layer = {version: 1, features: [lake, river, stream]};
+  const arrays = group => group.children.map(mesh => Object.fromEntries(
+    Object.entries(mesh.geometry.attributes).map(([name, attribute]) => [name, Array.from(attribute.array)])));
+  const once = new THREE.Group(), whole = installWater(layer, model, once, 0, false, false, {provisional: true});
+  const slices = async ground => {
+    lift = 0;
+    const staged = new THREE.Group(), pauses = [];
+    const built = await installWaterSliced(layer, model, staged, 0, false, false, {
+      provisional: true, sliceMs: 0, ground, pause: async () => { pauses.push(1); lift = 5; }});   // the live terrain moves
+    lift = 0;
+    return {staged, built, pauses: pauses.length};
+  };
+  const {staged, built, pauses} = await slices(hills);   // the snapshot: the terrain as it was when the build began
+  assert.ok(pauses > 10, `built in ${pauses + 1} slices`);
+  assert.ok(once.children.length >= 3);
+  assert.deepEqual(arrays(staged), arrays(once));
+  for (const [x, z] of [[2, 2], [10, 7], [20, 8], [13, 12], [6, 14]]) assert.equal(built.heightAt(x, z), whole.heightAt(x, z));
+  // Without a snapshot the moving terrain changes the water: why the viewer passes one.
+  assert.notDeepEqual(arrays((await slices(model.elevation)).staged), arrays(once));
+  assert.deepEqual(built.surfaces.map(surface => surface.bounds), whole.surfaces.map(surface => surface.bounds));
 });
 
 const model = {

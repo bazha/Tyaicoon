@@ -93,6 +93,10 @@ A district with `traffic: true` supplies the lane network. To run cars, add an a
 2. [Fleet](../examples/harbor/fleet.json) defines vehicle body types, length, width and height in metres, paint and a palette. The traffic profile resolves `fleet` relative to itself. For the scheduled fleet, `live_transit_fleet` resolves from the area. Set `estimatedRoutes` only with a documented reason. The route's display colour is independent of the vehicle paint.
 3. [Shuttle generator](../examples/harbor/timetable.py) reproduces the checked-in fictional GTFS ZIP. The `transit` object supplies `file`, `url`, `terms` and `date`. Match the clock date to the service date. A schedule is a planned trip. Record actual positions separately if you build a live adapter.
 
+Scheduled transit follows along its paths (`transitFollow`, `?transitFollow=0` for the bare timetable). The follower is the state of a tick sequence, so a first use or a jump of the clock replays about 45 s of ticks. That replay runs in slices of at most 8 ms on the frames before the vehicles are drawn (`catchUpMs` in `transit-follow.js`); until it has caught up `index.ready()` is false and the viewer draws no transit, as it does while a lane simulation is not ready. Sliced or at once, the ticks and the result are the same. Screenshot runs (`?shots=1`) replay in one call.
+
+The provisional water of the opening view is built the same way, in slices of about 8 ms (`installWaterSliced`, as the final water is), on a snapshot of the terrain loaded when it starts, so tiles arriving meanwhile do not change it. The viewer's first compiled frame still waits for it. Neither start-up step is a long task.
+
 At city scale, [estimate trip origins and destinations](../docs/MUNICIPAL.md#where-trips-start-and-end) for the distant traffic layer. For another city, follow [fleet research](../docs/FIELDWORK.md#5-research-the-vehicles) before assigning models. If there are no dependable counts, label the traffic scenario as an estimate. Without schedule data leave scheduled service off.
 
 ## Measure performance

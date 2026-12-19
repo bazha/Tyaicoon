@@ -568,6 +568,7 @@ export function prefetchService(reference,base){
 }
 // options.follow (transitFollow, traffic/knot-corrections): on the timetable path only (no traffic), vehicles follow one
 // another along their paths and keep slots at terminals between the trips of a block (transit-follow.js).
+// options.repeatable (screenshot runs): the follower's replay runs in one call, not in slices over several frames.
 export async function readService(reference,base,traffic,options={}){
   const url=serviceUrl(reference,base);
   read.add(url);
@@ -582,5 +583,5 @@ export async function readService(reference,base,traffic,options={}){
   const service=scheduled ? continuousService(data) : data;
   traffic?.attachService?.(service,reference.models,undefined,movement);
   const index=serviceIndex(service,localLanes ? null : traffic,reference.models);
-  return scheduled ? followIndex(index,movement) : index;
+  return scheduled ? followIndex(index,options.repeatable ? {...movement,catchUpMs:0} : movement) : index;
 }

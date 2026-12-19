@@ -96,6 +96,14 @@ test('the terrain grid matches the first containing square at edges, corners and
   }
   assert.equal(snapshot(-5, 7), 11);
   assert.equal(model.elevation(-5, 7), 14);
+  // The blend of the base is part of the snapshot: one set later does not reach it, nor does one set before and removed.
+  model.setBaseElevation(() => 0, (x, z, height) => height + 20);
+  assert.equal(snapshot(-5, 7), 11);
+  assert.equal(model.elevation(-5, 7), 24);
+  const before = createTileModel({frame, loaded: () => [west]}, {}), plain = before.elevationSnapshot();
+  before.setBaseElevation(() => 0, (x, z, height) => height + 10);
+  assert.equal(plain(-10, 0), 1);
+  assert.equal(before.elevation(-10, 0), 11);
 });
 
 for (const tileSize of [10, null]) {

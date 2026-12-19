@@ -60,7 +60,7 @@ import { GUARD_KEY, PROFILES, crashGuard, onPageDiscard, drawingHeight, hazeFor,
 import { graphicsSettings, motionMeter, readGraphics, withoutMassing } from './graphics.js';
 import { BUILD, buildLabel } from './build-id.js';
 import { carryOver, decide, fetchLatest, reloadUrl, restoreHop } from './version-check.js';
-import { setLeanTiles, workerCount } from './tile-build.js';
+import { pauseFrame, setLeanTiles, workerCount } from './tile-build.js';
 import { fadePartner } from './hlod-fade.js';
 import { deferCreatives } from './outdoor-advertising.js';
 import './style.css';
@@ -1112,7 +1112,13 @@ async function loadViewer(data, baseUrl) {
     provisionalWater = new THREE.Group();
     provisionalWater.name = 'Provisional water';
     scene.add(provisionalWater);
-    water = installWater(hydro,model,provisionalWater,datum,summer,perfFlags.shots,{provisional:true});
+    // In slices of a few milliseconds (no long task before the first frame) on a snapshot of the terrain loaded now,
+    // so tiles arriving meanwhile do not change it; the first frame waits for it (the next lines run after it).
+    const started = performance.now(), staged = new THREE.Group();
+    water = await installWaterSliced(hydro,model,staged,datum,summer,perfFlags.shots,
+      {ground:model.elevationSnapshot?.() ?? model.elevation, provisional:true, pause:pauseFrame});
+    for (const child of [...staged.children]) provisionalWater.add(child);
+    performance.measure?.('provisional water', {start: started, end: performance.now()});
   }
   // Until the base is ready, elevation outside the opening tiles comes from the nearest
   // loaded edge, possibly kilometres away. Never freeze that estimate into permanent river banks.

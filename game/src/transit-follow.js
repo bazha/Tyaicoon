@@ -20,6 +20,9 @@
 // - Seeks: the state is a function of the tick sequence. A jump of more than `stepLimit` seconds (either way)
 //   restarts from the timetable `replay` seconds (the budget: no hold lasts longer) before the new time and replays to it, so the same seek always
 //   gives the same positions. Consecutive jumps (a fast clock) replay only `fastReplay` seconds.
+//   The replay is the costly part (about 45 ticks). Through ready(time) it runs in slices of `catchUpMs` on the
+//   frames before it is needed, and the caller draws nothing until ready() is true; active() and state() still
+//   finish it at once if they are asked first. `catchUpMs: 0` keeps the replay in one call (screenshot runs).
 import {pointAlong} from './transit-service.js';
 import {terminalBend,transitStaticFootprints} from './transit-footprints.js';
 
@@ -27,7 +30,7 @@ const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 const LANE_OFFSET = 1.75;
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
-  maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
+  maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
 // Metres travelled in one simulation second. Open the following gap
 // gradually on departure and let a stopped queue close up again.
@@ -352,7 +355,7 @@ export function createTransitFollow(index, options = {}) {
   const events = [], hiddenByHub = new Map();
   let previousShown = new Map();
   const actual = new Map();           // trip id -> shown metre at the last tick
-  const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, hiddenWhy: {}};
+  const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, catchUpMs: 0, catchUpSlices: 0, hiddenWhy: {}};
 
   // A tick is a generator that yields when the slice's deadline passes (sliced across frames, see advance); run to
   // the end at once it is the same computation, so the result does not depend on the slicing.
@@ -818,24 +821,63 @@ export function createTransitFollow(index, options = {}) {
     const begun = performance.now(), value = tick(at); stats.syncMs = Math.max(stats.syncMs, performance.now() - begun);
     return value;
   }
+  // A seek restarts from the timetable and replays to k. It is a generator like a tick, so the same ticks run in the
+  // same order whether it is run to the end at once (advance) or in slices (ready): the result is the same.
+  let seek = null;
+  function* seekSteps(k, replay) {
+    actual.clear(); previousShown = new Map(); previousKeys = null;   // a new map: the shown ticks stay intact meanwhile
+    let s = yield* tickSteps(k - replay);
+    for (let t = k - replay + 1; t <= k; t++) s = yield* tickSteps(t);
+    return {a: s, b: yield* tickSteps(k + 1)};
+  }
+  function beginSeek(k) {
+    pending = null;
+    stats.resets++;
+    const replay = jumped ? o.fastReplay : o.replay; jumped++;
+    seek = {k, gen: seekSteps(k, replay)};
+  }
+  function endSeek(result) { ticks = result; lastTick = seek.k; seek = null; }
+  const reachable = k => ticks && k >= ticks.a.t && k <= ticks.a.t + o.stepLimit && k >= lastTick - 0;
+  // One slice of the running seek, at most catchUpMs of main-thread time (the deadline is checked between units, so
+  // aim at 60 %); true when the seek has finished.
+  function seekSlice() {
+    const begun = performance.now(); deadline = begun + o.catchUpMs * .6;
+    const r = seek.gen.next();
+    const spent = performance.now() - begun; stats.catchUpMs = Math.max(stats.catchUpMs, spent); stats.catchUpSlices++;
+    if (!r.done) return false;
+    endSeek(r.value);
+    return true;
+  }
+  // The ready() calls come at the road tick (25 Hz), too rarely to finish in about half a second: a timer runs the
+  // slices between them, as the warm-up does.
+  let landed = false;
+  function pump() { if (!seek) return; if (seekSlice()) landed = true; else setTimeout(pump, 0); }
+  // True when the state covers `time`. Otherwise the seek goes on by one slice and callers draw nothing from the
+  // follower until it is true. A seek still running when the clock has moved on is finished first (the state is the
+  // one a seek at its own time gives), then advance() steps on from there.
+  function ready(time) {
+    if (!(o.catchUpMs > 0)) return true;
+    if (!seek) {
+      if (reachable(Math.floor(time)) || landed) { landed = false; return true; }
+      beginSeek(Math.floor(time));
+      setTimeout(pump, 0);
+    }
+    return seekSlice();
+  }
   // Advance to cover time: ticks at whole seconds k <= time < k+1.
   function advance(time) {
     const k = Math.floor(time);
-    if (ticks && k >= ticks.a.t && k <= ticks.a.t + o.stepLimit && k >= lastTick - 0) {
+    if (seek) { deadline = Infinity; let r; while (!(r = seek.gen.next()).done); endSeek(r.value); }
+    if (reachable(k)) {
       while (ticks.b.t <= k) { ticks.a = ticks.b; ticks.b = nextTick(); }
       lastTick = k; jumped = 0;
       // Begin (or go on with) the tick after b in a slice of at most sliceMs on this frame.
       if (o.sliceMs > 0) slice(o.sliceMs);
       return;
     }
-    pending = null;
-    // A seek: restart from the timetable and replay.
-    stats.resets++;
-    const replay = jumped ? o.fastReplay : o.replay; jumped++;
-    actual.clear(); previousShown.clear(); previousKeys = null;
-    let s = tick(k - replay);
-    for (let t = k - replay + 1; t <= k; t++) s = tick(t);
-    ticks = {a: s, b: tick(k + 1)}; lastTick = k;
+    beginSeek(k);
+    deadline = Infinity; let r; while (!(r = seek.gen.next()).done);
+    endSeek(r.value);
   }
 
   function mixPose(a, b, f) {
@@ -883,11 +925,11 @@ export function createTransitFollow(index, options = {}) {
     return list.sort((a, b) => a[5][0] - b[5][0] || (a[0] < b[0] ? -1 : 1));
   }
   const betweenTrips = trip => Boolean(ticks?.a.shown.get(trip[0])?.layover);
-  return {active, state: stateAt, advance, tick, stats, warm, events, hiddenByHub, options: o, blocks: byBlock.size, hubOf, hubKey, layovers, xz, betweenTrips};
+  return {active, state: stateAt, advance, ready, tick, stats, warm, events, hiddenByHub, options: o, blocks: byBlock.size, hubOf, hubKey, layovers, xz, betweenTrips};
 }
 
 // The index the timetable path uses with the flag: same as `index` except active() and state(), which follow.
 export function followIndex(index, options) {
   const follow = createTransitFollow(index, options);
-  return {...index, follow, active: time => follow.active(time), state: (trip, time) => follow.state(trip, time)};
+  return {...index, follow, ready: time => index.ready(time) && follow.ready(time), active: time => follow.active(time), state: (trip, time) => follow.state(trip, time)};
 }

@@ -1552,13 +1552,13 @@ export function createTileModel(manager, manifest) {
     }
     return null;
   }
-  function elevationIn(loaded, x, z, fallback = baseElevation) {
+  function elevationIn(loaded, x, z, fallback = baseElevation, blend = blendElevation) {
     // Fast path: the first loaded record (in loaded() order) whose square contains the point, found through a
     // grid of the loaded squares; the same record the scan below would stop at (docs/MUNICIPAL.md R8).
     const containing = containingRecord(x, z, loaded);
     if (containing) {
       const h = containing.result.elevation ? containing.result.elevation(x, z) : 0;
-      return blendElevation ? blendElevation(x, z, h) : h;
+      return blend ? blend(x, z, h) : h;
     }
     // A grid miss means the point is outside loaded terrain. Ask the base
     // before searching every tile for the nearest edge.
@@ -1700,8 +1700,8 @@ export function createTileModel(manager, manifest) {
       // The manager reuses records and clears result on eviction, including while sliced water is built.
       // Keep just the terrain lookup, so the snapshot does not retain the meshes of evicted tiles.
       const loaded = manager.loaded().map(({square, result}) => ({square, result: {elevation: result.elevation}}));
-      const fallback = baseElevation;
-      return (x, z) => elevationIn(loaded, x, z, fallback);
+      const fallback = baseElevation, blend = blendElevation;
+      return (x, z) => elevationIn(loaded, x, z, fallback, blend);
     },
     setBaseElevation(fn, blend = null) { baseElevation = fn; blendElevation = blend; },
     // Called by the manager owner when a tile is attached: bring it to the current toggle state.
