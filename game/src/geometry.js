@@ -280,6 +280,43 @@ export function indexPack(pack, ends = null, {normalBytes = 12} = {}) {
   return {pack: {...pack, attributes, index}, vertexEnds};
 }
 
+// The finished output of an HLOD parent (decodeBaked(...).value or hlod-bake.js parentOutput(...).result, triangle
+// soup) as the indexed form the leaves have, in place: every mesh item, building batch (roofs and walls: height
+// colours welded with the rest, entries welded separately so `ends` stay valid, `vertexEnds` added) and street surface
+// goes through indexPack, which leaves what is not a plain triangle list, is indexed already or would not get smaller
+// as it is. Triangle order never changes, so expandIndexed of the result is the soup; the baked file format and what
+// computeTile returns for a parent stay the same. Runs in the tile worker (tile-worker.js) or inline (tile-build.js),
+// before the normals are narrowed. `info.indexed === false` (tests) and version 1 scenes keep soup; `info.lean`
+// prices normals as the worker will leave them (1 byte a component).
+export function indexOutput(result, info = {}) {
+  if (info.indexed === false || result.frame?.v1) return result;
+  const normalBytes = info.lean ? 3 : 12;
+  for (const item of result.items) {
+    if (item.type === 'mesh') item.geometry = indexPack(item.geometry, null, {normalBytes}).pack;
+    else if (item.type === 'batch' && !item.vertexEnds) indexBatchItem(item, normalBytes);
+  }
+  for (const street of [result.street, ...(result.decks ?? []).map(deck => deck.street)]) {
+    for (const surface of street?.surfaces ?? []) {
+      if (surface.vertexEnds) continue;
+      const {pack, vertexEnds} = indexPack(surface.geometry, surface.ends);
+      if (vertexEnds) Object.assign(surface, {geometry: pack, vertexEnds});
+    }
+  }
+  return result;
+}
+
+// A batch item with its height colours welded as one more attribute (they are per vertex, one colour per entry).
+function indexBatchItem(item, normalBytes) {
+  const {geometry, heightColors, ends} = item;
+  const joined = heightColors ? {...geometry, attributes: {...geometry.attributes, heightColor: {array: heightColors, itemSize: 3}}} : geometry;
+  const {pack, vertexEnds} = indexPack(joined, ends, {normalBytes});
+  if (!vertexEnds) return;
+  const {heightColor, ...attributes} = pack.attributes;
+  item.geometry = {...pack, attributes};
+  if (heightColor) item.heightColors = heightColor.array;
+  item.vertexEnds = vertexEnds;
+}
+
 export function packGeometry(geometry) {
   const attributes = {};
   for (const [name, attribute] of Object.entries(geometry.attributes)) {
@@ -316,8 +353,10 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
   // Context features (neighbouring tiles' streets) feed queries and deck profiles but emit nothing.
   const geography = tile.context?.length ? [...(tile.geography ?? []), ...tile.context] : tile.geography ?? [];
   const vegetationSource = tile.vegetation ?? tile.geography ?? [];
-  // Leaves are indexed (geometry-optimize.js); HLOD parents stay triangle soup, the form their baked files encode
-  // (hlod-bake.js), and so does a version 1 scene (Survey). info.indexed === false asks a leaf for soup too (tests).
+  // Leaves are indexed here (geometry-optimize.js). computeTile still returns HLOD parents as triangle soup, the form
+  // their baked files encode (hlod-bake.js), and so does a version 1 scene (Survey); the tile worker and the inline
+  // builder index a parent's finished output afterwards (indexOutput), whether it was built or decoded.
+  // info.indexed === false asks for soup in every case (tests).
   const indexed = !info.level && !frame.v1 && info.indexed !== false;
   const out = decksOnly ? {use: key => key, ref: () => -1, param() {}} : tileOutput(tile, vegetationSource, {merge: Boolean(info.level), indexed, lean: Boolean(info.lean)});
   const {use, ref} = out;

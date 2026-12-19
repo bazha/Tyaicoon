@@ -8,7 +8,7 @@
 import {runBench} from './perf.js';
 
 const REPORT_VERSION = 1;
-const SEGMENT_KEYS = ['name', 'seconds', 'frames', 'median_ms', 'p95_ms', 'worst_ms', 'frames_over_50_ms', 'renders',
+const SEGMENT_KEYS = ['name', 'status', 'settle_ms', 'distance_m', 'hour', 'hour_applied', 'seconds', 'frames', 'median_ms', 'p95_ms', 'worst_ms', 'frames_over_50_ms', 'renders',
   'render_cpu_median_ms', 'frame_cost_basis', 'frame_cost_median_ms', 'frame_cost_p95_ms', 'gpu',
   'main_calls', 'main_triangles', 'shadow_calls', 'shadow_triangles'];
 const pick = (source, keys) => Object.fromEntries(keys.filter(key => source?.[key] !== undefined).map(key => [key, source[key]]));
@@ -23,7 +23,9 @@ export function reportHeadline(summary) {
   const cost = all.frame_cost_median_ms == null ? '' : `frame cost ${all.frame_cost_median_ms} ms median, ${all.frame_cost_p95_ms} ms p95 (${all.frame_cost_basis === 'cpu+gpu' ? 'CPU + GPU' : 'CPU only'})`;
   const gpu = all.gpu === 'unavailable' ? 'GPU timing unavailable in this browser'
     : all.gpu ? `GPU main ${all.gpu.main_median_ms} ms, shadow ${all.gpu.shadow_median_ms ?? '–'} ms` : '';
-  const detail = [cost, gpu, summary.device?.profile ? `${summary.device.profile} profile` : ''].filter(Boolean).join(' · ');
+  const timedOut = (summary.stops ?? []).filter(stop => stop.status === 'timeout').map(stop => stop.name);
+  const stops = timedOut.length ? `tiles still loading at ${timedOut.join(', ')} (timeout)` : '';
+  const detail = [cost, gpu, stops, summary.device?.profile ? `${summary.device.profile} profile` : ''].filter(Boolean).join(' · ');
   return {headline, detail};
 }
 
@@ -45,6 +47,9 @@ export function buildReport({result, snapshot = null, build = null, label = null
     overall: result?.overall ? pick(result.overall, ['frames', 'median_ms', 'p95_ms', 'worst_ms', 'frames_over_50_ms',
       'frame_cost_basis', 'frame_cost_median_ms', 'frame_cost_p95_ms', 'gpu']) : null,
     segments,
+    // A route of stops (bench-route.js, tiled scenes): each stop by name, `settled` or `timeout` (the tiles of the view were
+    // not all in when the wait ran out; the stop was measured anyway) and how long the wait took.
+    ...(result?.route?.stops ? {route_source: result.route.source ?? null, stops: result.route.stops} : {}),
     draw: {main_calls_max: maxOf(segments, 'main_calls'), main_triangles_max: maxOf(segments, 'main_triangles'),
       shadow_calls_max: maxOf(segments, 'shadow_calls'), shadow_triangles_max: maxOf(segments, 'shadow_triangles')},
     gpu_rolling: result?.gpu ?? snapshot?.gpu ?? null,
@@ -148,10 +153,10 @@ export function showReport(summary, env = globalThis) {
   return root;
 }
 
-function showProgress(doc) {
+function showProgress(doc, duration = 'about 30 s') {
   const node = element(doc, 'div', {position: 'fixed', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 1500,
     padding: '6px 12px', borderRadius: '4px', pointerEvents: 'none', background: 'rgba(20, 24, 27, 0.85)', color: '#e8eef0',
-    font: `13px/1.3 ${FONT}`}, 'Measuring performance: about 30 s, keep this tab open.');
+    font: `13px/1.3 ${FONT}`}, `Measuring performance: ${duration}, keep this tab open.`);
   node.setAttribute('role', 'status');
   doc.body.append(node);
   return node;
@@ -160,7 +165,7 @@ function showProgress(doc) {
 // Flies the route and shows the report. `viewer` is runBench's viewer; `context()` returns what the report names
 // about this page once the route is done: {build, label, profile, scene, tiles, clock}.
 export async function runReport(perf, viewer, context, env = globalThis) {
-  const progress = showProgress(env.document);
+  const progress = showProgress(env.document, viewer?.stops?.length ? 'about a minute or two' : 'about 30 s');
   let wake = null;
   try { wake = await env.navigator?.wakeLock?.request?.('screen'); } catch { /* the screen may dim */ }
   let summary;

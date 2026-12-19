@@ -105,6 +105,7 @@ Without a `perf` parameter the page runs no instruments and renders exactly as b
 | `?perf=loop` | As `perf=1`, but draws every frame, so the CPU render time and GPU time are measured on every frame. |
 | `?bench=1` | Scripted camera route in Survey mode (use `./city municipal bench`, or `node game/scripts/bench.mjs --url …`). The JSON result has per-segment figures and an `overall` block. |
 | `?perf=report` | The route flown by itself in the game view on this device, then a full-screen report with **Copy** and **Share**. |
+| `&benchTimeout=20` | With `bench=1` or `perf=report` on a tiled scene: seconds to wait for the tiles at each stop (default 20). |
 
 What the overlay and the snapshot show:
 
@@ -116,6 +117,24 @@ What the overlay and the snapshot show:
 The bench keeps the GPU and frame-cost figures per segment (`gpu`, `frame_cost_median_ms`, `frame_cost_p95_ms`, `frames_over_50_ms`) and for the whole route (`overall`). `bench.mjs` prints a one-line summary on stderr and writes the whole result to its JSON.
 
 `?perf=report` is for a phone without a debugger. After the scene is ready it flies the bench route (about 30 s; the screen is kept awake where the browser allows it), keeps the device profile that was chosen for this device (add `&profile=low` only to test another one) and shows a compact JSON summary: build, scene, user agent, device profile and the signals that chose it, canvas size and pixel ratio, per-segment frame intervals, frame cost, GPU time, draw calls and triangles, long tasks, tile memory, JS heap where the browser has one, and the first-frame, playable and scene-ready times. Add `&time=12:00` for a comparable sun. Nothing is uploaded: the report leaves the device only if the person copies or shares it. The same object is in `window.__perf.report` once `window.__perf.reportDone` is true.
+
+### Bench stops on a tiled scene
+
+The overview route above suits a small single-file scene. A tiled city of tens of kilometres cannot be viewed from above in one piece, so a **tiled** scene flies a list of stops instead, for `?perf=report`, `?bench=1` and `scripts/bench.mjs` alike (`game/src/bench-route.js`). A scene that is not tiled keeps the overview route unchanged.
+
+The scene manifest may list its own stops. Each uses the experience block's home-view fields, which are also the parts of the `cam=` URL parameter (`lon,lat,distance,heading,tilt`):
+
+```json
+"bench": {"stops": [
+  {"name": "market square", "lon": 10.0123, "lat": 20.0456, "distance_m": 300, "heading_deg": 90, "tilt_deg": 65},
+  {"name": "harbor", "cam": "10.0300,20.0400,2500,0,55"},
+  {"name": "square at night", "lon": 10.0123, "lat": 20.0456, "distance_m": 300, "heading_deg": 90, "tilt_deg": 65, "hour": "22:00"}
+]}
+```
+
+`name` is required and unique; `lon`, `lat` and `distance_m` (or `cam`) place the camera on the target ground point; `heading_deg` defaults to 0 and `tilt_deg` to 55; `hour` (`HH:MM`, the city's local time) is optional and sets the clock for that stop, a stop without it uses the hour the route started at. There are at most 12 stops, and an invalid entry is dropped with a console warning. Without a list, a tiled scene gets: `home` (the home view), `street` (300 m, looking lower), `district` (2.5 km), `far` (6 km, the cap for any derived stop, over the home target) and `home-night` (the home view at 22:00). The zoom range of the scene can drop stops it squeezes together.
+
+Each stop is placed, waits until the wanted tiles are built (at most 20 s; the terrain that arrives moves the camera back onto the ground once), is held for 3 s and sampled. A stop whose wait ran out is marked `timeout` and still measured, so a slow connection or an oversized view cannot hang the report. The report lists `stops` by name with `status` (`settled` or `timeout`), `settle_ms`, `distance_m` and `hour`; every segment carries the same fields, and `bench.mjs` prints them on stderr. The manifest field is read as written: the build does not generate it.
 
 ## Check a change
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {tileFrame, computeTile, statuses, courtMaterial, deckWay, streetBlind} from './geometry.js';
+import {tileFrame, computeTile, indexOutput, statuses, courtMaterial, deckWay, streetBlind} from './geometry.js';
 import {geometryReady} from './geometry-optimize.js';
 import {makeStreetSpace, createStreetMaterials, streetInstanceGeometry} from './street-space.js';
 import {streamedVegetation, vegetationResources} from './vegetation.js';
@@ -951,6 +951,7 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
     }
     if (signal?.aborted) throw abortError();
     if (output.result.landCover && typeof document !== 'undefined') output.result.landCover.raster = parcelRaster(output.parcels, output.result.landCover);
+    indexOutput(output.result, info);
     return makeParent(output.result, output.slim, shared, info, {compute: performance.now() - t0});
   }
   // HLOD parents wanted now, nearest first ([{urls, baked}], as for buildParent): download the inputs of the

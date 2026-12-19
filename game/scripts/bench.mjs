@@ -6,6 +6,9 @@
 //        [--encoding cf|zstd|br|gzip|none] [--playable-shot <dir>]]
 // The JSON result keeps every field of window.__perf.result: per segment frame intervals, render CPU, gpu (or 'unavailable'),
 // frame cost (CPU render + GPU), long tasks and long animation frames; `overall` pools the route.
+// The route is the page's own (game/src/bench-route.js, the same one `?perf=report` flies): the overview route for a scene
+// that is not tiled, the stops of the manifest's `bench.stops` or the stops derived from the home view for a tiled one.
+// `--query benchTimeout=20` sets the wait per stop in seconds; a stop that times out is reported as `timeout`.
 // The city clock is fixed at 12:00 local time (sun up, shadows measured) unless --query sets time=.
 // --throttle measures a cold load instead of the frame loop (docs/MUNICIPAL.md R8): every run uses a fresh
 // browser context (empty HTTP cache) behind a proxy that limits all requests, workers included, to one shared
@@ -63,6 +66,12 @@ try {
     const gpu = all.gpu === 'unavailable' ? 'gpu unavailable' : `gpu main ${all.gpu.main_median_ms} ms, shadow ${all.gpu.shadow_median_ms ?? '-'} ms`;
     console.error(`bench: p95 ${all.p95_ms} ms, ${all.frames_over_50_ms} frames over 50 ms, frame cost ${all.frame_cost_median_ms} / ` +
       `${all.frame_cost_p95_ms} ms (${all.frame_cost_basis}), ${gpu}`);
+  }
+  const stops = result.route?.stops;
+  if (stops) {
+    console.error(`bench: stops (${result.route.source}): ${stops.map(stop => `${stop.name} ${stop.status} ${stop.settle_ms} ms`).join(', ')}`);
+    const late = stops.filter(stop => stop.status === 'timeout');
+    if (late.length) console.error(`bench: WARNING ${late.length} stop(s) timed out waiting for tiles: ${late.map(stop => stop.name).join(', ')}`);
   }
   const output = {
     url,

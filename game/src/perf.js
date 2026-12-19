@@ -22,6 +22,7 @@ import {Vector3} from 'three';
 import {createGpuTimer, GPU_EXTENSION, summarizeFrames} from './gpu-timer.js';
 import {createLongTaskLog} from './long-tasks.js';
 import {frameStats} from './perf-stats.js';
+import {STOP_TIMEOUT_MS, waitForSettled} from './bench-route.js';
 
 export {frameStats};
 
@@ -354,6 +355,9 @@ export function createPerf(renderer) {
 }
 
 // Scripted route. `viewer` gives renderer, camera, controls, model, data, roads (road_views shown) and setView.
+// With `viewer.stops` (bench-route.js: a tiled scene, or stops the manifest lists) the route is those stops instead of the
+// overview route: `placeStop(stop)` puts the camera there, `settled()` tells when the tiles of the view are in,
+// `hour()` / `setHour(time)` read and set the city clock, `stopTimeoutMs` bounds the wait at each stop.
 export async function runBench(perf, viewer) {
   await window.__sceneReady;
   const {camera, controls, model, data, roads, setView, renderer} = viewer;
@@ -388,7 +392,7 @@ export async function runBench(perf, viewer) {
     current = null;
     return worst;
   }
-  async function segment(name, seconds, step, settled = null) {
+  async function segment(name, seconds, step, settled = null, extra = {}) {
     current = collector(name);
     const start = performance.now();
     for (;;) {
@@ -403,78 +407,122 @@ export async function runBench(perf, viewer) {
     pooled.push(...current.intervals);
     tokens.push(...current.tokens);
     segments.push({name, seconds, ...frameStats(current.intervals), frames_over_50_ms: over50(current.intervals),
-      renders: current.renders, settle_worst_ms: settled,
+      renders: current.renders, settle_worst_ms: settled, ...extra,
       render_cpu_median_ms: cpu.median_ms, render_cpu_worst_ms: cpu.worst_ms, ...current.max, _tokens: current.tokens});
     current = null;
   }
 
-  // 1. Overview hold.
-  setView('overview');
-  const overviewSettle = await settle();
-  const overviewTarget = controls.target.clone();
-  const overviewEye = camera.position.clone();
-  await segment('overview-hold', 2, null, overviewSettle);
-  const overview = perf.snapshot();
-
-  // 2. Orbit 360° at overview distance.
-  const offset = overviewEye.clone().sub(overviewTarget);
-  const radius = Math.hypot(offset.x, offset.z);
-  const angle0 = Math.atan2(offset.z, offset.x);
-  await segment('orbit-360', 8, t => {
-    const angle = angle0 + t * Math.PI * 2;
-    camera.position.set(overviewTarget.x + radius * Math.cos(angle), overviewEye.y, overviewTarget.z + radius * Math.sin(angle));
-  });
-
-  // 3. Dolly to 60 m above the densest block.
-  const block = densestBlock(data.buildings?.features, model.project);
-  const blockGround = model.elevation(block.x, block.z);
-  const blockTarget = new Vector3(block.x, blockGround, block.z);
-  const horizontal = new Vector3(offset.x, 0, offset.z).setLength(45);
-  const blockEye = new Vector3(block.x + horizontal.x, blockGround + 60, block.z + horizontal.z);
-  await segment('dolly-dense-block', 4, t => {
-    const ease = t * t * (3 - 2 * t);
-    controls.target.lerpVectors(overviewTarget, blockTarget, ease);
-    camera.position.lerpVectors(overviewEye, blockEye, ease);
-  });
-
-  // 4. Eye-level travel, 300 m along the first road view (eye → look-at direction of its eye-level preset).
-  const road = roads[0];
-  let roadInfo = null;
-  if (road) {
-    setView(road.id, Boolean(road.approach));
-    const roadSettle = await settle();
-    const eye0 = camera.position.clone();
-    const target0 = controls.target.clone();
-    const direction = target0.clone().sub(eye0).setY(0).normalize();
-    const lift = eye0.y - model.elevation(eye0.x, eye0.z);
-    const targetLift = target0.y - model.elevation(target0.x, target0.z);
-    roadInfo = {id: road.id, variant: road.approach ? 'approach' : 'camera', eye_height_m: Math.round(lift * 10) / 10};
-    await segment('eye-level-300m', 6, t => {
-      const shift = direction.clone().multiplyScalar(300 * t);
-      const eye = eye0.clone().add(shift);
-      const target = target0.clone().add(shift);
-      camera.position.set(eye.x, model.elevation(eye.x, eye.z) + lift, eye.z);
-      controls.target.set(target.x, model.elevation(target.x, target.z) + targetLift, target.z);
-    }, roadSettle);
+  // One forced shadow refresh; the camera is where the caller put it.
+  async function shadowRefresh() {
+    current = collector('shadow-refresh');
+    // With cached cascades (src/cascades.js) the refresh is driven per cascade: invalidate all of them.
+    // The cascades refresh one per frame, so the segment's maxima are per cascade; wait for all of them.
+    if (viewer.cascades) viewer.cascades.invalidate('all'); else renderer.shadowMap.needsUpdate = true;
+    for (let i = 0; i < 3 || (i < 12 && viewer.cascades?.pending()); i++) await frame();
+    await frame();
+    // The interval recorded on the tick after the refresh render covers that render.
+    const shadowFrame = current.shadowFrame;
+    const round = value => value == null ? null : Math.round(value * 100) / 100;
+    const refresh = {...current.max, render_cpu_ms: round(shadowFrame?.cpu),
+      frame_interval_ms: round(shadowFrame ? current.intervals[shadowFrame.interval] : null)};
+    segments.push({name: 'shadow-refresh', ...refresh, _tokens: current.tokens});
+    tokens.push(...current.tokens);
+    current = null;
   }
 
-  // 5. One forced shadow refresh from the overview.
-  setView('overview');
-  await settle();
-  current = collector('shadow-refresh');
-  // With cached cascades (src/cascades.js) the refresh is driven per cascade: invalidate all of them.
-  // The cascades refresh one per frame, so the segment's maxima are per cascade; wait for all of them.
-  if (viewer.cascades) viewer.cascades.invalidate('all'); else renderer.shadowMap.needsUpdate = true;
-  for (let i = 0; i < 3 || (i < 12 && viewer.cascades?.pending()); i++) await frame();
-  await frame();
-  // The interval recorded on the tick after the refresh render covers that render.
-  const shadowFrame = current.shadowFrame;
-  const round = value => value == null ? null : Math.round(value * 100) / 100;
-  const refresh = {...current.max, render_cpu_ms: round(shadowFrame?.cpu),
-    frame_interval_ms: round(shadowFrame ? current.intervals[shadowFrame.interval] : null)};
-  segments.push({name: 'shadow-refresh', ...refresh, _tokens: current.tokens});
-  tokens.push(...current.tokens);
-  current = null;
+  // The original route, for a scene that is not tiled and lists no stops: overview, orbit, dense block, eye level, shadow.
+  async function overviewRoute() {
+    // 1. Overview hold.
+    setView('overview');
+    const overviewSettle = await settle();
+    const overviewTarget = controls.target.clone();
+    const overviewEye = camera.position.clone();
+    await segment('overview-hold', 2, null, overviewSettle);
+    const overview = perf.snapshot();
+
+    // 2. Orbit 360° at overview distance.
+    const offset = overviewEye.clone().sub(overviewTarget);
+    const radius = Math.hypot(offset.x, offset.z);
+    const angle0 = Math.atan2(offset.z, offset.x);
+    await segment('orbit-360', 8, t => {
+      const angle = angle0 + t * Math.PI * 2;
+      camera.position.set(overviewTarget.x + radius * Math.cos(angle), overviewEye.y, overviewTarget.z + radius * Math.sin(angle));
+    });
+
+    // 3. Dolly to 60 m above the densest block.
+    const block = densestBlock(data.buildings?.features, model.project);
+    const blockGround = model.elevation(block.x, block.z);
+    const blockTarget = new Vector3(block.x, blockGround, block.z);
+    const horizontal = new Vector3(offset.x, 0, offset.z).setLength(45);
+    const blockEye = new Vector3(block.x + horizontal.x, blockGround + 60, block.z + horizontal.z);
+    await segment('dolly-dense-block', 4, t => {
+      const ease = t * t * (3 - 2 * t);
+      controls.target.lerpVectors(overviewTarget, blockTarget, ease);
+      camera.position.lerpVectors(overviewEye, blockEye, ease);
+    });
+
+    // 4. Eye-level travel, 300 m along the first road view (eye → look-at direction of its eye-level preset).
+    const road = roads[0];
+    let roadInfo = null;
+    if (road) {
+      setView(road.id, Boolean(road.approach));
+      const roadSettle = await settle();
+      const eye0 = camera.position.clone();
+      const target0 = controls.target.clone();
+      const direction = target0.clone().sub(eye0).setY(0).normalize();
+      const lift = eye0.y - model.elevation(eye0.x, eye0.z);
+      const targetLift = target0.y - model.elevation(target0.x, target0.z);
+      roadInfo = {id: road.id, variant: road.approach ? 'approach' : 'camera', eye_height_m: Math.round(lift * 10) / 10};
+      await segment('eye-level-300m', 6, t => {
+        const shift = direction.clone().multiplyScalar(300 * t);
+        const eye = eye0.clone().add(shift);
+        const target = target0.clone().add(shift);
+        camera.position.set(eye.x, model.elevation(eye.x, eye.z) + lift, eye.z);
+        controls.target.set(target.x, model.elevation(target.x, target.z) + targetLift, target.z);
+      }, roadSettle);
+    }
+
+    // 5. One forced shadow refresh from the overview.
+    setView('overview');
+    await settle();
+    await shadowRefresh();
+    return {overview, route: {dense_block: {x: Math.round(block.x), z: Math.round(block.z), buildings: block.buildings}, road: roadInfo}};
+  }
+
+  // The route of a tiled scene (bench-route.js): each stop is placed, waits for the tiles to settle (at most
+  // stopTimeoutMs, then it is marked `timeout` and measured anyway), is held and sampled. The shadow refresh is taken at
+  // the first stop. A stop with an hour changes the city clock; a stop without one keeps the hour the route started at.
+  async function stopsRoute(stops) {
+    const timeoutMs = viewer.stopTimeoutMs ?? STOP_TIMEOUT_MS;
+    const startHour = viewer.hour?.() ?? null;
+    let hour = startHour;
+    const results = [];
+    let first = null;
+    for (const stop of stops) {
+      const wanted = stop.hour ?? startHour;
+      const clock = viewer.setHour && wanted ? (wanted === hour ? 'unchanged' : (viewer.setHour(wanted) ? 'set' : 'unavailable')) : 'unavailable';
+      if (clock === 'set') hour = wanted;
+      const wait = {settled: viewer.settled, frame, timeoutMs};
+      viewer.placeStop(stop);
+      let waited = await waitForSettled(wait);
+      // The terrain that arrived with the tiles moves the ground under the camera: put it back on the ground once.
+      viewer.placeStop(stop);
+      const again = await waitForSettled({...wait, timeoutMs: Math.min(timeoutMs, 5000)});
+      waited = {status: waited.status === 'timeout' || again.status === 'timeout' ? 'timeout' : 'settled', ms: waited.ms + again.ms};
+      const quiet = await settle();
+      await segment(stop.name, 3, null, quiet, {status: waited.status, settle_ms: waited.ms, distance_m: Math.round(stop.distance),
+        hour: wanted, ...(stop.hour && clock !== 'set' && clock !== 'unchanged' ? {hour_applied: false} : {})});
+      results.push({name: stop.name, status: waited.status, settle_ms: waited.ms, distance_m: Math.round(stop.distance), hour: wanted});
+      if (!first) {
+        first = perf.snapshot();
+        await shadowRefresh();
+      }
+    }
+    if (startHour && hour !== startHour) viewer.setHour(startHour);
+    return {overview: first, route: {kind: 'stops', source: viewer.stopsSource ?? null, stops: results}};
+  }
+
+  const {overview, route} = viewer.stops?.length ? await stopsRoute(viewer.stops) : await overviewRoute();
   perf.setSink(null);
   controls.enabled = true;
 
@@ -495,7 +543,7 @@ export async function runBench(perf, viewer) {
     version: 1,
     date: new Date().toISOString(),
     scene: {title: data.title ?? null, bbox: data.bbox, buildings: data.buildings?.features?.length ?? 0},
-    route: {dense_block: {x: Math.round(block.x), z: Math.round(block.z), buildings: block.buildings}, road: roadInfo},
+    route,
     overview: {main: overview.main, shadow: overview.shadow},
     segments,
     overall,

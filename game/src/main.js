@@ -22,6 +22,7 @@ import {familyNames} from './fabric-materials.js';
 import * as THREE from 'three';
 import { createCameraRig } from './camera-rig.js';
 import { resolveExperience } from './experience.js';
+import { resolveBenchStops, STOP_TIMEOUT_MS } from './bench-route.js';
 import {createRide, nearbyTransit} from './hud/ride.js';
 import { installEntryHint } from './hud/entry-hint.js';
 import { createSelectionName } from './hud/selection-name.js';
@@ -1051,8 +1052,10 @@ async function loadViewer(data, baseUrl) {
   }
   // Tiles to load: a radius from the camera distance (never from the fog). Survey views without haze keep
   // every tile in the frustum, as before.
+  // The bench route's stops on a tiled scene (bench-route.js) load by radius in survey mode too: no stop looks at the whole city.
+  let benchRadius = false;
   const loadRadius = () => {
-    if (surveyMode && !fogOn) return null;
+    if (surveyMode && !fogOn && !benchRadius) return null;
     const distance = camera.position.distanceTo(controls.target);
     streaming.manager.setMaxParentLevel(parentLevelFor(profile, distance));
     return viewRadius(distance);
@@ -2858,11 +2861,36 @@ async function loadViewer(data, baseUrl) {
     drawDistance:kind=>kind==='car' ? traffic?.drawDistance?.() ?? profile.vehicleDrawMetres : Math.min(profile.vehicleDrawMetres,scene.fog?.far ?? Infinity)}};
 
   const benchData = streaming.v1Scene ?? {...data, buildings: {features: model.buildingFeatures()}};
-  if (perfFlags.bench) runBench(perf, {renderer, camera, controls, model, data: benchData, roads, setView, cascades});
+  // The bench route's own stops (bench-route.js): a list in the manifest, or the route derived from the home view of a tiled scene.
+  const benchRoute = perfFlags.bench || perfFlags.report ? resolveBenchStops(data, experience, model.project, {tiled: !streaming.v1Scene}) : null;
+  for (const problem of benchRoute?.problems ?? []) console.warn(`bench route: ${problem}`);
+  const benchStops = benchRoute ? {
+    stops: benchRoute.stops, stopsSource: benchRoute.source, stopTimeoutMs: Number(params.get('benchTimeout')) > 0 ? Number(params.get('benchTimeout')) * 1000 : STOP_TIMEOUT_MS,
+    // The camera on the stop, on the ground the tiles loaded so far give; the load radius follows its distance.
+    placeStop(stop) {
+      benchRadius = true;
+      setFog(false);
+      controls.flyTo({target: {x: stop.target.x, y: model.elevation(stop.target.x, stop.target.z), z: stop.target.z},
+        distance: stop.distance, azimuth: stop.azimuth, polar: stop.polar}, {instant: true});
+      controls.update();
+      render();
+    },
+    settled: () => streaming.settled(),
+    hour: () => document.getElementById('city-time')?.value || null,
+    // The city clock (city-clock.js seeks on the field's change event); false where the scene has no clock.
+    setHour(time) {
+      const field = document.getElementById('city-time');
+      if (!field || !clock) return false;
+      field.value = time;
+      field.dispatchEvent(new Event('change'));
+      return true;
+    },
+  } : {};
+  if (perfFlags.bench) runBench(perf, {renderer, camera, controls, model, data: benchData, roads, setView, cascades, ...benchStops});
   // ?perf=report: the same route in the game view, then the on-device report (perf-report.js). The view presets
   // jump instead of flying, as they do in the benchmark; the device profile stays the one chosen for this device.
   // Loaded on demand so that ordinary visits do not download the report panel.
-  if (perfFlags.report) import('./perf-report.js').then(({runReport}) => runReport(perf, {renderer, camera, controls, model, data: benchData, roads, cascades,
+  if (perfFlags.report) import('./perf-report.js').then(({runReport}) => runReport(perf, {renderer, camera, controls, model, data: benchData, roads, cascades, ...benchStops,
     setView: (key, useApproach) => setView(key, useApproach, true)}, () => {
     const tileStats = streaming.manager.stats();
     return {
