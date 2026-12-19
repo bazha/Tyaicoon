@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
-from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, metres_per_degree_lon
+from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, LocalFrame
 
 ROOT = Path(__file__).absolute().parents[1]
 CONFIG = ROOT / "configs" / "near-ground.json"
@@ -92,19 +92,12 @@ def hex_rgb(value):
     return [int(value[i : i + 2], 16) / 255 for i in (1, 3, 5)]
 
 
-class Frame:
-    """The bundle's equirectangular city frame: x east, z south, metres from the manifest origin."""
-
-    def __init__(self, origin):
-        self.lon0, self.lat0 = origin
-        self.mlon = metres_per_degree_lon(self.lat0)
-
-    def unproject(self, x, z):
-        return self.lon0 + x / self.mlon, self.lat0 - z / METRES_LAT
+class Frame(LocalFrame):
+    """The bundle's city frame (geo.LocalFrame); project takes an array of [lon, lat] and returns one of [x, z]."""
 
     def project(self, coords):
         a = np.asarray(coords, dtype=np.float64)
-        return np.stack([(a[:, 0] - self.lon0) * self.mlon, (self.lat0 - a[:, 1]) * METRES_LAT], axis=1)
+        return np.stack([(a[:, 0] - self.lon0) * self.metres_lon, (self.lat0 - a[:, 1]) * METRES_LAT], axis=1)
 
 
 class Grid:

@@ -18,6 +18,7 @@ import {fileURLToPath} from 'node:url';
 import {computeTile, tileFrame} from '../src/geometry.js';
 import {tileInfo} from '../src/tile-build.js';
 import {geometryReady} from '../src/geometry-optimize.js';
+import {untieredItem} from '../src/landmark-tiers.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = Object.fromEntries(process.argv.slice(2).reduce((out, a, i, all) => {
@@ -126,7 +127,9 @@ for (const key of wanted) {
     const m = f && /^osm-way-(\d+)-/.exec(f.id);
     return m ? +m[1] : f?.id ?? null;
   };
-  for (const item of full.items) {
+  for (const listed of full.items) {
+    // A tiered landmark batch (geometry.landmark_tiers) has its index by size tier; read it in entry order, which `ends` describe.
+    const item = untieredItem(listed);
     const g = item.geometry;
     if (!g?.attributes?.position) continue;
     let family = null;

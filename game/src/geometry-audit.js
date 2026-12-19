@@ -9,6 +9,7 @@
 //   1. index and weld          2. remove degenerate triangles       3. simplify within a screen-space error
 //   (locked borders)           4. LOD / impostors by projected size   5. quantise attributes
 //   6. budgets in CI (DEFAULT_BUDGETS, game/scripts/check-triangles.mjs --strict)
+import {untieredItem} from './landmark-tiers.js';
 
 // --- Constants ----------------------------------------------------------------------------------------
 
@@ -639,7 +640,10 @@ export function auditTile(result, options = {}) {
     if (!raws.has(category)) raws.set(category, emptyRaw());
     accumulate(raws.get(category), pack, {...options, ends: ends || undefined, groupRuns});
   };
-  for (const item of result.items ?? []) {
+  for (const listed of result.items ?? []) {
+    // A tiered landmark batch (landmark-tiers.js) writes its index by size tier; `ends` are then counts, not ranges. The audit
+    // reads it in entry order, as an untiered batch is, so its per-entry figures do not depend on the setting.
+    const item = untieredItem(listed);
     if (!item.geometry) continue;
     const category = categoryOf(item);
     add(category, item.geometry, item.ends, groupRunsOf(category, item, options));

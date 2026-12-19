@@ -554,6 +554,17 @@ class GeometrySettings(unittest.TestCase):
             self.assertEqual(stored["geometry"], manifest["geometry"])
             self.assertIn("geometry", stored["layers"]["global"])
 
+    def test_landmark_tiers_reach_the_manifest_only_as_true(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = tiles.export(self.source(), directory, ORIGIN, geometry={"landmark_tiers": True})
+            self.assertEqual(manifest["geometry"], {"landmark_tiers": True})
+            stored = json.loads((Path(directory) / "scene.json").read_text())
+            self.assertIs(stored["geometry"]["landmark_tiers"], True)
+        self.assertEqual(tiles.geometry_settings({"landmark_tiers": True}), {"landmark_tiers": True})
+        for value in (False, 0, 1, "true", None, [True]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                tiles.geometry_settings({"landmark_tiers": value})
+
     def test_no_settings_means_no_block(self):
         with tempfile.TemporaryDirectory() as directory:
             for value in (None, {}):

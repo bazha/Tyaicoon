@@ -22,6 +22,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import substring
 
 from .geography_osm import _area_from_relation, _coordinates, _tags
+from .osm_values import length_m
 
 RUNWAY_COVER = {"asphalt": "asphalt", "concrete": "concrete", "paved": "asphalt"}
 # Precedence in land-cover resolution, lower wins: paint over every surface, the runway over aprons drawn across it,
@@ -100,10 +101,9 @@ def airfield_surfaces(context, document, to_metric):
         line = _line(way, nodes, to_metric)
         if line is None:
             continue
-        try:
-            width = float(tags.get("width", "").replace(" m", ""))
-            wstatus = "Observed"
-        except ValueError:
+        width = length_m(tags.get("width"))
+        wstatus = "Observed"
+        if not width:
             width = float(config.get("taxiway_width_m", 18) if kind == "taxiway" else config.get("runway_width_m", 45))
             wstatus = "Estimated"
         cap = "flat" if kind == "runway" else "round"

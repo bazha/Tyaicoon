@@ -16,7 +16,7 @@ dimensions of common European city buses and trolleybuses (estimates, not a meas
 import math
 from collections import defaultdict
 
-from .signal_supports import Frame
+from .geo import NorthFrame
 from .geo import cumulative as _cumulative
 
 BODIES = {
@@ -211,7 +211,7 @@ def sweep(features, matched, bbox, rules=None, buildings=()):
 
     rules = DEFAULTS | (rules or {})
     bodies = rules.get("bodies") or BODIES
-    frame = Frame((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+    frame = NorthFrame((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
     widest = max(bodies, key=lambda k: swept_width(20.0, bodies[k]))
     body = bodies[widest]
     ground = Ground(features, buildings, frame)

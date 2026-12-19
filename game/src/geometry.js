@@ -363,22 +363,26 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
   // Landmarks, memorials, overlay shells and facades: one batch per shared material and flag set
   // (architecture.js createLandmarkBatches). HLOD parents merge them like every other single mesh.
   const landmarks = decksOnly || info.level ? null : createLandmarkBatches();
+  // Detail tiers of leaf landmarks (info.landmarkTiers, scene setting geometry.landmark_tiers; landmark-tiers.js). HLOD parents
+  // never have them: they merge landmarks like any other mesh, and parentInfo drops the setting.
+  const landmarkTiers = landmarks && info.landmarkTiers ? {tiers: true} : {};
   const landmarkEntries = [];
-  function landmarkMesh(geometry, material, {bankSamples, ...options}) {
+  function landmarkMesh(geometry, material, {bankSamples, tiers, ...options}) {
     if (!landmarks) return out.mesh(geometry, material, options);
     const entry = {index: landmarkEntries.length, feature: options.feature, architecture: options.architecture ?? -1, modeledRoof: options.user?.modeledRoof};
     landmarkEntries.push(entry);
     landmarks.add(geometry, material, {entry, castShadow: options.castShadow, receiveShadow: options.receiveShadow, list: options.list,
-      assumed: options.user?.assumed, lightingReceiver: options.user?.lightingReceiver, bankSamples});
+      assumed: options.user?.assumed, lightingReceiver: options.user?.lightingReceiver, bankSamples, tiers});
     geometry.dispose();
   }
   function flushLandmarks() {
     if (!landmarks) return null;
     for (const record of landmarks.finish()) {
-      const {geometry, material, castShadow, receiveShadow, list, assumed, lightingReceiver, bankSamples, entries, ends, vertexEnds} = record;
+      const {geometry, material, castShadow, receiveShadow, list, assumed, lightingReceiver, bankSamples, entries, ends, vertexEnds,
+        tierSizes, tierEnds, tierEntryEnds} = record;
       out.items.push({type: 'landmarks', geometry: packGeometry(geometry), material, castShadow, receiveShadow, list, assumed,
         lightingReceiver, bankSamples, entries: Int32Array.from(entries, entry => entry.index), ends: Float64Array.from(ends),
-        vertexEnds: Int32Array.from(vertexEnds)});
+        vertexEnds: Int32Array.from(vertexEnds), ...(tierEnds ? {tierSizes, tierEnds, tierEntryEnds} : {})});
     }
     return {
       refs: Int32Array.from(landmarkEntries, entry => entry.feature),
@@ -1022,9 +1026,9 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
         const sculptureDeck = monumentDecks.get(spec.monument_deck);
         const base = sculptureDeck ? sculptureDeck(...project(spec.origin)) : anchor ? elevation(...project(anchor.location)) + anchor.offset_m
           : feature.geometry.type === 'Point' ? elevation(...project(spec.origin)) + offset : null;
-        const landmark = landmarkGeometry(spec, project, (x, z) => base ?? (deck(x, z) + deckOffset), uvOrigin, {dropBelow});
+        const landmark = landmarkGeometry(spec, project, (x, z) => base ?? (deck(x, z) + deckOffset), uvOrigin, {dropBelow, ...landmarkTiers});
         landmarkMesh(landmark.geometry, landmarkKeys(landmark.finishes), {
-          castShadow: true, receiveShadow: true, feature: ref(feature), architecture: out.spec(spec),
+          tiers: landmark.tiers, castShadow: true, receiveShadow: true, feature: ref(feature), architecture: out.spec(spec),
           user: kind === "bridge" ? {lightingReceiver: feature.id} : {}, list: 'detailed',
           bankSamples: Boolean(feature.properties.bank_samples),
         });
@@ -1383,9 +1387,9 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
           }
           renderSpec = {...detail, parts: [...detail.parts, {kind: 'mesh', color: landStyles.road.color, vertices, faces}]};
         }
-        const landmark = landmarkGeometry(renderSpec, project, () => base, uvOrigin, {dropBelow});
+        const landmark = landmarkGeometry(renderSpec, project, () => base, uvOrigin, {dropBelow, ...landmarkTiers});
         landmarkMesh(landmark.geometry, landmarkKeys(landmark.finishes), {
-          castShadow: true, receiveShadow: true, feature: ref(feature), architecture: out.spec(detail),
+          tiers: landmark.tiers, castShadow: true, receiveShadow: true, feature: ref(feature), architecture: out.spec(detail),
           ...(info.steadyIds?.has(feature.id) ? {keepFeature:true} : {}),
           user: {assumed: status === 'Estimated' || status === 'Synthetic'}, list: 'buildings',
         });
@@ -1467,9 +1471,9 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
           architecture: detail?.overlay ? out.spec(detail) : -1,
         });
         if (detail?.overlay) {
-          const facade = landmarkGeometry(detail, project, () => base, uvOrigin, {dropBelow});
+          const facade = landmarkGeometry(detail, project, () => base, uvOrigin, {dropBelow, ...landmarkTiers});
           landmarkMesh(facade.geometry, landmarkKeys(facade.finishes), {
-            castShadow: true, receiveShadow: true, feature: ref(feature), architecture: out.spec(detail),
+            tiers: facade.tiers, castShadow: true, receiveShadow: true, feature: ref(feature), architecture: out.spec(detail),
             user: {...user}, list: 'buildings',
           });
         }

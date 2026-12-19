@@ -9,6 +9,7 @@ from collections import Counter
 from shapely import contains_xy, get_parts, make_valid, union_all
 from shapely.geometry import LineString, Point, box, mapping, shape
 from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR
+from .osm_values import length_m
 
 CHANNELS = {"river", "stream", "canal", "drain", "ditch"}
 OSM = "https://www.openstreetmap.org/copyright"
@@ -49,10 +50,7 @@ def attributes(tags, linear=False):
     )
     props = dict(waterType=kind, flow=flow, underground=hidden)
     if linear:
-        try:
-            width = float(str(tags.get("width", "")).removesuffix(" m"))
-        except ValueError:
-            width = 0
+        width = length_m(tags.get("width")) or 0
         observed = math.isfinite(width) and width > 0
         props.update(
             width_m=width if observed else {"river": 6, "stream": 1.6, "canal": 4}.get(kind, 1),

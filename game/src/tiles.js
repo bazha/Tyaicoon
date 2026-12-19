@@ -25,6 +25,7 @@ import {compileTile, tileGeometryUploader, tileTextures} from './gpu-streaming.j
 import {buildQuadtree, nodeKey, pixelScale, selectNodes} from './hlod.js';
 import {startScan} from './building-scan.js';
 import {applyThinVisibility, thinMeshesOf} from './thin-visibility.js';
+import {applyLandmarkDetail} from './landmark-tiers.js';
 import {FADE_SECONDS, installFade, setFading} from './hlod-fade.js';
 
 export const METRES_LAT = 111132;
@@ -1516,7 +1517,7 @@ export function createTileModel(manager, manifest) {
     if (!thinMeshes.has(result)) thinMeshes.set(result, thinMeshesOf(result.streetSpace));
     return thinMeshes.get(result);
   };
-  let thinActive = false;
+  let thinActive = false, landmarkDetailActive = false;
   // Loaded squares by tile-grid cell (numeric column/row key -> records in loaded() order), rebuilt when
   // loaded() changes. Every vehicle asks for its ground height several times a frame: string keys and pairs made
   // here were a large share of the main thread's allocation (REPORT.md section 18).
@@ -1653,6 +1654,27 @@ export function createTileModel(manager, manifest) {
       let changed = 0;
       for (const record of records) {
         changed += applyThinVisibility(thinMeshesFor(record.result), {
+          distance: record.box.distanceToPoint(camera.position), viewportHeight, fovDegrees: camera.fov, minPixels,
+        });
+      }
+      return changed;
+    },
+    // Device profile landmarkDetailMinPixels (landmark-tiers.js): a drawn leaf's tiered landmark batches draw only the tiers whose
+    // elements can still project to `minPixels`, by the distance to the nearest point of the leaf's bounds. 0 restores the whole
+    // index. `viewportHeight` is the drawing buffer's height. Returns how many batches changed.
+    updateLandmarkDetail(camera, minPixels, viewportHeight = camera.userData.viewportHeight) {
+      const records = manager.loaded().filter(record => !record.entry.parent && record.result?.tieredLandmarks?.length);
+      if (!(minPixels > 0)) {
+        if (landmarkDetailActive) for (const record of manager.loaded()) {
+          if (!record.entry.parent && record.result?.tieredLandmarks) applyLandmarkDetail(record.result.tieredLandmarks, {minPixels: 0});
+        }
+        landmarkDetailActive = false;
+        return 0;
+      }
+      landmarkDetailActive = true;
+      let changed = 0;
+      for (const record of records) {
+        changed += applyLandmarkDetail(record.result.tieredLandmarks, {
           distance: record.box.distanceToPoint(camera.position), viewportHeight, fovDegrees: camera.fov, minPixels,
         });
       }

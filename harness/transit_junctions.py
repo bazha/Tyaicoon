@@ -28,7 +28,7 @@ from pathlib import Path
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
-from .signal_supports import Frame
+from .geo import NorthFrame
 
 from .city_defaults import JUNCTION_DECKS, JUNCTION_NODES
 from .transit_sweep import BODIES
@@ -527,7 +527,7 @@ def stage_file(bundle, match_path, nodes=STAGE_NODES, rules=None, log=print):
         sum(c[0] for c in node_ll.values()) / len(node_ll),
         sum(c[1] for c in node_ll.values()) / len(node_ll),
     ]
-    frame = Frame(*centre)
+    frame = NorthFrame(*centre)
     network = Network(data, frame)
     network.by_segment = defaultdict(list)
     ways_at = defaultdict(set)
@@ -889,7 +889,7 @@ def finish(stage, log=print):
         # swept from the points as written (7 decimals, the connector's own frame), as the game and its export read
         # them; the ring kept in lon/lat, tested in the junction's frame
         written = [[round(v, 7) for v in frame.back(q)] for q in con["points"]]
-        own = Frame(*written[0])
+        own = NorthFrame(*written[0])
         # radiusM: the polyline as written (7 decimals), over 3 m chords as the traffic session measures it
         con["radius"] = chord_radius([own.to(c) for c in written])
         for name, spec in GAME_BODIES.items():
@@ -974,7 +974,7 @@ def finish(stage, log=print):
     for con in connectors:
         pts, m = [], 0.0
         written = [[round(v, 7) for v in frame.back(q)] for q in con["points"]]
-        own = Frame(*written[0])
+        own = NorthFrame(*written[0])
         for i, q in enumerate(written):
             if i:
                 m += math.dist(own.to(q), own.to(written[i - 1]))
@@ -1433,7 +1433,7 @@ def apply_windows(bundle, data, windows_path, log=print):
     scene = json.loads((bundle / "scene.json").read_text())
     exported = json.loads(Path(windows_path).read_text())
     junction = data["junctions"][0]
-    frame = Frame(*junction["area"]["ring"][0])
+    frame = NorthFrame(*junction["area"]["ring"][0])
     network_data = json.loads((bundle / data["network"]).read_text())
     nodes = set(junction["nodes"])
     network = Network(network_data, frame)
@@ -1503,7 +1503,7 @@ def outside_area_report(data, model, windows_path, log=print):
     """In-game corners (window sweep) per connector: outside the window-swept rings (decides the pass: must be 0),
     outside the carriageway area, and outside the lane bands (the stricter "between lanes" figure), in metres."""
     junction = data["junctions"][0]
-    frame = model.get("frame") or Frame(*junction["area"]["ring"][0])
+    frame = model.get("frame") or NorthFrame(*junction["area"]["ring"][0])
     exported = json.loads(Path(windows_path).read_text())
     area = Polygon([frame.to(q) for q in junction["area"]["ring"]])
     bands = model["lanes_area"]

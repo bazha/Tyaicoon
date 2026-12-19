@@ -92,6 +92,8 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
   const roofDetail = ROOF_DETAILS.includes(manifest.geometry?.roof_detail) ? manifest.geometry.roof_detail : null;
   // Optional merging of collinear points in leaf kerbs, markings and wires (street-space.js thinKeep): metres, absent or 0 = off.
   const stripTolerance = typeof manifest.geometry?.strip_tolerance_m === 'number' ? manifest.geometry.strip_tolerance_m : 0;
+  // Optional detail tiers of leaf landmarks (landmark-tiers.js): only `true` turns them on.
+  const landmarkTiers = manifest.geometry?.landmark_tiers === true;
   return {
     origin, center, ground,
     tile_size_m: manifest.tile_size_m ?? 500,
@@ -101,6 +103,7 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
     ...(roofTolerance > 0 ? {roofTolerance} : {}),
     ...(roofDetail ? {roofDetail} : {}),
     ...(stripTolerance > 0 ? {stripTolerance} : {}),
+    ...(landmarkTiers ? {landmarkTiers} : {}),
   };
 }
 
@@ -388,6 +391,7 @@ function* makeTileSteps(computed, tile, shared, {info = tile.v1 ? tileInfo(tile.
     return {feature: resolve(ref), architecture: spec >= 0 ? tile.architecture[spec] : undefined, modeledRoof: roof < 0 ? undefined : Boolean(roof)};
   }) : [];
   const lists = {buildings: [], detailed: [], blind: []};
+  const tieredLandmarks = [];
   const lightingDecks = [], surfaces = [];
   let streetSpace = null, vegetation = null;
   const geometry = pack => {
@@ -459,6 +463,8 @@ function* makeTileSteps(computed, tile, shared, {info = tile.v1 ? tileInfo(tile.
       const mesh = landmarkBatchMesh({...item, geometry: made, material: material(item.material),
         entries: Array.from(item.entries, index => landmarkEntries[index])});
       group.add(mesh);
+      // Tiered batches draw a prefix of their index far away (tiles.js updateLandmarkDetail).
+      if (item.tierEnds) tieredLandmarks.push(mesh);
       lists[item.list]?.push(mesh);
     } else if (item.type === 'street') {
       const street = unpackStreet(computed.street, resolve);
@@ -526,7 +532,7 @@ function* makeTileSteps(computed, tile, shared, {info = tile.v1 ? tileInfo(tile.
     group, origin: [ox, oz], frame: computed.frame,
     trafficRoads: tile.parent ? [] : (tile.geography??[]).filter(f=>f.properties.kind==='signal' || f.properties.motorDirections?.some(Boolean)),
     selectables: [...buildings, ...detailedGeography, ...surfaces],
-    buildingBatches: buildings, buildingFeatures,
+    buildingBatches: buildings, buildingFeatures, tieredLandmarks,
     counts: computed.counts, bounds,
     elevation: ox || oz ? local(decks.elevation) : decks.elevation,
     localElevation: decks.elevation,

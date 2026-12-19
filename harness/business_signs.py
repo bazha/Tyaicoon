@@ -18,7 +18,14 @@ import unicodedata
 from shapely.geometry import LineString, Point, shape
 
 from .architecture import Model
-from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
+from .geo import NorthFrame
+
+
+class Frame(NorthFrame):
+    """The north-up frame of the signs, rounding to 7 places; kept importable for city code."""
+
+    def __init__(self, lon, lat):
+        super().__init__(lon, lat, digits=7)
 
 AMENITY = {
     "cafe",
@@ -363,18 +370,6 @@ def vertices_of(part):
             rows.get(unicodedata.normalize("NFD", c)[0], 0) * 6 + (3 if c == "Š" else 0) for c in part["text"]
         )
     return 0
-
-
-class Frame:
-    def __init__(self, lon, lat):
-        self.lon, self.lat = lon, lat
-        self.kx, self.ky = metres_per_degree_lon(lat), METRES_PER_DEGREE_LAT
-
-    def to(self, c):
-        return ((c[0] - self.lon) * self.kx, (c[1] - self.lat) * self.ky)
-
-    def back(self, xy):
-        return [round(xy[0] / self.kx + self.lon, 7), round(xy[1] / self.ky + self.lat, 7)]
 
 
 def compile_signs(

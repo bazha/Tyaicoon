@@ -24,7 +24,7 @@ from shapely.geometry import LineString, Point, box, mapping, shape
 from .atlas_io import read_detail
 from .buildings import _as_polygon
 from .context import ROOT, area, write_json
-from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, METRES_PER_DEGREE_LON_EQUATOR as METRES_LON_EQUATOR
+from .geo import METRES_PER_DEGREE_LAT as METRES_LAT, METRES_PER_DEGREE_LON_EQUATOR as METRES_LON_EQUATOR, LocalFrame
 
 VERSION = 3
 KIND = "city-tiles"
@@ -326,22 +326,12 @@ def split_spec(spec):
 # ---------------------------------------------------------------------------------------------- city frame
 
 
-class Frame:
-    """The city metric frame: local equirectangular coordinates shared by scene consumers.
-
-    x grows east, z grows south; column = floor(x / size), row = floor(z / size).
-    """
+class Frame(LocalFrame):
+    """The city metric frame (geo.LocalFrame) cut into tiles: column = floor(x / size), row = floor(z / size)."""
 
     def __init__(self, origin, size=TILE_SIZE_M):
-        self.lon0, self.lat0 = origin
+        super().__init__(origin)
         self.size = size
-        self.metres_lon = METRES_LON_EQUATOR * math.cos(self.lat0 * math.pi / 180)
-
-    def project(self, lon, lat):
-        return (lon - self.lon0) * self.metres_lon, (self.lat0 - lat) * METRES_LAT
-
-    def unproject(self, x, z):
-        return self.lon0 + x / self.metres_lon, self.lat0 - z / METRES_LAT
 
     def cell(self, lon, lat):
         x, z = self.project(lon, lat)
@@ -1750,6 +1740,8 @@ GEOMETRY_SETTINGS = {
     "strip_tolerance_m": lambda value: (
         isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
     ),
+    # Size tiers of leaf landmarks (game/src/landmark-tiers.js): only the boolean true turns them on.
+    "landmark_tiers": lambda value: value is True,
 }
 
 

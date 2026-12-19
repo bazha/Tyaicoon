@@ -8,6 +8,7 @@ from shapely import STRtree, transform
 from shapely.geometry import Point, shape
 
 from .geography_osm import OSM_SOURCE
+from .osm_values import length_m
 
 FORMS = {
     "tilia": "lime",
@@ -19,12 +20,9 @@ FORMS = {
 
 
 def _metres(value):
-    """Accept bare metric OSM lengths and the explicit metre suffix; ignore unsupported units."""
-    try:
-        metres = float(str(value).strip().removesuffix("m").strip())
-        return metres if math.isfinite(metres) and metres > 0 else None
-    except (TypeError, ValueError):
-        return None
+    """A positive OSM length in metres (osm_values.length_m), else None."""
+    metres = length_m(value)
+    return metres if metres else None
 
 
 def _variation(identifier):

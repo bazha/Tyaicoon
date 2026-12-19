@@ -2,9 +2,9 @@
 """Read OSM height, storeys and finishes."""
 
 import re
-from math import isfinite
 
 from .building_activity import building_tags, standing_building
+from .osm_values import length_m
 
 ROOF_SHAPES = {
     "flat": "flat",
@@ -26,13 +26,8 @@ ROOF_SHAPES = {
 
 
 def _height(value):
-    if not value:
-        return None
-    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(m|ft)?\s*", value)
-    if not match:
-        return None
-    meters = float(match[1]) * (0.3048 if match[2] == "ft" else 1)
-    return meters if isfinite(meters) and 1 <= meters <= 350 else None
+    meters = length_m(value)
+    return meters if meters is not None and 1 <= meters <= 350 else None
 
 
 def mapped_year(tags):

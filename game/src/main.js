@@ -184,6 +184,9 @@ if (params.get('cars') === '0' && profile.leanTiles) Object.assign(profile, {tra
 // Kerbs, markings and wires narrower than this many pixels are hidden per leaf (thin-visibility.js); the profile decides,
 // ?thinStreet=<pixels> overrides it for review (0: off).
 const thinStreetPixels = params.has('thinStreet') ? Math.max(0, Number(params.get('thinStreet')) || 0) : profile.thinStreetMinPixels ?? 0;
+// The small elements of landmarks in tiered leaves (scene setting geometry.landmark_tiers) are not drawn while they project to
+// fewer than this many pixels (landmark-tiers.js); the profile decides, ?landmarkDetail=<pixels> overrides it for review (0: off).
+const landmarkDetailPixels = params.has('landmarkDetail') ? Math.max(0, Number(params.get('landmarkDetail')) || 0) : profile.landmarkDetailMinPixels ?? 0;
 
 // Flight recorder (flight-recorder.js): phones keep their last tile events in sessionStorage; after a kill the
 // next load shows them in ?perf=1. The desktop profile records nothing.
@@ -1438,6 +1441,7 @@ async function loadViewer(data, baseUrl) {
       sky?.update(scene.background, sunVector);
       model.updateVegetation(camera);
       model.updateThinStreet(camera, thinStreetPixels, renderer.domElement.height);
+      model.updateLandmarkDetail(camera, landmarkDetailPixels, renderer.domElement.height);
       cascades.update(camera);
     }
     secrets?.update(controls.target, yard || introRun?.active() || !showBuildings.checked);

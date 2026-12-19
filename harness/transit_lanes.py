@@ -25,7 +25,7 @@ from pathlib import Path
 from shapely.geometry import LineString, Point
 from shapely.ops import substring
 
-from .signal_supports import Frame
+from .geo import NorthFrame
 from .transit_junctions import DEFAULTS as STAGE1
 from .transit_junctions import (
     STAGE_NODES,
@@ -80,7 +80,7 @@ def load_network(bundle, nodes, rules):
         sum(c[0] for c in node_ll.values()) / len(node_ll),
         sum(c[1] for c in node_ll.values()) / len(node_ll),
     ]
-    frame = Frame(*centre)
+    frame = NorthFrame(*centre)
     network = Network(data, frame)
     network.by_segment = defaultdict(list)
     ways_at = defaultdict(set)
