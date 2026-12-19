@@ -2,6 +2,7 @@
 """Repair polygonal parts while retaining courtyards."""
 
 from shapely import make_valid
+from shapely.errors import GEOSException
 from shapely.geometry import MultiPolygon
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 
@@ -17,7 +18,20 @@ def _polygon_parts(geometry):
 
 
 def _as_polygon(geometry):
-    parts = _polygon_parts(make_valid(geometry))
+    try:
+        repaired = make_valid(geometry)
+    except GEOSException:
+        # GEOS can refuse to repair a geometry that holds collapsed rings (an overlay can leave zero-area slivers
+        # beside real pieces). Only polygonal parts with an area matter here, so repair those alone.
+        polygons = [part for part in _polygon_parts(geometry) if part.area > 0]
+        if not polygons:
+            return None
+        shape = polygons[0] if len(polygons) == 1 else MultiPolygon(polygons)
+        try:
+            repaired = make_valid(shape)
+        except GEOSException:
+            repaired = shape.buffer(0)
+    parts = _polygon_parts(repaired)
     if not parts:
         return None
     if len(parts) == 1:
