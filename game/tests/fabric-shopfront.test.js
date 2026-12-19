@@ -20,26 +20,28 @@ const build = (family, roof, height, floors, shape = rect(), extra = {}, options
 };
 
 // Frozen from the renderer before the shopfront family existed: vertex count, wall end and a hash of the positions,
-// uvs and colours of a 24 x 16 m footprint, 10 m high, so a change to an existing family shows here.
+// uvs and colours of a 24 x 16 m footprint, 10 m high, so a change to an existing family shows here. Values are
+// rounded to 1e-6 before hashing: Math.sin and Math.cos differ in the last bits between V8 versions (Node 22 and 24).
 const before = {
-  plaster: {flat: [144, 24, 'f712191ad7c6'], gabled: [186, 24, 'dcbb878f4ab5'], hipped: [198, 24, '838f4eeb81f7']},
-  brick: {flat: [144, 24, 'f712191ad7c6'], gabled: [186, 24, '8fd019ae0b35'], hipped: [198, 24, '3423daa6386a']},
-  timber: {flat: [144, 24, 'a0a178b66939'], gabled: [186, 24, '35018ede67f0'], hipped: [198, 24, '14a2a0b1dab3']},
-  panel: {flat: [390, 24, '898dc29c9c36'], gabled: [228, 24, '2bca67ca2856'], hipped: [240, 24, 'e6b2facd277e']},
-  office: {flat: [198, 24, '5ceba5f0e8c1'], gabled: [132, 24, '09f715f59cdd'], hipped: [144, 24, '42b08faef18d']},
-  hall: {flat: [198, 24, 'caeb8919e154'], gabled: [132, 24, '4deda7404a9d'], hipped: [144, 24, '4a2a70d7c6f7']},
-  service: {flat: [126, 24, '16077b320145'], gabled: [114, 24, '15d8371bfe46'], hipped: [126, 24, '75e9a76b7691']},
-  canopy: {flat: [126, 0, '5fe9ac936c6c'], gabled: [162, 0, '723766c2efec'], hipped: [174, 0, '983d60a76cc6']},
-  kindergarten: {flat: [174, 24, '3803340798ec'], gabled: [162, 24, 'ba55838e5aae'], hipped: [174, 24, '7c159d04c3d0']},
-  school: {flat: [174, 24, '8a003595776b'], gabled: [162, 24, '4b990852719a'], hipped: [174, 24, '29507ae3150c']},
-  university: {flat: [174, 24, '0005dbb84271'], gabled: [162, 24, 'c1f6c7ee986f'], hipped: [174, 24, '8a1dba371103']},
-  'academic-court': {flat: [144, 24, 'c95ea9848da8'], gabled: [132, 24, 'f573b330c829'], hipped: [144, 24, '60b4859babdb']},
+  plaster: {flat: [144, 24, 'a0869edd9cc3'], gabled: [186, 24, 'afdbf7017707'], hipped: [198, 24, '642580b45ed9']},
+  brick: {flat: [144, 24, 'a0869edd9cc3'], gabled: [186, 24, '15cccd2aa385'], hipped: [198, 24, '1de518f9c049']},
+  timber: {flat: [144, 24, '739ea532a9df'], gabled: [186, 24, '0ff4c46b4ac6'], hipped: [198, 24, '6c6173d4380d']},
+  panel: {flat: [390, 24, '66d13c52dd85'], gabled: [228, 24, '03d1c0c5b91b'], hipped: [240, 24, 'debb897aebdb']},
+  office: {flat: [198, 24, '4096b2881f5e'], gabled: [132, 24, '0cdd46a5196b'], hipped: [144, 24, '97033e4b33ac']},
+  hall: {flat: [198, 24, 'f0d6b9cf17be'], gabled: [132, 24, 'f1ea030d7bc2'], hipped: [144, 24, '232cf23568c3']},
+  service: {flat: [126, 24, 'de3ae59f15c0'], gabled: [114, 24, '859a529bcaa5'], hipped: [126, 24, 'f1a9ae64e524']},
+  canopy: {flat: [126, 0, '03300e5581cc'], gabled: [162, 0, '0ac655ab538c'], hipped: [174, 0, '72c513c33367']},
+  kindergarten: {flat: [174, 24, 'bedbe683f60b'], gabled: [162, 24, 'c50057354121'], hipped: [174, 24, '427a9fce187f']},
+  school: {flat: [174, 24, '2221677f293c'], gabled: [162, 24, '9eb377457ab5'], hipped: [174, 24, 'ef16f403dc0b']},
+  university: {flat: [174, 24, '71ba32c70946'], gabled: [162, 24, 'aad3d50e3dbe'], hipped: [174, 24, 'e0ba99923322']},
+  'academic-court': {flat: [144, 24, 'a1b199d5e54f'], gabled: [132, 24, 'ed820f91fb93'], hipped: [144, 24, 'e47e0c375ae1']},
 };
 
 test('existing families write the same geometry as before the shopfront family', () => {
   for (const [family, roofs] of Object.entries(before)) for (const [roof, [count, wallEnd, hash]] of Object.entries(roofs)) {
     const {out, part} = build(family, roof, 10);
-    const digest = createHash('sha1').update(JSON.stringify([out.positions, out.uvs, out.colors, part.start, part.wallEnd, part.end])).digest('hex').slice(0, 12);
+    const rounded = values => values.map(value => Math.round(value * 1e6) / 1e6 + 0);
+    const digest = createHash('sha1').update(JSON.stringify([rounded(out.positions), rounded(out.uvs), rounded(out.colors), part.start, part.wallEnd, part.end])).digest('hex').slice(0, 12);
     assert.deepEqual([out.positions.length / 3, part.wallEnd, digest], [count, wallEnd, hash], `${family} ${roof}`);
     assert.equal(part.groundEnd, part.wallEnd, `${family} ${roof} has one wall range`);
   }
