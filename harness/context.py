@@ -51,8 +51,16 @@ def write_json(path, value, *, pretty=False):
         temp.unlink(missing_ok=True)
 
 
+# Stands for "every key was read", as the stage cache records a whole-configuration read (stages.ALL).
+WHOLE_PROFILE = "*"
+
+
 class ProfileReads(dict):
-    """An area profile that records which top-level keys the build looked up, present or not."""
+    """An area profile that records which top-level keys the build looked up, present or not.
+
+    items(), keys() and values() count as reading every key (WHOLE_PROFILE). A plain copy (dict(profile),
+    {**profile}, pickling) is not a read, so the stage machinery can copy the profile without masking anything.
+    """
 
     def __init__(self, data, log):
         super().__init__(data)
@@ -69,6 +77,18 @@ class ProfileReads(dict):
     def __contains__(self, key):
         self._log.add(key)
         return super().__contains__(key)
+
+    def items(self):
+        self._log.add(WHOLE_PROFILE)
+        return super().items()
+
+    def keys(self):
+        self._log.add(WHOLE_PROFILE)
+        return super().keys()
+
+    def values(self):
+        self._log.add(WHOLE_PROFILE)
+        return super().values()
 
     def __reduce__(self):
         return dict, (dict(super().items()),)
@@ -93,13 +113,16 @@ def unread_profile_keys(profile, reads):
 
     `reads` holds every key looked up while building (an absent key counts too, so a misspelt key finds the name
     the code asked for). Keys area() derives itself (monuments, road_views) and private keys (_directory) are skipped.
+    If something read the whole profile (WHOLE_PROFILE), no key can be called unread and nothing is reported.
     """
+    if WHOLE_PROFILE in reads:
+        return []
     derived = {"monuments", "road_views"}
     unread = []
     for key in profile:
         if key.startswith("_") or key in derived or key in reads:
             continue
-        close = difflib.get_close_matches(key, [k for k in reads if k not in profile], n=1, cutoff=0.75)
+        close = difflib.get_close_matches(key, [k for k in reads if k not in profile and k != WHOLE_PROFILE], n=1, cutoff=0.75)
         unread.append((key, close[0] if close else None))
     return unread
 

@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.context import area, recording_profile_reads, unread_profile_keys
+from harness import stages
+from harness.context import WHOLE_PROFILE, area, recording_profile_reads, unread_profile_keys
 
 
 def fictional_profile(folder, **extra):
@@ -57,6 +58,49 @@ class ProfileReadsTest(unittest.TestCase):
     def test_private_and_derived_keys_are_not_reported(self):
         profile = {"id": "x", "_directory": "/tmp", "monuments_file": "m.json", "monuments": [], "road_views": []}
         self.assertEqual(unread_profile_keys(profile, {"id", "monuments_file"}), [])
+
+    def test_reading_the_whole_profile_counts_as_reading_every_key(self):
+        for read in (lambda p: p.items(), lambda p: p.keys(), lambda p: p.values()):
+            with tempfile.TemporaryDirectory() as folder, recording_profile_reads() as reads:
+                read(area(str(fictional_profile(folder, stories_flie="s.json"))))
+            self.assertIn(WHOLE_PROFILE, reads)
+
+    def test_nothing_is_reported_after_a_whole_profile_read(self):
+        profile = {"id": "x", "tile_size_mm": 125, "spare": 1}
+        self.assertEqual(unread_profile_keys(profile, {"id", WHOLE_PROFILE}), [])
+
+    def test_the_marker_matches_the_stage_cache(self):
+        self.assertEqual(WHOLE_PROFILE, stages.ALL)
+
+
+class BuildWarningTest(unittest.TestCase):
+    def build(self, *flags, **extra):
+        """Build a copy of the orchard example with extra profile keys; return what it printed to stderr."""
+        import os
+        import subprocess
+        import sys
+
+        root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            profile = json.loads((root / "examples/orchard/area.json").read_text()) | extra
+            (folder / "area.json").write_text(json.dumps(profile))
+            (folder / "district.osm").symlink_to(root / "examples/orchard/district.osm")
+            command = [sys.executable, "-m", "harness.cli", "build", str(folder / "area.json"), *flags]
+            command += ["--output", str(folder / "generated")]
+            env = dict(os.environ, CITY_CACHE=str(folder / "cache"))
+            result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stderr
+
+    def test_a_build_without_tiles_reports_nothing(self):
+        self.assertNotIn("Warning", self.build(stories_flie="stories.json"))
+
+    def test_a_tiles_build_reports_a_misspelt_key(self):
+        warnings = self.build("--tiles", stories_flie="stories.json")
+        self.assertEqual(
+            warnings, "Warning: build --tiles did not read the profile key 'stories_flie'. Did you mean 'stories_file'?\n"
+        )
 
 
 if __name__ == "__main__":

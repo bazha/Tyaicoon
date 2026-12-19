@@ -170,4 +170,4 @@ The commands above use only the packages in `requirements.txt`. The lower-level 
 | Empty map | Check coordinate order, the extract extent and the presence of building or highway tags. |
 | Unknown recipe or missing target | Build once without the catalogue and check the IDs in the scene. |
 | Checksum mismatch | Rebuild from the original inputs into a clean output directory. |
-| `Warning: nothing read the profile key …` | No builder looked that key up, so it changes nothing. Check its spelling against the suggested name, or whether its builder belongs to a newer version. |
+| `Warning: build --tiles did not read the profile key …` | No builder in a `--tiles` build looked that key up. Check its spelling against the suggested name, whether its builder belongs to a newer version, or whether another command (export, refine, facts, package) reads it. Shorter builds skip this check. |
