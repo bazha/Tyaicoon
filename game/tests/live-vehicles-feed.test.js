@@ -41,3 +41,10 @@ test('serves the cut feed as JSON with CORS and a short cache', async () => {
     assert.equal(upstream,1,'the second request is served from the cache');
   }finally{globalThis.fetch=original;delete globalThis.caches;}
 });
+
+test('takes the route from the trip id when the feed leaves route_id empty', () => {
+  const bare=new Uint8Array([...msg(2,[...str(1,'c'),...msg(4,[...msg(1,[...str(1,'2026-12-20:166:NdS:4:1007')]),
+    ...msg(2,[...flt(1,10.0005),...flt(2,20.0005)])])])]);
+  assert.equal(decode(bare,[20,10,20.001,10.001]).vehicles[0].route,undefined);
+  assert.equal(decode(bare,[20,10,20.001,10.001],/^[^:]+:([^:]+):/).vehicles[0].route,'166');
+});

@@ -2,7 +2,9 @@
 // box and sent as small JSON with CORS. Nothing is stored; one upstream fetch serves everyone for CACHE seconds.
 // Use it as a Worker (wrangler deploy deploy/live-vehicles.js) or as a Pages Function, see docs/LIVE_TRANSIT.md.
 // Settings (wrangler vars): FEED (GTFS-RT VehiclePositions URL), BBOX ("west,south,east,north"), CACHE (seconds),
-// ORIGINS (comma-separated allowed origins, or *), ATTRIBUTION (the feed's licence line, passed on unchanged).
+// ORIGINS (comma-separated allowed origins, or *), ATTRIBUTION (the feed's licence line, passed on unchanged),
+// ROUTE_PATTERN (optional: a regular expression whose first group takes the route from the trip id, for feeds that
+// leave route_id empty).
 // Output: {version:1,time,source,attribution,vehicles:[{id,trip,route,lat,lon,bearing,speed,time}]}; time in Unix
 // seconds, speed in m/s, bearing in degrees clockwise from north, as GTFS-RT defines them.
 
@@ -37,12 +39,13 @@ const VEHICLE={1:['trip','message',TRIP],2:['position','message',POSITION],5:['t
 const ENTITY={1:['id','string'],4:['vehicle','message',VEHICLE]};
 const FEED={1:['header','message',{3:['time','int']}],2:['entity','message',ENTITY,true]};
 
-export function decode(bytes,[west,south,east,north]){
+export function decode(bytes,[west,south,east,north],routePattern=null){
   const feed=message(bytes,FEED),vehicles=[];
   for(const e of feed.entity??[]){
     const v=e.vehicle,p=v?.position;
     if(!p || p.lon<west || p.lon>east || p.lat<south || p.lat>north)continue;
-    vehicles.push({id:v.vehicle?.id ?? e.id,label:v.vehicle?.label,trip:v.trip?.trip,route:v.trip?.route,
+    const route=v.trip?.route || (routePattern && v.trip?.trip ? routePattern.exec(v.trip.trip)?.[1] : undefined);
+    vehicles.push({id:v.vehicle?.id ?? e.id,label:v.vehicle?.label,trip:v.trip?.trip,route,
       lat:+p.lat.toFixed(6),lon:+p.lon.toFixed(6),bearing:p.bearing==null?undefined:Math.round(p.bearing),
       speed:p.speed==null?undefined:+p.speed.toFixed(1),time:v.time});
   }
@@ -61,7 +64,7 @@ export default {
       const upstream=await fetch(env.FEED,{cf:{cacheTtl:seconds,cacheEverything:true}});
       if(!upstream.ok)return new Response(JSON.stringify({version:1,error:'feed '+upstream.status}),{status:502,headers:{...cors,'Content-Type':'application/json'}});
       const bbox=env.BBOX.split(',').map(Number);
-      const {time,vehicles}=decode(new Uint8Array(await upstream.arrayBuffer()),bbox);
+      const {time,vehicles}=decode(new Uint8Array(await upstream.arrayBuffer()),bbox,env.ROUTE_PATTERN?new RegExp(env.ROUTE_PATTERN):null);
       hit=new Response(JSON.stringify({version:1,time,source:env.FEED,attribution:env.ATTRIBUTION,vehicles}),
         {headers:{'Content-Type':'application/json','Cache-Control':`public, max-age=${seconds}`}});
       ctx.waitUntil(cache.put(key,hit.clone()));

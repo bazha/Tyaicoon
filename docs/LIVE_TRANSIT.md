@@ -6,7 +6,7 @@ A scene with a GTFS timetable can also show where the buses and trams really are
 
 1. Find the city's GTFS-Realtime VehiclePositions feed. Record its licence and attribution like any other source. The trip IDs should come from the same GTFS as `transit.file`. A feed with route numbers only also works, with weaker matching.
 2. Serve the feed as JSON from the same site. [`deploy/live-vehicles.js`](../deploy/live-vehicles.js) reads the protobuf on the edge and keeps the vehicles inside a box. It answers with `{version: 1, time, attribution, vehicles: [{id, label, trip, route, lat, lon, bearing, speed, time}]}` and caches the answer for `CACHE` seconds, so one upstream request serves every viewer. It has no dependencies.
-   - As a Cloudflare Worker: `wrangler deploy deploy/live-vehicles.js --name CITY-live --var FEED:URL --var BBOX:W,S,E,N --var ATTRIBUTION:TEXT`, optionally with `ORIGINS:https://your.site` and `CACHE:15`.
+   - As a Cloudflare Worker: `wrangler deploy deploy/live-vehicles.js --name CITY-live --var FEED:URL --var BBOX:W,S,E,N --var ATTRIBUTION:TEXT`, optionally with `ORIGINS:https://your.site`, `CACHE:15` and `ROUTE_PATTERN`. `ROUTE_PATTERN` is a regular expression whose first group reads the route from the trip id, for feeds without `route_id`, for example `^[^:]+:([^:]+):` for `2026-12-20:166:NdS:4:1007`. Route matching then still works on a day whose trip ids differ from the scene's timetable.
    - As a Pages Function: put `functions/api/vehicles.js` next to the published folder. It imports the module and passes the settings as `env`, as in the example below. `wrangler pages deploy` publishes it with the site.
 
      ```js
