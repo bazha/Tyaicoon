@@ -310,8 +310,8 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, pro
   for (const mesh of boundsMeshes) bounds.expandByObject(mesh);
   const frustum = new THREE.Frustum(), matrix = new THREE.Matrix4();
   building = false;
-  return {pickable, surfaces, heightAt: (x, z) => wetAt(x, z)?.height(x, z), tick(ms,camera) {
-    if (!pickable.length || ms-previous<40) return false;
+  return {pickable, surfaces, heightAt: (x, z) => wetAt(x, z)?.height(x, z), tick(ms,camera,interval=40) {
+    if (!pickable.length || ms-previous<interval) return false;
     const dt = Number.isFinite(previous) ? Math.min((ms-previous)/1000,.25) : 0;
     previous=ms;
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));

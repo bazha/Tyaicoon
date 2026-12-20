@@ -1275,15 +1275,38 @@ async function loadViewer(data, baseUrl) {
       else renderer.render(yard ?? scene,camera);
     } finally { openingShot?.after(camera); }
   }
+  // Idle frame rate (device profile idleFrames): with the camera still, vehicles, water, fountains and far traffic
+  // redraw every nearMs or farMs instead of every road tick, so a view left open on a moving city costs less of the
+  // processor and graphics card. Any change of the camera's pose (orbit, flight, following a bus, a ride) restores
+  // the full rate at once. Off in captures, benchmarks and continuous runs, and with ?idle=0.
+  const idleFrames = !continuous && !perfFlags.shots && params.get('idle') !== '0' ? profile.idleFrames : null;
+  const stillPosition = new THREE.Vector3(), stillQuaternion = new THREE.Quaternion();
+  let stillSince = -Infinity;
+  function frameInterval(time) {
+    if (!idleFrames) return ROAD_TICK_MS;
+    if (!camera.position.equals(stillPosition) || !camera.quaternion.equals(stillQuaternion)) {
+      stillPosition.copy(camera.position); stillQuaternion.copy(camera.quaternion); stillSince = time;
+      return ROAD_TICK_MS;
+    }
+    if (time - stillSince < idleFrames.afterMs || introRun?.active()) return ROAD_TICK_MS;
+    const near = camera.position.distanceTo(controls.target) <= idleFrames.nearMetres;
+    return Math.max(ROAD_TICK_MS, near ? idleFrames.nearMs : idleFrames.farMs);
+  }
+  // One beat for everything that animates on its own (water, fountains, vehicles, far traffic, fades): each used its
+  // own 40 ms timer, out of phase with the others, so a still view drew 40 to 50 frames a second instead of 25.
+  let lastBeat = -Infinity;
   renderer.setAnimationLoop(time => {
     clock?.tick(time);
-    if (aquatic.water?.tick(time,camera)) render();
-    if (aquatic.fountains?.tick(time, camera)) render();
+    const interval = frameInterval(time);
+    const beat = time - lastBeat >= interval - 4;  // a few ms of slack: frames arrive at the display's own rate
+    if (beat) lastBeat = time;
+    if (beat && aquatic.water?.tick(time, camera, 0)) render();
+    if (beat && aquatic.fountains?.tick(time, camera, 0)) render();
     const yard=fleetPreview?.tick(time);
     let moved=false;
     // Commit both fleets together; a newly available bus pose also invalidates
     // the car layout when the clock is paused.
-    if(!yard && time-lastRoadFrame>=ROAD_TICK_MS){
+    if(!yard && beat){
       lastRoadFrame=time;
       const t0=roadCost?performance.now():0;
       moved=Boolean(scheduled?.tick(time));
@@ -1308,17 +1331,19 @@ async function loadViewer(data, baseUrl) {
       lastTransitBodies = transitBodies;
       if (cascades.setTransit(transitBodies)) cascades.markMoved();
     }
-    if (cascades.pending()) dirty = true;
+    // A shadow cascade left for a later frame (cascades.js) is drawn on the next beat, not on a frame of its own.
+    // Captures (no idleFrames) keep one cascade per frame, which settleShadows waits for.
+    if (cascades.pending() && (beat || !idleFrames)) dirty = true;
     const postcard=window.__postcard?.player;
     if (!shadersReady) return;
     if (postcard) dirty=true;
-    if (streaming.animating?.()) dirty = true;  // HLOD cross-fade in progress
+    if (beat && streaming.animating?.()) dirty = true;  // HLOD cross-fade or a lamp field blending in, on the beat
     if (massing?.animating()) dirty = true;  // a building arriving (?arrive, massing-arrive.js)
     if (introRun?.active()) dirty = true;  // the opening sequence (intro.js)
     for (const box of streaming.fadingBoxes?.() ?? []) { cascades.invalidateBox(box); dirty = true; }  // fading shadows (3.1)
     if (farTraffic) farTraffic.group.visible=traffic.enabled();
     if (farTraffic?.group.visible && farTraffic.frame(camera, clock?.seconds() ?? 43200, sunVector, renderer.domElement.height, time,
-      clock?.speed ?? 0) && time - lastFarFrame >= 40) { lastFarFrame = time; dirty = true; }
+      clock?.speed ?? 0) && beat) { lastFarFrame = time; dirty = true; }
     // Let a stationary view shed hidden tiles after their grace period, even with the clock stopped.
     if (secrets?.animate(time)) dirty=true;
     if (visitEffect && visitEffect(controls.target, yard || introRun?.active() || !showBuildings.checked, time) === false) visitEffect = null;
@@ -1418,6 +1443,7 @@ async function loadViewer(data, baseUrl) {
         renderer, scene, labels: globalThis.__bisect.has('noLabels') ? null : element('district-labels'), render});
       if (surveyFountainBase) {
         model.setBaseElevation(surveyFountainBase.elevation);
+        aquatic.fountains?.terrainChanged?.();
         surveyFountainBase.ready.then(() => {
           surveyFountainBase.group.visible = showSurveyFountainBase;
           if (showSurveyFountainBase) setView(activeKey, false, true);
