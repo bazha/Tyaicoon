@@ -5,8 +5,8 @@ import {streetTransit} from './transit-street.js';
 import {prefetchService} from './transit-service.js';
 import {installFleet} from './fleet-demo.js';
 import {buildStreetLighting} from './street-lighting.js';
-import {installFountains} from './fountains.js';
-import {installWater, installWaterSliced, pointInRings, tileBankSkirt} from './hydrography.js';
+import {pointInRings} from './hydrography.js';
+import {setupWater} from './water-setup.js';
 import {EDGE_SKIRT_COLOR, edgeSkirtMesh, tileEdgeSkirt} from './edge-skirt.js';
 import {startClock, startLight} from './city-clock.js';
 import {hexColor} from './start-time.js';
@@ -38,6 +38,7 @@ import { loadMassing } from './massing.js';
 import { prepareIntro, shotCamera, startIntro } from './intro.js';
 import './intro.css';
 import { HAZE2, haze2Length, patchFogChunk } from './haze2.js';
+import { createHaze } from './haze.js';
 import { createSkyDome } from './sky-dome.js';
 import { nearPlane } from './tiles.js';
 import { statuses } from './geometry.js';
@@ -60,7 +61,7 @@ import { GUARD_KEY, PROFILES, crashGuard, onPageDiscard, drawingHeight, hazeFor,
 import { graphicsSettings, motionMeter, readGraphics, withoutMassing } from './graphics.js';
 import { BUILD, buildLabel } from './build-id.js';
 import { carryOver, decide, fetchLatest, reloadUrl, restoreHop } from './version-check.js';
-import { pauseFrame, setLeanTiles, workerCount } from './tile-build.js';
+import { setLeanTiles, workerCount } from './tile-build.js';
 import { fadePartner } from './hlod-fade.js';
 import { deferCreatives } from './outdoor-advertising.js';
 import './style.css';
@@ -630,20 +631,9 @@ async function loadViewer(data, baseUrl) {
   // a world-matrix multiply on every static building, even in hidden cached tiles.
   scene.matrixAutoUpdate = false;
   scene.background = new THREE.Color('#dce5e9');
-  // One fog object for the whole session (docs/MUNICIPAL.md, shader warm-up): fog is part of every
-  // program key, so assigning or clearing scene.fog recompiled every material at once. Views without fog
-  // move it beyond any depth, where its factor is exactly 0. Streaming still sees `null` for those views.
-  scene.fog = new THREE.Fog(scene.background, 1e9, 2e9);
-  // Survey views keep their fixed fog band (road, water and stop views). The game replaces it with haze that
-  // scales with the camera (updateHaze below, game/README.md). Either way the same fog object is reused.
-  let fogOn = false;
-  const setFog = (on, near = 1e9, far = 2e9) => {
-    fogOn = on;
-    scene.fog.color.copy(scene.background);
-    if (!surveyMode) return;
-    scene.fog.near = on ? near : 1e9;
-    scene.fog.far = on ? far : 2e9;
-  };
+  // Fog and haze (haze.js): one fog object for the session, the survey views' fixed band and the game's haze.
+  const {setFog, fogOn, updateHaze} = createHaze({scene, params, surveyMode, hazeRange, haze2, haze2Cap,
+    view: () => ({camera, controls, experience, introRun})});
   const hydro = data.hydrography;
   const summerDate = hydro?.scenarioDate ?? data.fountains?.scenarioDate;
   const summer = Boolean(summerDate) && params.get('season') === 'summer';
@@ -1040,40 +1030,12 @@ async function loadViewer(data, baseUrl) {
   }
   // Buildings arrive and leave with their tiles: forget the cached roof height.
   streaming.onChange(() => { surfaceCache = {key: '', height: 0}; });
-  // Haze (game/README.md): near and far are multiples of the camera distance to the ground point under
-  // the screen centre, so zooming out never greys the city; it fades toward top-down and is off in the
-  // strategic view. Survey views keep their fixed band (setFog).
-  const hazeAngle = THREE.MathUtils.degToRad(20), clearAngle = THREE.MathUtils.degToRad(55);
-  const hazeOff = params.get('haze') === '0';
-  function updateHaze() {
-    if (surveyMode) return;
-    // During the opening sequence the haze is that of the home view the sequence lands on (the shot looks across
-    // the city at a low angle, and the city behind the landmark must stay visible).
-    const introHaze = introRun?.active() ? introRun.streamView?.() : null;
-    const d = introHaze ? introHaze.distance : camera.position.distanceTo(controls.target);
-    const polar = introHaze ? introHaze.polar : controls.getPolarAngle();
-    const tiltShare = THREE.MathUtils.smoothstep(polar, hazeAngle, clearAngle);
-    const heightShare = 1 - THREE.MathUtils.smoothstep(d, experience.strategicDistance * 0.5, experience.strategicDistance);
-    const strength = tiltShare * heightShare;
-    const {near, far} = hazeRange(d);
-    // ?haze=0: debug only, for judging far content without the haze (the traffic draw limits follow the fog).
-    if (hazeOff) { scene.fog.near = 1e9; scene.fog.far = 2e9; return; }
-    // Haze 2: −L selects the aerial-perspective formula (haze2.js). fogFar keeps today's far edge only for the car
-    // and transit draw limits, so they stay exactly where they are today; no shader reads it under haze 2.
-    if (haze2) {
-      scene.fog.near = -haze2Length(d, HAZE2.target, haze2Cap);
-      scene.fog.far = strength > 0.02 ? far / strength : 2e9;
-      return;
-    }
-    scene.fog.near = strength > 0.02 ? near / strength : 1e9;
-    scene.fog.far = strength > 0.02 ? far / strength : 2e9;
-  }
   // Tiles to load: a radius from the camera distance (never from the fog). Survey views without haze keep
   // every tile in the frustum, as before.
   // The bench route's stops on a tiled scene (bench-route.js) load by radius in survey mode too: no stop looks at the whole city.
   let benchRadius = false;
   const loadRadius = () => {
-    if (surveyMode && !fogOn && !benchRadius) return null;
+    if (surveyMode && !fogOn() && !benchRadius) return null;
     const distance = camera.position.distanceTo(controls.target);
     streaming.manager.setMaxParentLevel(parentLevelFor(profile, distance));
     return viewRadius(distance);
@@ -1089,86 +1051,17 @@ async function loadViewer(data, baseUrl) {
   const resize = new ResizeObserver(resizeCanvas);
   resize.observe(viewport);
   const lighting = streaming.v1Scene ? buildStreetLighting(streaming.v1Scene,model,scene) : streaming.lighting;
-  const datum = data.terrain?.datum_m ?? data.terrain?.elevations?.find(Number.isFinite) ?? 0;
-  // Water banks and fountains take their heights from the terrain loaded when they are built: they wait for every
-  // tile of the opening view (streaming.openingBuilt), which the game view no longer waits for before it opens
-  // (docs/MUNICIPAL.md R8). Built at once when those tiles are already there (Survey mode).
-  // Deferred, the water is built in slices (no long task after playable) on a snapshot of the terrain loaded when
-  // the opening tiles are in, so tiles arriving meanwhile do not change it. Fountains follow the live terrain
-  // (their tick re-grounds them).
-  let water = null, fountains = null;
-  function placeFountains() {
-    fountains = installFountains(data.fountains, model, scene, {summer, fixedFrame: perfFlags.shots, waterElevation: water?.heightAt});
-    if (fountains && summerDate) {
-      seasonButton('fountain-season', 'Preview summer fountains', data.fountain_views?.[0]?.id);
-      element('fountain-panel').hidden = false;
-    }
-  }
-  const openingTiles = streaming.openingBuilt?.();
-  // Meanwhile a provisional water on the terrain loaded so far (the near tiles, the base layer elsewhere), so the
-  // rivers in the playable frame are not holes; replaced at once by the final water when that is built.
-  let provisionalWater = null;
-  if (openingTiles && hydro) {
-    provisionalWater = new THREE.Group();
-    provisionalWater.name = 'Provisional water';
-    scene.add(provisionalWater);
-    // In slices of a few milliseconds (no long task before the first frame) on a snapshot of the terrain loaded now,
-    // so tiles arriving meanwhile do not change it; the first frame waits for it (the next lines run after it).
-    const started = performance.now(), staged = new THREE.Group();
-    water = await installWaterSliced(hydro,model,staged,datum,summer,perfFlags.shots,
-      {ground:model.elevationSnapshot?.() ?? model.elevation, provisional:true, pause:pauseFrame});
-    for (const child of [...staged.children]) provisionalWater.add(child);
-    performance.measure?.('provisional water', {start: started, end: performance.now()});
-  }
-  // Until the base is ready, elevation outside the opening tiles comes from the nearest
-  // loaded edge, possibly kilometres away. Never freeze that estimate into permanent river banks.
-  const waterInstalled = openingTiles ? Promise.all([openingTiles, base?.ready.catch(() => false)]).then(async ([, baseReady]) => {
-    const started = performance.now();
-    const ground = model.elevationSnapshot?.() ?? model.elevation;
-    const staged = new THREE.Group();
-    const built = await installWaterSliced(hydro,model,staged,datum,summer,perfFlags.shots,{ground, provisional:baseReady === false});
-    if (provisionalWater) {
-      provisionalWater.removeFromParent();
-      provisionalWater.traverse(object => object.geometry?.dispose());
-    }
-    for (const child of [...staged.children]) scene.add(child);
-    water = built;
-    placeFountains();
-    performance.measure?.('water and fountains', {start: started, end: performance.now()});
-    warmObjects(scene);
-    render();
-  }) : null;
-  if (!openingTiles) {
+  // Water, wet-bank walls and fountains (water-setup.js): `aquatic.water` and `aquatic.fountains` once built.
+  const aquatic = setupWater({data, model, scene, streaming, base, params, render, summer, summerDate, seasonButton});
+  // The first frame waits for the provisional water (the next lines run after it).
+  if (aquatic.provisional) await aquatic.provisional;
+  const waterInstalled = aquatic.installFinal();
+  if (!waterInstalled) {
     // The opening set can already be complete while the base worker is still loading.
     const baseReady = hydro && base ? await base.ready.catch(() => false) : undefined;
-    water = installWater(hydro,model,scene,datum,summer,perfFlags.shots,{provisional:baseReady === false});
-    placeFountains();
+    aquatic.installNow(baseReady);
   }
-  // Wet-bank walls where a tile's ground stands above the water at a shoreline (hydrography.js tileBankSkirt,
-  // REPORT.md section 35); ?bankSkirt=0 leaves them out, to compare. Made when a tile is added, and for the tiles
-  // already in once the final water is built.
-  if (!streaming.v1Scene && hydro && params.get('bankSkirt') !== '0') {
-    // By record, dropped when the tile goes: the mesh's parent is the tile group, which must not outlive the tile.
-    const skirts = new Map();
-    const skirtFor = record => {
-      const group = record.result?.group;
-      if (!water?.surfaces || !group || skirts.has(record) || !record.square) return;
-      const started = performance.now();
-      const mesh = tileBankSkirt(water.surfaces, record.square, record.result.elevation, [group.position.x, group.position.z]);
-      measureStream(`bank ${record.key}`, {start: started, end: performance.now(), detail: {triangles: mesh ? mesh.geometry.attributes.position.count / 3 : 0}});
-      skirts.set(record, mesh);
-      if (mesh) group.add(mesh);
-    };
-    streaming.onChange(event => {
-      if (event.type === 'added') skirtFor(event.record);
-      if (event.type === 'removed' && skirts.has(event.record)) {
-        const mesh = skirts.get(event.record);
-        skirts.delete(event.record);
-        if (mesh) { mesh.removeFromParent(); mesh.geometry.dispose(); }
-      }
-    });
-    waterInstalled?.then(() => { for (const record of streaming.manager.loaded()) skirtFor(record); render(); });
-  }
+  aquatic.bankSkirts();
   // Tile edge skirts where a tile's ground and the base beside it differ in height (edge-skirt.js, REPORT.md
   // section 36): without them the sky shows through the step until the neighbour is drawn. ?edgeSkirt=0 leaves
   // them out, to compare. Made when a tile is added; water is skipped once it is installed.
@@ -1177,9 +1070,9 @@ async function loadViewer(data, baseUrl) {
     const edges = new Map();
     // Water surfaces whose bounds reach the square, so each sample tests a few rings, not the whole city's.
     const wetNear = square => {
-      if (!water?.surfaces) return null;
+      if (!aquatic.water?.surfaces) return null;
       const [x0, z0, x1, z1] = square, near = [];
-      for (const surface of water.surfaces) {
+      for (const surface of aquatic.water.surfaces) {
         const b = surface.bounds;
         if (b[0] <= x1 && b[2] >= x0 && b[1] <= z1 && b[3] >= z0) near.push(surface.rings);
       }
@@ -1344,7 +1237,7 @@ async function loadViewer(data, baseUrl) {
   });
   // Picking BVHs (pick-bvh.js), built in a worker for everything pickAt() intersects.
   const ensurePickBVH = roots => queuePickBVH(roots, profile.leanTiles);
-  const pickRoots = () => [...model.selectables, ...(water?.pickable ?? []), ...(fountains?.pickable ?? []), ...(surveyMode ? lighting.meshes : []), model.streetSpace];  // the game view does not pick lamps
+  const pickRoots = () => [...model.selectables, ...(aquatic.water?.pickable ?? []), ...(aquatic.fountains?.pickable ?? []), ...(surveyMode ? lighting.meshes : []), model.streetSpace];  // the game view does not pick lamps
   // What picking keeps in memory: the serialised bounding-volume hierarchies on the pickable geometries (pick-bvh.js).
   // Selecting adds nothing to them; the classification reads the feature records the tiles hold anyway.
   function pickMemory() {
@@ -1384,8 +1277,8 @@ async function loadViewer(data, baseUrl) {
   }
   renderer.setAnimationLoop(time => {
     clock?.tick(time);
-    if (water?.tick(time,camera)) render();
-    if (fountains?.tick(time, camera)) render();
+    if (aquatic.water?.tick(time,camera)) render();
+    if (aquatic.fountains?.tick(time, camera)) render();
     const yard=fleetPreview?.tick(time);
     let moved=false;
     // Commit both fleets together; a newly available bus pose also invalidates
@@ -1473,7 +1366,7 @@ async function loadViewer(data, baseUrl) {
   const stations = (data.fuel_views ?? []).filter(inside);
   element('fuel-panel').hidden = !stations.length;
   const fountainViews = (data.fountain_views ?? []).filter(inside);
-  element('fountain-panel').hidden = !fountainViews.length && !(fountains && summerDate);
+  element('fountain-panel').hidden = !fountainViews.length && !(aquatic.fountains && summerDate);
   const monuments = (data.monument_views ?? []).filter(inside);
   const pools = {'1': landmarks, monuments, streets, roads: roads.filter(view => !view.comparison), corridors: roads.filter(view => view.comparison)};
   const roadStudy = mode => mode === 'roads' || mode === 'corridors';
@@ -1902,7 +1795,7 @@ async function loadViewer(data, baseUrl) {
       }
     }
     if (pickScene === scene) {
-      const meshes = [...model.selectables, ...(water?.pickable ?? []), ...(fountains?.pickable ?? [])].filter(visibleObject);
+      const meshes = [...model.selectables, ...(aquatic.water?.pickable ?? []), ...(aquatic.fountains?.pickable ?? [])].filter(visibleObject);
       for (const hit of ray.intersectObjects(meshes, false)) {
         const owner = hit.object.userData;
         const entry = owner.entryAt?.(hit), feature = entry?.feature || owner.feature || owner.featureAt?.(hit);
@@ -2079,7 +1972,7 @@ async function loadViewer(data, baseUrl) {
     const hits = [];
     if (dynamicHit) hits.push({hit:dynamicHit,moving:movingFeature(dynamicHit)});
     if (pickScene === scene) {
-      const meshes = [...model.selectables,...(water?.pickable ?? []), ...(fountains?.pickable ?? [])].filter(visibleObject);
+      const meshes = [...model.selectables,...(aquatic.water?.pickable ?? []), ...(aquatic.fountains?.pickable ?? [])].filter(visibleObject);
       for (const hit of ray.intersectObjects(meshes,false)) {
         const owner = hit.object.userData;
         const entry = owner.entryAt?.(hit), feature = entry?.feature || owner.feature || owner.featureAt?.(hit);
