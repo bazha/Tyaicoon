@@ -1,3 +1,4 @@
+import {weather} from './weather.js';
 import * as THREE from 'three';
 import {setBuildingTime} from './building-light.js';
 import {skyLook, skyState, sunDirection} from './sun.js';
@@ -58,17 +59,18 @@ function clockSite(data, list = profiles) {
 // the same starting instant and the same light startClock will paint. Null without a clock.
 export function startLight(data, {search = globalThis.location?.search ?? '', storage = globalThis.sessionStorage, now = Date.now(), list = profiles} = {}) {
   const {latitude, longitude, bundled, profile, spec} = clockSite(data, list);
+  weather.sunward = latitude < 0 ? -1 : 1;   // which side of a roof keeps its snow
   if (!spec) return null;
   let saved = null;
   try { saved = JSON.parse(storage?.getItem(clockStorageKey(spec.timeZone, spec.date))); } catch {}
   const start = startInstant({spec, search, saved, openAt: data.openAt, transit: Boolean(data.liveTransit), now});
   const radiation = radiationAt(bundled?.rows, start.instant) ?? radiationAt(profile?.rows, start.instant);
   return {...lightAt(start.instant, latitude, longitude, radiation), instant: start.instant, source: start.source,
-    time: buildingTime(start.instant, start.formatter)};
+    date: civilParts(start.instant, start.formatter).date, time: buildingTime(start.instant, start.formatter)};
 }
 
 // `cascades` is the sun from cascades.js (setSun / setLight); `sky` the hemisphere light.
-export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield) {
+export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate) {
   const {latitude, longitude, bundled, profile, spec} = clockSite(data);
   if (!spec) return null;
   const get = (id) => document.getElementById(id);
@@ -145,6 +147,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     const local=civilParts(instant,formatter);
     if (shownDate !== local.date) {
       shownDate = local.date;
+      onDate?.(shownDate);
       midnight = civilInstant(local.date, '00:00', formatter);
       const tomorrow = new Date(Date.parse(local.date + 'T12:00Z') + dayMs).toISOString().slice(0,10);
       const events = solarEvents(midnight, civilInstant(tomorrow,'00:00',formatter), latitude, longitude);

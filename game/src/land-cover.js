@@ -320,6 +320,7 @@ function makeLandCoverMaterial(cover, bbox, width, depth, {raster = null, grain 
     shader.fragmentShader = `${GROUND_DEBUG ? groundDebugShader() : ''}uniform sampler2D groundGrain;\nuniform vec2 groundRasterSize;\n${photo ? 'uniform sampler2D localPhoto;\nuniform vec4 localPhotoRect;\n' : ''}varying vec2 groundMetres;\nvarying vec3 groundWorldNormal;\n${GROUND_BASE_COLOR_HOOK}\n` + shader.fragmentShader
       .replace('#include <map_fragment>', `
         #include <map_fragment>
+        #define SNOW_GROUND
         // The class is discrete. Reading the interpolated mip alpha invented other classes
         // at boundaries (including submerged), producing holes and paving on grass.
         vec2 classUv = (floor(clamp(vMapUv, 0.0, 0.999999) * groundRasterSize) + 0.5) / groundRasterSize;

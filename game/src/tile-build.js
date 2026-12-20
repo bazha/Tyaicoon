@@ -3,6 +3,7 @@ import {tileFrame, computeTile, indexOutput, statuses, courtMaterial, deckWay, s
 import {geometryReady} from './geometry-optimize.js';
 import {ROOF_DETAILS} from './fabric-roofs.js';
 import {makeStreetSpace, createStreetMaterials, streetInstanceGeometry} from './street-space.js';
+import {clearedStreet, unlitWater} from './snow.js';
 import {streamedVegetation, vegetationResources} from './vegetation.js';
 import {landCoverMaterial, landCoverGrain, terrainParcels, parcelRaster} from './land-cover.js';
 import {paintPlaza} from './plaza-material.js';
@@ -109,9 +110,12 @@ export function tileInfo(manifest = {}, {parcels = 'scene'} = {}) {
 }
 
 function geographyMaterial(kind, color) {
-  return kind === 'water'
+  const material = kind === 'water'
     ? new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false })
     : new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide });
+  if (kind === 'water') material.onBeforeCompile = unlitWater;
+  if (kind === 'road' || kind === 'bridge') material.onBeforeCompile = clearedStreet;
+  return material;
 }
 
 // Materials, textures and instanced geometries shared by every tile of a manifest. Created lazily by key

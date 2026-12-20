@@ -377,6 +377,16 @@ These are advanced inputs. Follow the linked loaders for their structures. Keep 
 
 The optional `clock` object takes an ISO `date` and an IANA `timeZone`. The centre of the district provides the default solar coordinates. The `traffic` option builds a directed lane network and turn movements from mapped roads. It does not predict actual congestion.
 
+The [game](../game/README.md#seasons) starts spring on March 15, summer on June 1, autumn on September 15 and winter on December 1 by default. To change the calendar, set `experience.seasons` in the area or city profile. Supply all four inclusive starts as distinct `MM-DD` dates that occur every year. Keep the seasons in cyclic order. Any season can span New Year, as summer does in this synthetic example.
+
+```json
+{
+  "experience": {
+    "seasons": {"spring": "09-01", "summer": "12-01", "autumn": "03-01", "winter": "06-01"}
+  }
+}
+```
+
 For scheduled service, add this object to the area. Use a GTFS ZIP with the text files at its root. Set a service day included in the feed and provide its source and terms.
 
 ```json

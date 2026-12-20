@@ -19,7 +19,7 @@ import {GROUND_BASE_COLOR_HOOK, GROUND_DEBUG, GROUND_DEBUG_OUTPUT, groundDebugSh
 import {footprintShape} from './footprint-shape.js';
 import {ordinaryBuilding} from './building-fabric.js';
 import {baseFabricMaterials} from './fabric-materials.js';
-import {sampleBaseHeight} from './base-paint.js';
+import {basePalette, localPalette, sampleBaseHeight} from './base-paint.js';
 import {releaseAfterUpload, textureUploader, uploadSliced} from './gpu-upload.js';
 import {darkness, toneAtNight} from './building-light.js';
 import {drawnLeaves} from './hlod-fade.js';
@@ -30,6 +30,15 @@ const EDGE_M = 1200;       // fade to the haze colour at the edge of the base re
 const MASK_STEP = 20;      // metres per mask texel
 const LABEL_FROM = 1400;   // camera distance at which district names start to show
 const GROUND_STRIP_BYTES = 2 << 20;   // one texSubImage2D strip of the ground map (about 2 ms on a laptop, ANGLE/Metal)
+
+// The overview has only RGB, with road and water strokes already painted over the imagery.
+// Match their swatches before grain and night tint, fading out at filtered edges.
+function paintedSurfaces({road, casing, water}) {
+  const distance = hex => `distance(rgb, vec3(${new THREE.Color(hex).toArray().map(v => v.toFixed(6))}))`;
+  const streets = [casing, road.major, road.primary, road.secondary, road.tertiary, road.local, road.service];
+  const nearest = streets.map(distance).reduce((a, b) => `min(${a}, ${b})`);
+  return `1.0 - smoothstep(vec2(0.002), vec2(0.010), vec2(${nearest}, ${distance(water)}))`;
+}
 
 // The base worker, started before the manifest arrives (warmBaseWorker), so its script is not queued behind the
 // opening view's tile files on the browser's connections (docs/MUNICIPAL.md R8). The first base layer takes it.
@@ -240,12 +249,26 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
     uniform sampler2D localGroundMap;
     uniform vec4 localGroundRect;
     uniform float localGroundActive;
-    vec3 localGroundColor(vec2 worldXZ, vec3 overviewColor) {
+    #define SNOW_BASE
+    vec2 overviewSurfaces(vec3 rgb) { return ${paintedSurfaces(basePalette)}; }
+    vec2 localSurfaces(vec3 rgb) { return ${paintedSurfaces(localPalette)}; }
+    vec3 overviewPaint, localPaint;
+    float localWeight, paintWeight = 0.0;
+    vec2 paintedSurfaces() {
+      if (paintWeight == 0.0) return vec2(0.0);
+      if (localWeight == 0.0) return paintWeight * overviewSurfaces(overviewPaint);
+      if (localWeight == 1.0) return paintWeight * localSurfaces(localPaint);
+      return paintWeight * mix(overviewSurfaces(overviewPaint), localSurfaces(localPaint), localWeight);
+    }
+    vec3 localGroundColor(vec2 worldXZ, vec3 overviewColor, float share) {
       vec2 uv = (worldXZ - localGroundRect.xy) / localGroundRect.zw;
       vec2 edge = min(uv, 1.0 - uv);
-      float weight = localGroundActive * smoothstep(0.0, 0.14, min(edge.x, edge.y));
-      if (weight <= 0.0) return overviewColor;
-      return mix(overviewColor, texture2D(localGroundMap, uv).rgb, weight);
+      paintWeight = share;
+      overviewPaint = localPaint = overviewColor;
+      localWeight = localGroundActive * smoothstep(0.0, 0.14, min(edge.x, edge.y));
+      if (localWeight <= 0.0) return overviewColor;
+      localPaint = texture2D(localGroundMap, uv).rgb;
+      return mix(overviewColor, localPaint, localWeight);
     }`;
   function bindLocal(shader) {
     shader.uniforms.localGroundMap = localMap;
@@ -271,7 +294,7 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
           if (confidence >= 1.0) return fallbackColor;
           ${GROUND_DEBUG ? `if (!mapped) { vec2 luv = (worldXZ - localGroundRect.xy) / localGroundRect.zw; vec2 le = min(luv, 1.0 - luv);
             groundSource = localGroundActive * smoothstep(0.0, 0.14, min(le.x, le.y)) > 0.5 ? 2.0 : 3.0; }` : ''}
-          return mix(localGroundColor(worldXZ, texture2D(groundOverview, uv).rgb), fallbackColor, confidence);
+          return mix(localGroundColor(worldXZ, texture2D(groundOverview, uv).rgb, 1.0 - confidence), fallbackColor, confidence);
         }`);
       shader.uniforms.detailCoverage = coverageMap;
       shader.uniforms.detailRect = coverageRect;
@@ -485,7 +508,7 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
           if (texture2D(baseMask, vMapUv).r > 0.5) discard;
           #include <map_fragment>
           vec2 groundMetres = detailRect.xy + vMapUv * detailRect.zw;
-          diffuseColor.rgb = localGroundColor(groundMetres, diffuseColor.rgb);
+          diffuseColor.rgb = localGroundColor(groundMetres, diffuseColor.rgb, 1.0);
           ${GROUND_DEBUG ? `{ vec2 luv = (groundMetres - localGroundRect.xy) / localGroundRect.zw; vec2 le = min(luv, 1.0 - luv);
             groundSource = localGroundActive * smoothstep(0.0, 0.14, min(le.x, le.y)) > 0.5 ? 5.0 : 6.0; }` : ''}
           vec4 grain = texture2D(baseGroundGrain, groundMetres / 2.4) - 0.5;

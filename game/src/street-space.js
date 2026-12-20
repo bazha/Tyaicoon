@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {curbFrame, drawStop, stopGeometry, stopMaterial} from './transport-stops.js';
 import {surface, streetTexture} from './terrain-palette.js';
 import {entryIndexAt} from './feature-ranges.js';
+import {clearedStreet} from './snow.js';
 
 import overlays from '../../configs/terrain/overlays.json' with {type: 'json'};
 
@@ -113,7 +114,7 @@ export function createStreetMaterials() {
       // A pickable route over the visible plaza material.
       materials.set(kind, new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: false, side: THREE.DoubleSide}));
     }
-    if (!materials.has(kind))
+    if (!materials.has(kind)) {
       materials.set(
         kind,
         new THREE.MeshStandardMaterial({
@@ -124,6 +125,8 @@ export function createStreetMaterials() {
           map: kind.startsWith('face:') ? signTexture(kind.slice(5)) : ['stone', 'lightSetts', 'pavement', 'cyclePavers', 'platform', 'asphalt', 'concrete', 'transit', 'cycle', 'gravel'].includes(kind) ? streetTexture(kind) : null,
         }),
       );
+      if (cleared.has(kind)) materials.get(kind).onBeforeCompile = clearedStreet;
+    }
     const layer = surfaceLayers[kind];
     if (layer && !materials.get(kind).polygonOffset) {
       const surface = materials.get(kind);
@@ -134,6 +137,9 @@ export function createStreetMaterials() {
     return materials.get(kind);
   };
 }
+// A batch can include paths and carriageways with the same finish. Keep their shared surface clear.
+const cleared = new Set(['asphalt', 'stone', 'lightSetts', 'pavement', 'concrete', 'gravel', 'earth', 'sand', 'lawn',
+  'marking', 'transit', 'cycle', 'cyclePavers']);
 // Street surfaces of different kinds overlap at the same height where mapped ways cross or run side by
 // side (a cycleway over a footway, a footway over an earth path, light setts over setts). Their depths then
 // differ only by rounding, so the visible surface flickered and depended on draw order. A depth-only offset
