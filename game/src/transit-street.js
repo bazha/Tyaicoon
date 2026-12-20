@@ -7,15 +7,19 @@ import {createTrafficLod,projectedTrafficLength} from './traffic-lod.js';
 import {pointInRings} from './hydrography.js';
 import {registerWarmup} from './warmup.js';
 import {laneSequenceState} from './transit-lane-path-v2.js';
+import {liveTransit} from './transit-live.js';
 
 // roads: a feature list, or a function returning the roads of the loaded tiles (version 3); with `streaming`
 // the deck list is rebuilt when tiles arrive or leave, never per frame.
 // drawMetres, nearCapacity: device profile (vehicleDrawMetres, transitNearCapacity); repeatable: ?shots=1.
 export async function streetTransit({data,baseUrl,scene,model,roads,camera,controls,clock,traffic,streaming,trafficDisplayTime,
-  drawMetres=3000,nearCapacity=16,repeatable=false,follow=false}) {
+  drawMetres=3000,nearCapacity=16,repeatable=false,follow=false,realtime=null}) {
   // Shader warm-up (warmup.js): paint, sign and body programs of every model, compiled at idle.
   for (const spec of data.liveTransit.models ?? []) registerWarmup('transit '+spec.id,()=>vehicleTemplate(spec,{display:'0  Warm-up'}).root);
   const ref=data.liveTransit, index=await readService(ref,baseUrl,traffic,{follow,repeatable});
+  // Live vehicles (transit-live.js): scene.liveTransit.realtime = {url, interval}; off in captures (repeatable).
+  const live=realtime?.url && !repeatable ? liveTransit({url:new URL(realtime.url,new URL(baseUrl,location.href)).href,index,clock,
+    interval:(realtime.interval??15)*1000}).start() : null;
   const panel=transitControls(index,ref,clock,null,(trip,time)=>transitStateWithTraffic(index,trip,time,traffic));
   const assets=new Map(), focus=new Vector3();
   const deckList=()=>(typeof roads==='function'?roads():roads).filter(f=>f.properties.deck_axis && f.geometry.type==='Polygon');
@@ -50,15 +54,17 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
   // A full model (about 45 meshes) only where a bus is at least fullModelPixels long; boxes below that.
   // Both representations resolve the same current trip on demand.
   let visibleTrips = [];
+  const realtimeFeed=live, realtimeSource=()=>live?.attribution()??realtime?.attribution??'GTFS-Realtime';
   function readTrip(id) {
     const current = visibleTrips.find(c=>c.trip[0]===id);
     if (!current) return null;
-    const {trip,spec,state:live} = current;
+    const {trip,spec,state:live} = current, reported=current.live?realtimeFeed.describe(id):null;
     return {id:'trip-'+id,properties:{kind:trip[2],name:trip[1]+' · '+trip[3],nextStopId:live.nextStop,inspectionRows:{
       Route:trip[1],Destination:trip[3],'Next stop':index.data.stops[live.nextStop]?.[0],
       Vehicle:spec.name,'Service date':index.data.date,
       'Operating state':live.trafficYielding?'Waiting for road traffic':live.stopped?'At stop':'Travelling',
-      Evidence:'Scheduled GTFS trip · simulated position and vehicle assignment'}}};
+      ...(reported?{'Reported vehicle':reported.vehicle,Source:realtimeSource()}:{}),
+      Evidence:reported?reported.text+' · drawn on its scheduled path':'Scheduled GTFS trip · simulated position and vehicle assignment'}}};
   }
   const far=createTrafficLod({scene,capacity:256,inspect:readTrip}), farDetailMetres=500, fullModelPixels=48;
   const farSpec=new Map(), formOf=new Map();  // formOf: trip id -> the form it was drawn in last ('model', 'box', 'speck')
@@ -105,12 +111,14 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     const shownRoster=vehicleTime===time?active:transitRosterWithTraffic(index,vehicleTime,traffic);
     const simulatedTrip=trip=>Boolean(traffic?.runsTrip?.(trip[0]));
     const roster=[...shownRoster.filter(simulatedTrip),...active.filter(trip=>!simulatedTrip(trip))];
-    for (const trip of roster) {
+    // With a fresh live feed: reported vehicles at their delay, and the timetable only for modes it does not report.
+    const rows=live?.roster(roster,time) ?? roster.map(trip=>({trip}));
+    for (const {trip,time:liveTime,live:reported} of rows) {
       if (!routeNear(trip,eye.x,eye.z,reach) && !index.follow?.betweenTrips(trip)) continue;
-      const simulated=simulatedTrip(trip);
+      const simulated=!reported && simulatedTrip(trip);
       // Not drawn until the snapshots carry it (startup, or a trip that has just begun).
       if (simulated && !traffic.transitPose(trip[0],vehicleTime)) continue;
-      const tripTime=simulated?vehicleTime:time;
+      const tripTime=reported?liveTime:simulated?vehicleTime:time;
       const state=transitStateWithTraffic(index,trip,tripTime,simulated || traffic?.bubbleLanePaths ? traffic : null);
       if (!state?.xy) continue;
       const [lon,lat]=state.xy;
@@ -128,7 +136,7 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
       viewPoint.applyMatrix4(camera.projectionMatrix);
       if (depth<camera.near || depth>Math.min(camera.far,haze) || Math.abs(viewPoint.x)>1.12 || Math.abs(viewPoint.y)>1.12) continue;
       const planTime=tripTime-(simulated?traffic.transitPose(trip[0],tripTime)?.elapsedDelay??0:0);
-      candidates.push({trip,state,spec,x,z,distance,tripTime,planTime,pixels:projectedTrafficLength(camera,position,spec.length,viewportHeight)});
+      candidates.push({trip,state,spec,x,z,distance,tripTime,planTime,live:Boolean(reported),pixels:projectedTrafficLength(camera,position,spec.length,viewportHeight)});
     }
     candidates.sort((a,b)=>a.distance-b.distance || (a.trip[0]<b.trip[0]?-1:a.trip[0]>b.trip[0]?1:0));
     const keep=new Set(), drawn=[], states=[];
@@ -248,5 +256,5 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
   tick.trips=()=>index.active(lastTime??clock.seconds()).map(trip=>({id:trip[0],mode:trip[2],simulated:Boolean(traffic?.runsTrip?.(trip[0]))}));
   // Screenshot runs (perf.js show): the timetable is ready and the last tick ran with the current camera.
   const synced=()=>index.ready(clock.seconds()) && camera.position.x===lastEyeX && camera.position.y===lastEyeY && camera.position.z===lastEyeZ;
-  return {index,tick,readTrip,footprints:tick.footprints,stats:tick.stats,stateOf:tick.stateOf,trips:tick.trips,trafficObstacles,synced,get drawn(){return Number.isFinite(lastVehicleTime);}};
+  return {index,live,tick,readTrip,footprints:tick.footprints,stats:tick.stats,stateOf:tick.stateOf,trips:tick.trips,trafficObstacles,synced,get drawn(){return Number.isFinite(lastVehicleTime);}};
 }

@@ -1,0 +1,184 @@
+// Live transit: real vehicle positions (a GTFS-Realtime VehiclePositions feed turned into JSON, see docs/LIVE_TRANSIT.md)
+// placed on the timetable. Each reported vehicle is matched to one scheduled trip and gives it a delay, in seconds: the
+// trip is then drawn from its own plan at the clock minus that delay, so it keeps its lane, its stops and its body,
+// and stands where the real vehicle was reported. Nothing is drawn from the raw coordinates.
+//
+// Matching, in order: the feed's trip id (the timetable's id, or its id after a "YYYY-MM-DD:" service-date prefix, so
+// a feed for another date of the same timetable still matches); else the route, choosing the trip whose schedule puts
+// it nearest in time at the reported point. A point is used only within `reach` metres of the trip's shape and inside
+// the part of the shape the trip covers in this scene (a network slice may cut one GTFS trip into pieces "id#n").
+//
+// While the feed is fresh, the trips of a mode the feed reports (bus, tram, ...) are drawn only when matched: an
+// unmatched scheduled trip of that mode is not running, or not reporting. Other modes keep the timetable. When the feed
+// is stale, unreachable or the clock is not live, everything falls back to the timetable.
+import {pointAlong} from './transit-service.js';
+
+const DATE=/^\d{4}-\d{2}-\d{2}:/;
+const base=id=>String(id).replace(/#\d+$/,'');
+const undated=id=>base(id).replace(DATE,'');
+
+// The metre along `shape` ([lon,lat,metre] rows) nearest to (lon,lat), and the distance to it in metres.
+export function project(shape,lon,lat){
+  const mx=111320*Math.cos(lat*Math.PI/180),my=111132;
+  let best=Infinity,meter=0;
+  for(let i=1;i<shape.length;i++){
+    const a=shape[i-1],b=shape[i];
+    const ax=(a[0]-lon)*mx,ay=(a[1]-lat)*my,dx=(b[0]-a[0])*mx,dy=(b[1]-a[1])*my,l2=dx*dx+dy*dy;
+    const f=l2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l2)):0;
+    const ex=ax+f*dx,ey=ay+f*dy,d=ex*ex+ey*ey;
+    if(d<best){best=d;meter=a[2]+f*(b[2]-a[2]);}
+  }
+  return {meter,distance:Math.sqrt(best)};
+}
+
+// The scheduled time (seconds from the service day's midnight) at `meter` of a trip, between its matched calls;
+// null outside the calls the trip has in this scene. trip[5] holds arrival and departure of each call.
+export function scheduledAt(pattern,times,meter){
+  let previous=-1;
+  for(let i=0;i<pattern.matches.length;i++){
+    const m=pattern.matches[i]?.[0];
+    if(m==null)continue;
+    if(previous<0){previous=i;if(meter<m-1)return null;continue;}
+    const a=pattern.matches[previous][0];
+    if(meter<=m){
+      const depart=times[2*previous+1],arrive=times[2*i];
+      return depart+(arrive-depart)*Math.max(0,Math.min(1,(meter-a)/Math.max(1,m-a)));
+    }
+    previous=i;
+  }
+  return null;
+}
+
+// options: url (the JSON feed), index (serviceIndex), clock (city-clock: live, seconds()), interval (ms between polls),
+// stale (s: a feed older than this is ignored), reach (m), window (s: the largest delay accepted for a route match),
+// catchUp (s of delay change per second of clock when a new report moves a vehicle), fetchImpl and now for tests.
+export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,
+  fetchImpl=globalThis.fetch?.bind(globalThis),now=()=>Date.now()}){
+  const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map();
+  for(const trip of data.trips){
+    if(String(trip[0]).startsWith('previous-day:'))continue;
+    for(const [map,key] of [[byBase,base(trip[0])],[byUndated,undated(trip[0])],[byRoute,trip[2]+' '+trip[1]]]){
+      let list=map.get(key);if(!list)map.set(key,list=[]);list.push(trip);
+    }
+  }
+  const routeModes=new Map();
+  for(const trip of data.trips)if(!routeModes.has(trip[1]))routeModes.set(trip[1],new Set());
+  for(const trip of data.trips)routeModes.get(trip[1]).add(trip[2]);
+  let feed=null,feedAt=-Infinity,error=null,timer=null,matched=new Map(),modes=new Set(),lastClock=null;
+  const shown=new Map();  // trip id -> delay drawn now (it eases toward the matched delay)
+
+  // The trip of `list` that the vehicle is on: within reach of its shape, inside its calls, nearest its schedule.
+  function nearest(list,v,observed,limit){
+    let best=null;
+    const projections=new Map();
+    for(const trip of list){
+      const pattern=data.patterns[trip[4]],shape=data.shapes[pattern?.shape];
+      if(!shape?.length)continue;
+      let p=projections.get(pattern.shape);
+      if(!p)projections.set(pattern.shape,p=project(shape,v.lon,v.lat));
+      if(p.distance>reach)continue;
+      const at=scheduledAt(pattern,trip[5],p.meter);
+      if(at==null)continue;
+      const delay=observed-at;
+      if(Math.abs(delay)>limit || delay<-limit/4)continue;  // early by more than a quarter of the window: another trip
+      if(!best || Math.abs(delay)<Math.abs(best.delay))best={trip,delay,meter:p.meter,distance:p.distance};
+    }
+    return best;
+  }
+  function match(vehicles,clockSeconds){
+    const nowMs=now(),claims=[];
+    for(const v of vehicles){
+      if(!Number.isFinite(v.lat) || !Number.isFinite(v.lon))continue;
+      const age=Number.isFinite(v.time)?nowMs/1000-v.time:0;
+      if(age>stale)continue;
+      const observed=clockSeconds-Math.max(0,age);
+      const byId=v.trip!=null && (byBase.get(String(v.trip)) ?? byUndated.get(undated(v.trip)));
+      let hit=byId && nearest(byId,v,observed,6*3600);
+      if(!hit && v.route!=null){
+        const candidates=[];
+        for(const mode of routeModes.get(String(v.route)) ?? [])candidates.push(...byRoute.get(mode+' '+v.route) ?? []);
+        hit=nearest(candidates,v,observed,window);
+        if(hit)hit.byRoute=true;
+      }
+      if(hit)claims.push({...hit,vehicle:v});
+    }
+    // One vehicle per trip: the closer claims first (id matches before route matches).
+    claims.sort((a,b)=>(a.byRoute?1:0)-(b.byRoute?1:0) || Math.abs(a.delay)-Math.abs(b.delay));
+    const result=new Map(),taken=new Set();
+    for(const c of claims){
+      const id=c.trip[0];
+      if(result.has(id) || taken.has(c.vehicle))continue;
+      result.set(id,c);taken.add(c.vehicle);
+    }
+    return result;
+  }
+  async function poll(){
+    try{
+      const r=await fetchImpl(url,{cache:'no-store'});
+      if(!r.ok)throw Error('Live vehicles: '+r.status);
+      const json=await r.json();
+      if(json.version!==1 || !Array.isArray(json.vehicles))throw Error('Live vehicles: unsupported feed');
+      feed=json;feedAt=now();error=null;
+      refresh();
+    }catch(e){error=e;}
+  }
+  function refresh(){
+    if(!feed)return;
+    matched=match(feed.vehicles,clock.seconds());
+    modes=new Set([...matched.values()].map(c=>c.trip[2]));
+  }
+  function fresh(){
+    if(!feed || !clock.live)return false;
+    const feedTime=Number.isFinite(feed.time)?feed.time*1000:feedAt;
+    return now()-Math.min(feedAt,feedTime+60_000)<stale*1000 && matched.size>0;
+  }
+  // The delay drawn for a trip at clock `time`: eases toward the matched delay at `catchUp` seconds per second, so a
+  // new report slows or hurries a vehicle rather than moving it; a change of more than two minutes is taken at once.
+  function delay(id,time){
+    const target=matched.get(id)?.delay;
+    if(target==null){shown.delete(id);return null;}
+    const step=lastClock==null?Infinity:Math.max(0,time-lastClock)*catchUp;
+    const was=shown.get(id);
+    const value=was==null || Math.abs(target-was)>120 ? target : was+Math.max(-step,Math.min(step,target-was));
+    shown.set(id,value);
+    return value;
+  }
+  return {
+    start(){if(!timer && url && fetchImpl){poll();timer=setInterval(poll,interval);}return this;},
+    stop(){clearInterval(timer);timer=null;},
+    poll,match,
+    get active(){return fresh();},
+    get error(){return error;},
+    get feed(){return feed;},
+    get matched(){return matched;},
+    // The trips to draw at clock `time` and the time each is drawn at: matched trips at time minus their delay; the
+    // scheduled `roster` for modes the feed does not report. Call once per frame.
+    roster(roster,time){
+      if(!fresh()){lastClock=time;return null;}
+      const result=[];
+      for(const trip of roster)if(!modes.has(trip[2]))result.push({trip,time});
+      for(const [id,c] of matched){
+        const d=delay(id,time);
+        const trip=index.byId.get(id)??c.trip;
+        result.push({trip,time:time-d,live:c});
+      }
+      for(const id of shown.keys())if(!matched.has(id))shown.delete(id);
+      lastClock=time;
+      return result;
+    },
+    describe(id){
+      const c=matched.get(id);
+      if(!c)return null;
+      const minutes=Math.round(c.delay/60);
+      return {vehicle:c.vehicle.label??c.vehicle.id,delay:c.delay,
+        text:'Live position'+(c.byRoute?' (matched by route)':'')+' · '+(minutes>0?minutes+' min late':minutes<0?-minutes+' min early':'on time')};
+    },
+    attribution:()=>feed?.attribution,
+    // Where the drawn vehicle stands against the report: metres along the shape (for checks).
+    offset(id,state){
+      const c=matched.get(id);
+      return c && state?.meter!=null ? state.meter-c.meter : null;
+    },
+    point:(shape,meter)=>pointAlong(shape,meter),
+  };
+}

@@ -138,6 +138,14 @@ def _build_locked(args, config, directory):
         archive = context.reference(feed["file"])
         schedule = service(archive, digest(archive), feed["date"], feed["url"], feed["terms"])
         scene["liveTransit"] = dict(**store(directory, "transit", schedule), version=1, date=schedule["date"])
+        if realtime := feed.get("realtime"):
+            # Live vehicle positions (game/src/transit-live.js, docs/LIVE_TRANSIT.md): a JSON feed of the
+            # GTFS-Realtime VehiclePositions, read by the browser. Only the address is stored; nothing is fetched here.
+            if not isinstance(realtime.get("url"), str) or not realtime["url"]:
+                raise ValueError("transit.realtime needs a url")
+            scene["liveTransit"]["realtime"] = {
+                k: realtime[k] for k in ("url", "interval", "attribution") if k in realtime
+            }
         if model_file := config.get("live_transit_fleet"):
             from .live_transit import service_models
             from .vehicle_fleet import resolve_liveries
@@ -164,6 +172,9 @@ def _build_locked(args, config, directory):
         inputs["fleet"] = digest(context.reference(profile).parent / fleet)
     if feed:
         scene["sources"].append(dict(name="GTFS", url=feed["url"], license=feed["terms"], date=feed["date"]))
+        if realtime := feed.get("realtime"):
+            scene["sources"].append(dict(name="Live vehicle positions", url=realtime.get("source", realtime["url"]),
+                                         license=realtime.get("attribution", "")))
         inputs["transit"] = schedule["source"]["sha256"]
         if config.get("live_transit_fleet"):
             inputs["transit_fleet"] = digest(context.reference(config["live_transit_fleet"]))

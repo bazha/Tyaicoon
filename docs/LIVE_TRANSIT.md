@@ -1,0 +1,46 @@
+# Live transit
+
+A scene with a GTFS timetable can also show where the buses and trams really are. The browser polls a small JSON feed of vehicle positions. Each reported vehicle is matched to a scheduled trip. The trip is then drawn from its own plan, delayed by the difference between the report and the timetable. The vehicle keeps its lane, its stops, its body and the yield rules. Raw coordinates are never drawn.
+
+## Enable it
+
+1. Find the city's GTFS-Realtime VehiclePositions feed. Record its licence and attribution like any other source. The trip IDs should come from the same GTFS as `transit.file`. A feed with route numbers only also works, with weaker matching.
+2. Serve the feed as JSON from the same site. [`deploy/live-vehicles.js`](../deploy/live-vehicles.js) reads the protobuf on the edge and keeps the vehicles inside a box. It answers with `{version: 1, time, attribution, vehicles: [{id, label, trip, route, lat, lon, bearing, speed, time}]}` and caches the answer for `CACHE` seconds, so one upstream request serves every viewer. It has no dependencies.
+   - As a Cloudflare Worker: `wrangler deploy deploy/live-vehicles.js --name CITY-live --var FEED:URL --var BBOX:W,S,E,N --var ATTRIBUTION:TEXT`, optionally with `ORIGINS:https://your.site` and `CACHE:15`.
+   - As a Pages Function: put `functions/api/vehicles.js` next to the published folder. It imports the module and passes the settings as `env`, as in the example below. `wrangler pages deploy` publishes it with the site.
+
+     ```js
+     import feed from '../../tyaicoon/deploy/live-vehicles.js';
+     const settings={FEED:'https://example.org/vehicles.pb',BBOX:'20.99,52.20,21.04,52.26',CACHE:'15',ATTRIBUTION:'…'};
+     export const onRequestGet=context=>feed.fetch(context.request,{...settings,...context.env},context);
+     ```
+
+   Any other service that returns the same JSON also works.
+3. Add the address to the area's `transit` object. Rebuild.
+
+   ```json
+   "transit": {"file": "…", "date": "…", "url": "…", "terms": "…",
+     "realtime": {"url": "/api/vehicles", "interval": 15, "attribution": "Positions: …", "source": "https://…"}}
+   ```
+
+   `url` may be relative to the site. `interval` is in seconds and defaults to 15. The scene keeps `url`, `interval` and `attribution` under `liveTransit.realtime`. `source` and `attribution` are added to the scene's source register. The build fetches nothing from this address.
+
+## What the viewer does
+
+- The feed is used only while the clock is live, which is the default on opening. It is also skipped with `?live=0` and in screenshot runs (`?shots=1`). A clock moved to another hour shows the timetable.
+- Matching works in this order:
+  1. The trip ID, with or without a leading `YYYY-MM-DD:` service date. This lets the feed of another day of the same timetable match.
+  2. The route. The viewer takes the trip whose schedule puts it nearest in time at the reported point, within 20 minutes.
+
+  A report counts only within 60 m of the trip's shape and inside the calls the trip has in the scene. A network slice may cut a GTFS trip into pieces `id#n`. Each trip takes at most one vehicle. Reports older than two minutes are ignored.
+- While the feed is fresh, trips of a mode it reports, such as bus or tram, are drawn only when matched. An unmatched trip of that mode is not running, or not reporting. Other modes, such as the metro, keep the timetable. A stale or unreachable feed falls back to the timetable for everything.
+- A new report does not move a vehicle at once. The drawn delay eases toward the new one at half a second per second, and a change of more than two minutes is applied at once.
+- Inspecting a vehicle shows the reported vehicle, the source and its delay ("2 min late", "matched by route").
+
+## Limits
+
+- The lane simulation keeps running scheduled trips at their timetable time. A delayed live vehicle is drawn from its plan, not from the simulation. Cars therefore yield to its scheduled position, not its drawn one.
+- Between reports a vehicle moves on its plan. It may dwell or move a little differently from the real one until the next report.
+- A trip outside the scene's service day cannot be drawn: a trip added on the day, or a timetable from another day type with only route matching. The viewer draws the vehicles it can match and says nothing about the rest.
+
+Checks: `node --test game/tests/transit-live.test.js game/tests/live-vehicles-feed.test.js` (fictional line and feed).

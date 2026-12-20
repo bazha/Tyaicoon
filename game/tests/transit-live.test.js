@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {liveTransit,project,scheduledAt} from '../src/transit-live.js';
+
+// Fictional line "7": a straight 1000 m street running east at latitude 0, stops at 0, 500 and 1000 m.
+// Metres to degrees at the equator: 1 m = 1/111320 degree of longitude.
+const lon=m=>m/111320;
+const shape=[[0,0,0],[lon(500),0,500],[lon(1000),0,1000]];
+const pattern={shape:'s7',stops:['A','B','C'],matches:[[0,1],[500,1],[1000,1]]};
+// Times: arrive/depart at each call, seconds from midnight. 8:00 departs A, 8:02 at B, 8:04 at C.
+const trip=(id,start,mode='tram')=>[id,'7',mode,'C',0,[start,start,start+120,start+130,start+250,start+250]];
+const trips=[trip('2026-12-21:7:1#0',28800),trip('2026-12-21:7:2#0',29400),trip('2026-12-21:9:1',28800,'bus')];
+trips[2][1]='9';
+const data={shapes:{s7:shape},patterns:[pattern],trips,stops:{}};
+const index={data,byId:new Map(trips.map(t=>[t[0],t]))};
+const clock={live:true,seconds:()=>28800+180};  // 08:03
+const now=()=>Date.UTC(2026,11,21,7,3,0);
+
+test('projects a point onto the shape and reads the schedule at that metre', () => {
+  const p=project(shape,lon(250),0.0001);
+  assert.ok(Math.abs(p.meter-250)<.5);
+  assert.ok(Math.abs(p.distance-11.1)<.2);
+  assert.equal(scheduledAt(pattern,trips[0][5],250),28800+60);
+  assert.equal(scheduledAt(pattern,trips[0][5],750),28930+60);
+});
+
+test('a vehicle reported by trip id, under another service date, gets the delay of its trip', () => {
+  const live=liveTransit({url:'x',index,clock,now});
+  // At 08:03 the first trip should be at 690 m (8:03 - 8:02:10 = 50 s into the second leg); it is reported at 250 m.
+  const m=live.match([{id:'v1',trip:'2026-12-20:7:1',route:'7',lat:0,lon:lon(250),time:now()/1000}],clock.seconds());
+  const c=m.get('2026-12-21:7:1#0');
+  assert.ok(c,'matched by the undated trip id');
+  assert.equal(Math.round(c.delay),180-60);
+});
+
+test('without a trip id the route match takes the trip nearest its schedule and leaves other modes alone', () => {
+  const live=liveTransit({url:'x',index,clock,now});
+  const m=live.match([{id:'v2',route:'7',lat:0,lon:lon(900),time:now()/1000}],clock.seconds());
+  assert.deepEqual([...m.keys()],['2026-12-21:7:1#0']);
+  assert.ok(Math.abs(m.get('2026-12-21:7:1#0').delay-(180-226))<1);
+  // Too far from the shape, or a stale report: no match.
+  assert.equal(live.match([{route:'7',lat:.001,lon:lon(900),time:now()/1000}],clock.seconds()).size,0);
+  assert.equal(live.match([{route:'7',lat:0,lon:lon(900),time:now()/1000-600}],clock.seconds()).size,0);
+});
+
+test('the roster draws reported trams at their delay, hides unreported trams and keeps buses on the timetable', async () => {
+  const feed={version:1,time:now()/1000,vehicles:[{id:'v1',trip:'2026-12-21:7:1',lat:0,lon:lon(250),time:now()/1000}]};
+  const live=liveTransit({url:'x',index,clock,now,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  await live.poll();
+  assert.ok(live.active);
+  const rows=live.roster(trips,clock.seconds());
+  assert.deepEqual(rows.map(r=>r.trip[0]).sort(),['2026-12-21:7:1#0','2026-12-21:9:1']);
+  const tram=rows.find(r=>r.live);
+  assert.equal(Math.round(clock.seconds()-tram.time),120);
+  assert.match(live.describe(tram.trip[0]).text,/2 min late/);
+  // A live clock is required: a clock moved to another hour shows the timetable.
+  const paused=liveTransit({url:'x',index,clock:{...clock,live:false},now,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  await paused.poll();
+  assert.equal(paused.roster(trips,clock.seconds()),null);
+});
+
+test('a new report eases the drawn delay instead of moving the vehicle', async () => {
+  let feed={version:1,time:now()/1000,vehicles:[{trip:'2026-12-21:7:1',lat:0,lon:lon(250),time:now()/1000}]};
+  let t=clock.seconds();
+  const c={live:true,seconds:()=>t};
+  const live=liveTransit({url:'x',index,clock:c,now,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  await live.poll();
+  assert.equal(Math.round(t-live.roster(trips,t).find(r=>r.live).time),120);
+  feed={...feed,vehicles:[{trip:'2026-12-21:7:1',lat:0,lon:lon(220),time:now()/1000}]};  // 30 m further back
+  await live.poll();
+  t+=10;
+  const shown=t-live.roster(trips,t).find(r=>r.live).time;
+  assert.ok(shown>120 && shown<=125.5,'at most half a second of delay per second: '+shown);
+});
+
+test('an unreachable feed leaves the timetable', async () => {
+  const live=liveTransit({url:'x',index,clock,now,fetchImpl:async()=>{throw Error('offline');}});
+  await live.poll();
+  assert.equal(live.active,false);
+  assert.equal(live.roster(trips,clock.seconds()),null);
+  assert.match(String(live.error),/offline/);
+});
