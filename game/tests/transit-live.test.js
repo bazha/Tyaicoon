@@ -139,3 +139,35 @@ test('the request asks only for the area the viewer draws, rounded outward to 0.
   assert.equal(live.request(),'/api/vehicles?bbox=21.00,52.23,21.03,52.25');
   assert.equal(liveTransit({url:'/api/vehicles',index,clock,now}).request(),'/api/vehicles');
 });
+
+test('a vehicle waiting before the first stop matches its next trip, on time until the departure', () => {
+  const live=liveTransit({url:'x',index,clock,now});
+  // Trip 2 departs A (0 m) at 08:10; at 08:03 a vehicle stands 40 m before A, west of it.
+  const m=live.match([{trip:'2026-12-21:7:2',lat:0,lon:lon(-40),time:now()/1000}],clock.seconds());
+  const c=m.get('2026-12-21:7:2#0');
+  assert.ok(c,'matched although before the first call');
+  assert.equal(c.delay,0);
+  assert.equal(live.match([{trip:'2026-12-21:7:2',lat:0,lon:lon(-400),time:now()/1000}],clock.seconds()).size,0,'not 400 m away');
+});
+
+test('a loop passing the same place twice is matched on the pass nearest its schedule', () => {
+  // Out east 500 m and back on the same street: the point at 200 m is passed at 200 m and at 800 m along the shape.
+  const loop={shape:'loop',stops:['A','T','A'],matches:[[0,1],[500,1],[1000,1]]};
+  const t=['loop1','L','bus','A',0,[28800,28800,28920,28980,29100,29100]];
+  const d={shapes:{loop:[[0,0,0],[lon(500),0,500],[lon(500),.00001,500.1],[0,.00001,1000]]},patterns:[loop],trips:[t],stops:{}};
+  const live=liveTransit({url:'x',index:{data:d,byId:new Map([[t[0],t]])},clock,now});
+  // 08:03 = 28980 + 0: just leaving T on the way back, so at 200 m from A it is 300 m into the way back (800 m).
+  const c=live.match([{trip:'loop1',lat:0,lon:lon(200),time:now()/1000}],28980+72).get('loop1');
+  assert.ok(Math.abs(c.meter-800)<1,'the way back: '+c.meter);
+  assert.ok(Math.abs(c.delay)<1);
+});
+
+test('a feed naming the next trip of a vehicle still on its current one matches the current trip of the block', () => {
+  const a=[...trip('run1',28800)],b=[...trip('run2',29400)];a.push(5);b.push(5);  // one vehicle, block 5
+  const d={...data,trips:[a,b]};
+  const live=liveTransit({url:'x',index:{data:d,byId:new Map(d.trips.map(x=>[x[0],x]))},clock,now});
+  // At 08:03 the vehicle is at 708 m on run1, but the feed already names run2 (08:10).
+  const m=live.match([{trip:'run2',lat:0,lon:lon(708),time:now()/1000}],clock.seconds());
+  assert.deepEqual([...m.keys()],['run1']);
+  assert.ok(Math.abs(m.get('run1').delay)<2);
+});

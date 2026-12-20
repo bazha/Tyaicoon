@@ -38,14 +38,41 @@ export function project(shape,lon,lat){
   return {meter,distance:Math.sqrt(best),bearing};
 }
 
+// Every pass of `shape` within `reach` metres of (lon,lat): the nearest point of each run of segments in reach, so a
+// loop or a route that comes back along the same street gives one candidate per pass, not only the nearest one.
+export function projections(shape,lon,lat,reach){
+  const mx=111320*Math.cos(lat*Math.PI/180),my=111132,out=[];
+  let run=null;
+  for(let i=1;i<shape.length;i++){
+    const a=shape[i-1],b=shape[i];
+    const ax=(a[0]-lon)*mx,ay=(a[1]-lat)*my,dx=(b[0]-a[0])*mx,dy=(b[1]-a[1])*my,l2=dx*dx+dy*dy;
+    const f=l2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l2)):0;
+    const ex=ax+f*dx,ey=ay+f*dy,d=Math.sqrt(ex*ex+ey*ey);
+    if(d>reach){run=null;continue;}
+    const here={meter:a[2]+f*(b[2]-a[2]),distance:d,bearing:(Math.atan2(dx,dy)*180/Math.PI+360)%360};
+    // A straight pass stays within reach for at most 2 * reach metres: longer, the shape turned back (a terminal loop)
+    // and a new pass begins.
+    if(run && a[2]-run.start>2*reach)run=null;
+    if(!run){run={...here,start:a[2]};out.push(run);}
+    else if(d<run.distance)Object.assign(run,here);
+  }
+  return out;
+}
+
 // The scheduled time (seconds from the service day's midnight) at `meter` of a trip, between its matched calls;
-// null outside the calls the trip has in this scene. trip[5] holds arrival and departure of each call.
-export function scheduledAt(pattern,times,meter){
+// null outside the calls the trip has in this scene. trip[5] holds arrival and departure of each call. A vehicle up to
+// `layover` metres before the first call is waiting at the first stop: its time is the first departure (feeds report
+// the next trip of a vehicle standing at its terminal).
+export function scheduledAt(pattern,times,meter,layover=0){
   let previous=-1;
   for(let i=0;i<pattern.matches.length;i++){
     const m=pattern.matches[i]?.[0];
     if(m==null)continue;
-    if(previous<0){previous=i;if(meter<m-1)return null;continue;}
+    if(previous<0){
+      previous=i;
+      if(meter<m-1)return meter>=m-layover ? times[2*i+1] : null;
+      continue;
+    }
     const a=pattern.matches[previous][0];
     if(meter<=m){
       const depart=times[2*previous+1],arrive=times[2*i];
@@ -61,12 +88,13 @@ export function scheduledAt(pattern,times,meter){
 // catchUp (s of delay change per second of clock when a new report moves a vehicle), hideUnreported (see above),
 // area (a function returning [west,south,east,north]: only that box is asked for, as ?bbox=, rounded outward to
 // 0.01 degree so nearby views share the proxy's cache), fetchImpl and now for tests.
-export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,hideUnreported=false,
+export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,hideUnreported=false,layover=300,
   area=null,fetchImpl=globalThis.fetch?.bind(globalThis),now=()=>Date.now()}){
-  const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map(),nameModes=new Map();
+  const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map(),nameModes=new Map(),byBlock=new Map();
   const add=(map,key,trip)=>{let list=map.get(key);if(!list)map.set(key,list=[]);list.push(trip);};
   for(const trip of data.trips){
     add(byBase,base(trip[0]),trip);add(byUndated,undated(trip[0]),trip);add(byRoute,trip[2]+' '+trip[1],trip);
+    if(trip.length>6)add(byBlock,(String(trip[0]).startsWith(PREVIOUS)?PREVIOUS:'')+trip[6],trip);
     if(!nameModes.has(trip[1]))nameModes.set(trip[1],new Set());
     nameModes.get(trip[1]).add(trip[2]);
   }
@@ -81,27 +109,30 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
   const shown=new Map();  // trip id -> delay drawn now (it eases toward the matched delay)
   let previous=new Map();  // vehicle id -> trip id of the last match: kept while it still fits
 
-  // The trip of `list` that the vehicle is on: within reach of its shape, inside its calls, nearest its schedule.
+  // The trip of `list` that the vehicle is on: within reach of its shape, inside its calls, nearest its schedule. Every
+  // pass of the shape near the point is tried (a loop passes some places twice), each against the schedule.
   function nearest(list,v,observed,limit){
     let best=null;
-    const projections=new Map();
+    const passes=new Map();
+    // A reported heading rules out the other direction of a two-way street (more than 75 degrees off the shape).
+    // Without a speed a bearing of exactly 0 is taken as unknown (feeds write 0 for a vehicle that has not moved).
+    const heading=Number.isFinite(v.bearing) && (v.speed!=null ? v.speed>.5 : v.bearing!==0);
     for(const trip of list){
       const pattern=data.patterns[trip[4]],shape=data.shapes[pattern?.shape];
       if(!shape?.length)continue;
-      let p=projections.get(pattern.shape);
-      if(!p)projections.set(pattern.shape,p=project(shape,v.lon,v.lat));
-      if(p.distance>reach)continue;
-      // A reported heading rules out the other direction of a two-way street (more than 75 degrees off the shape).
-      // Without a speed a bearing of exactly 0 is taken as unknown (feeds write 0 for a vehicle that has not moved).
-      if(Number.isFinite(v.bearing) && (v.speed!=null ? v.speed>.5 : v.bearing!==0)){
-        const turn=Math.abs(((v.bearing-p.bearing)%360+540)%360-180);
-        if(turn>75)continue;
+      let near=passes.get(pattern.shape);
+      if(!near)passes.set(pattern.shape,near=projections(shape,v.lon,v.lat,reach));
+      const first=pattern.matches.find(Boolean)?.[0] ?? 0;
+      for(const p of near){
+        if(heading && Math.abs(((v.bearing-p.bearing)%360+540)%360-180)>75)continue;
+        const at=scheduledAt(pattern,trip[5],p.meter,layover);
+        if(at==null)continue;
+        // At or before the first stop, a vehicle waiting for its departure is on time, not early.
+        const waiting=p.meter<=first+1;
+        const delay=waiting ? Math.max(0,observed-at) : observed-at;
+        if(Math.abs(delay)>limit || delay<-limit/4)continue;  // early by more than a quarter of the window: another trip
+        if(!best || Math.abs(delay)<Math.abs(best.delay))best={trip,delay,meter:p.meter,distance:p.distance,waiting};
       }
-      const at=scheduledAt(pattern,trip[5],p.meter);
-      if(at==null)continue;
-      const delay=observed-at;
-      if(Math.abs(delay)>limit || delay<-limit/4)continue;  // early by more than a quarter of the window: another trip
-      if(!best || Math.abs(delay)<Math.abs(best.delay))best={trip,delay,meter:p.meter,distance:p.distance};
     }
     return best;
   }
@@ -112,7 +143,12 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       const age=Number.isFinite(v.time)?nowMs/1000-v.time:0;
       if(age>stale)continue;
       const observed=clockSeconds-Math.max(0,age);
-      const byId=v.trip!=null && (byBase.get(String(v.trip)) ?? byUndated.get(undated(v.trip)));
+      const named=v.trip!=null && (byBase.get(String(v.trip)) ?? byUndated.get(undated(v.trip)));
+      // A feed may already name the vehicle's next trip while it finishes the current one or waits at the terminal
+      // (Vilnius: about a fifth of the reports). The other trips of the same GTFS block, run by the same vehicle,
+      // are candidates too; the schedule nearest the report decides.
+      const byId=named && [...new Set(named.flatMap(trip=>trip.length>6 ?
+        byBlock.get((String(trip[0]).startsWith(PREVIOUS)?PREVIOUS:'')+trip[6]) ?? [trip] : [trip]))];
       let hit=byId && nearest(byId,v,observed,6*3600);
       // A vehicle keeps the trip it had at the last report while that trip still fits it.
       const kept=!hit && v.id!=null && index.byId.get(previous.get(v.id));
