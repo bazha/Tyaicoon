@@ -32,7 +32,7 @@ A scene with a GTFS timetable can also show where the buses and trams really are
   1. The trip ID, with or without a leading `YYYY-MM-DD:` service date. This lets the feed of another day of the same timetable match.
   2. The route. The viewer takes the trip whose schedule puts it nearest in time at the reported point, within 20 minutes.
 
-  A report counts only within 60 m of the trip's shape and inside the calls the trip has in the scene. A network slice may cut a GTFS trip into pieces `id#n`. Each trip takes at most one vehicle. Reports older than two minutes are ignored.
+  A reported heading (bearing, when the vehicle moves) rules out a shape more than 75 degrees off it, which keeps a vehicle off the other direction of a two-way street. A vehicle keeps the trip it had at the previous report while that trip still fits. A report counts only within 60 m of the trip's shape and inside the calls the trip has in the scene. A network slice may cut a GTFS trip into pieces `id#n`. Each trip takes at most one vehicle. Reports older than two minutes are ignored.
 - While the feed is fresh, trips of a mode it reports, such as bus or tram, are drawn only when matched. An unmatched trip of that mode is not running, or not reporting. Other modes, such as the metro, keep the timetable. A stale or unreachable feed falls back to the timetable for everything.
 - A new report does not move a vehicle at once. The drawn delay eases toward the new one at half a second per second, and a change of more than two minutes is applied at once.
 - Inspecting a vehicle shows the reported vehicle, the source and its delay ("2 min late", "matched by route").

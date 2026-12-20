@@ -17,18 +17,19 @@ const DATE=/^\d{4}-\d{2}-\d{2}:/;
 const base=id=>String(id).replace(/#\d+$/,'');
 const undated=id=>base(id).replace(DATE,'');
 
-// The metre along `shape` ([lon,lat,metre] rows) nearest to (lon,lat), and the distance to it in metres.
+// The metre along `shape` ([lon,lat,metre] rows) nearest to (lon,lat), the distance to it in metres and the shape's
+// bearing there (degrees clockwise from north, as GTFS-Realtime gives a vehicle's).
 export function project(shape,lon,lat){
   const mx=111320*Math.cos(lat*Math.PI/180),my=111132;
-  let best=Infinity,meter=0;
+  let best=Infinity,meter=0,bearing=0;
   for(let i=1;i<shape.length;i++){
     const a=shape[i-1],b=shape[i];
     const ax=(a[0]-lon)*mx,ay=(a[1]-lat)*my,dx=(b[0]-a[0])*mx,dy=(b[1]-a[1])*my,l2=dx*dx+dy*dy;
     const f=l2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l2)):0;
     const ex=ax+f*dx,ey=ay+f*dy,d=ex*ex+ey*ey;
-    if(d<best){best=d;meter=a[2]+f*(b[2]-a[2]);}
+    if(d<best){best=d;meter=a[2]+f*(b[2]-a[2]);bearing=(Math.atan2(dx,dy)*180/Math.PI+360)%360;}
   }
-  return {meter,distance:Math.sqrt(best)};
+  return {meter,distance:Math.sqrt(best),bearing};
 }
 
 // The scheduled time (seconds from the service day's midnight) at `meter` of a trip, between its matched calls;
@@ -66,6 +67,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
   for(const trip of data.trips)routeModes.get(trip[1]).add(trip[2]);
   let feed=null,feedAt=-Infinity,error=null,timer=null,matched=new Map(),modes=new Set(),lastClock=null;
   const shown=new Map();  // trip id -> delay drawn now (it eases toward the matched delay)
+  let previous=new Map();  // vehicle id -> trip id of the last match: kept while it still fits
 
   // The trip of `list` that the vehicle is on: within reach of its shape, inside its calls, nearest its schedule.
   function nearest(list,v,observed,limit){
@@ -77,6 +79,11 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       let p=projections.get(pattern.shape);
       if(!p)projections.set(pattern.shape,p=project(shape,v.lon,v.lat));
       if(p.distance>reach)continue;
+      // A reported heading rules out the other direction of a two-way street (more than 75 degrees off the shape).
+      if(Number.isFinite(v.bearing) && (v.speed==null || v.speed>.5)){
+        const turn=Math.abs(((v.bearing-p.bearing)%360+540)%360-180);
+        if(turn>75)continue;
+      }
       const at=scheduledAt(pattern,trip[5],p.meter);
       if(at==null)continue;
       const delay=observed-at;
@@ -94,6 +101,9 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       const observed=clockSeconds-Math.max(0,age);
       const byId=v.trip!=null && (byBase.get(String(v.trip)) ?? byUndated.get(undated(v.trip)));
       let hit=byId && nearest(byId,v,observed,6*3600);
+      // A vehicle keeps the trip it had at the last report while that trip still fits it.
+      const kept=!hit && v.id!=null && index.byId.get(previous.get(v.id));
+      if(kept){hit=nearest([kept],v,observed,window);if(hit)hit.byRoute=true,hit.kept=true;}
       if(!hit && v.route!=null){
         const candidates=[];
         for(const mode of routeModes.get(String(v.route)) ?? [])candidates.push(...byRoute.get(mode+' '+v.route) ?? []);
@@ -103,13 +113,15 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       if(hit)claims.push({...hit,vehicle:v});
     }
     // One vehicle per trip: the closer claims first (id matches before route matches).
-    claims.sort((a,b)=>(a.byRoute?1:0)-(b.byRoute?1:0) || Math.abs(a.delay)-Math.abs(b.delay));
+    const rank=c=>c.byRoute?c.kept?1:2:0;
+    claims.sort((a,b)=>rank(a)-rank(b) || Math.abs(a.delay)-Math.abs(b.delay));
     const result=new Map(),taken=new Set();
     for(const c of claims){
       const id=c.trip[0];
       if(result.has(id) || taken.has(c.vehicle))continue;
       result.set(id,c);taken.add(c.vehicle);
     }
+    previous=new Map([...result].filter(([,c])=>c.vehicle.id!=null).map(([id,c])=>[c.vehicle.id,id]));
     return result;
   }
   async function poll(){

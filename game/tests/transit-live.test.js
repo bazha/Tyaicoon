@@ -80,3 +80,17 @@ test('an unreachable feed leaves the timetable', async () => {
   assert.equal(live.roster(trips,clock.seconds()),null);
   assert.match(String(live.error),/offline/);
 });
+
+test('a reported heading keeps a vehicle off the other direction of the street', () => {
+  // Line 7 back west on the same street: shape s7b from 1000 m to 0, one trip at 8:00.
+  const back={shape:'s7b',stops:['C','B','A'],matches:[[0,1],[500,1],[1000,1]]};
+  const d={...data,shapes:{...data.shapes,s7b:[[lon(1000),0,0],[lon(500),0,500],[0,0,1000]]},patterns:[pattern,back],
+    trips:[trip('east',28800),[...trip('west',28800+40)].map((x,i)=>i===4?1:x)]};
+  const ix={data:d,byId:new Map(d.trips.map(t=>[t[0],t]))};
+  const live=liveTransit({url:'x',index:ix,clock,now});
+  // At 08:03 'west' is scheduled at 450 m from its start, that is at 550 m east: a vehicle there heading east is late
+  // on 'east' rather than on time on 'west'.
+  const at=lon(550),v={id:'v',route:'7',lat:0,lon:at,time:now()/1000};
+  assert.deepEqual([...live.match([v],clock.seconds()).keys()],['west']);
+  assert.deepEqual([...live.match([{...v,bearing:90,speed:6}],clock.seconds()).keys()],['east']);
+});
