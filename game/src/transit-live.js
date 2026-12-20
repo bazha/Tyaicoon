@@ -80,7 +80,8 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       if(!p)projections.set(pattern.shape,p=project(shape,v.lon,v.lat));
       if(p.distance>reach)continue;
       // A reported heading rules out the other direction of a two-way street (more than 75 degrees off the shape).
-      if(Number.isFinite(v.bearing) && (v.speed==null || v.speed>.5)){
+      // Without a speed a bearing of exactly 0 is taken as unknown (feeds write 0 for a vehicle that has not moved).
+      if(Number.isFinite(v.bearing) && (v.speed!=null ? v.speed>.5 : v.bearing!==0)){
         const turn=Math.abs(((v.bearing-p.bearing)%360+540)%360-180);
         if(turn>75)continue;
       }
