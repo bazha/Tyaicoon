@@ -38,23 +38,26 @@ export function project(shape,lon,lat){
   return {meter,distance:Math.sqrt(best),bearing};
 }
 
-// Every pass of `shape` within `reach` metres of (lon,lat): the nearest point of each run of segments in reach, so a
-// loop or a route that comes back along the same street gives one candidate per pass, not only the nearest one.
+// Every pass of `shape` within `reach` metres of (lon,lat): each local minimum of the distance along the shape, so a
+// straight pass gives one candidate and a loop or a route coming back along the same street gives one per pass.
 export function projections(shape,lon,lat,reach){
-  const mx=111320*Math.cos(lat*Math.PI/180),my=111132,out=[];
-  let run=null;
+  const mx=111320*Math.cos(lat*Math.PI/180),my=111132,near=[];
   for(let i=1;i<shape.length;i++){
     const a=shape[i-1],b=shape[i];
     const ax=(a[0]-lon)*mx,ay=(a[1]-lat)*my,dx=(b[0]-a[0])*mx,dy=(b[1]-a[1])*my,l2=dx*dx+dy*dy;
     const f=l2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l2)):0;
-    const ex=ax+f*dx,ey=ay+f*dy,d=Math.sqrt(ex*ex+ey*ey);
-    if(d>reach){run=null;continue;}
-    const here={meter:a[2]+f*(b[2]-a[2]),distance:d,bearing:(Math.atan2(dx,dy)*180/Math.PI+360)%360};
-    // A straight pass stays within reach for at most 2 * reach metres: longer, the shape turned back (a terminal loop)
-    // and a new pass begins.
-    if(run && a[2]-run.start>2*reach)run=null;
-    if(!run){run={...here,start:a[2]};out.push(run);}
-    else if(d<run.distance)Object.assign(run,here);
+    const ex=ax+f*dx,ey=ay+f*dy;
+    near.push({meter:a[2]+f*(b[2]-a[2]),distance:Math.sqrt(ex*ex+ey*ey),bearing:(Math.atan2(dx,dy)*180/Math.PI+360)%360});
+  }
+  const out=[];
+  for(let i=0;i<near.length;i++){
+    const d=near[i].distance;
+    if(d>reach)continue;
+    // A minimum: no nearer point on either side until the distance has risen again (a plateau counts once).
+    if(i>0 && near[i-1].distance<d)continue;
+    if(i>0 && near[i-1].distance===d && out.at(-1)?.index===i-1)continue;
+    if(i+1<near.length && near[i+1].distance<d)continue;
+    out.push({...near[i],index:i});
   }
   return out;
 }
@@ -88,7 +91,7 @@ export function scheduledAt(pattern,times,meter,layover=0){
 // catchUp (s of delay change per second of clock when a new report moves a vehicle), hideUnreported (see above),
 // area (a function returning [west,south,east,north]: only that box is asked for, as ?bbox=, rounded outward to
 // 0.01 degree so nearby views share the proxy's cache), fetchImpl and now for tests.
-export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,hideUnreported=false,layover=300,
+export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,hideUnreported=false,layover=300,agree=180,
   area=null,fetchImpl=globalThis.fetch?.bind(globalThis),now=()=>Date.now()}){
   const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map(),nameModes=new Map(),byBlock=new Map();
   const add=(map,key,trip)=>{let list=map.get(key);if(!list)map.set(key,list=[]);list.push(trip);};
@@ -98,6 +101,11 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
     if(!nameModes.has(trip[1]))nameModes.set(trip[1],new Set());
     nameModes.get(trip[1]).add(trip[2]);
   }
+  const startOf=trip=>{
+    const pieces=byBase.get(base(trip[0])) ?? [trip];
+    const day=String(trip[0]).startsWith(PREVIOUS)?-86400:0;
+    return Math.min(...pieces.filter(p=>String(p[0]).startsWith(PREVIOUS)===(day<0)).map(p=>p[5][1]));
+  };
   // The trips of a reported route: by route_id through the timetable's routes; else by name where it has one mode.
   function routeTrips(route){
     const known=data.routes?.[route];
@@ -131,7 +139,10 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
         const waiting=p.meter<=first+1;
         const delay=waiting ? Math.max(0,observed-at) : observed-at;
         if(Math.abs(delay)>limit || delay<-limit/4)continue;  // early by more than a quarter of the window: another trip
-        if(!best || Math.abs(delay)<Math.abs(best.delay))best={trip,delay,meter:p.meter,distance:p.distance,waiting};
+        // With a delay reported by the operator, the pass and trip that agree with it best; else the one nearest its
+        // schedule.
+        const score=Number.isFinite(v.delay) ? Math.abs(delay-v.delay) : Math.abs(delay);
+        if(!best || score<best.score)best={trip,delay,meter:p.meter,distance:p.distance,waiting,score};
       }
     }
     return best;
@@ -147,9 +158,17 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       // A feed may already name the vehicle's next trip while it finishes the current one or waits at the terminal
       // (Vilnius: about a fifth of the reports). The other trips of the same GTFS block, run by the same vehicle,
       // are candidates too; the schedule nearest the report decides.
-      const byId=named && [...new Set(named.flatMap(trip=>trip.length>6 ?
+      let byId=named && [...new Set(named.flatMap(trip=>trip.length>6 ?
         byBlock.get((String(trip[0]).startsWith(PREVIOUS)?PREVIOUS:'')+trip[6]) ?? [trip] : [trip]))];
-      let hit=byId && nearest(byId,v,observed,6*3600);
+      // A reported trip start (seconds of the service day) picks the trip of the block that is under way. A vehicle that
+      // has finished it (standing at the terminal) falls back to the rest of the block: its next trip.
+      let hit=null;
+      if(byId && Number.isFinite(v.start)){
+        // Compared within the day: a trip continued from the previous service day starts 86400 s earlier.
+        const started=byId.filter(trip=>{const d=((startOf(trip)-v.start)%86400+86400)%86400;return d<=60 || d>=86340;});
+        if(started.length)hit=nearest(started,v,observed,6*3600);
+      }
+      hit??=byId && nearest(byId,v,observed,6*3600);
       // A vehicle keeps the trip it had at the last report while that trip still fits it.
       const kept=!hit && v.id!=null && index.byId.get(previous.get(v.id));
       if(kept){hit=nearest([kept],v,observed,window);if(hit)hit.byRoute=true,hit.kept=true;}
@@ -157,7 +176,15 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
         hit=nearest(routeTrips(v.route),v,observed,window);
         if(hit)hit.byRoute=true;
       }
-      if(hit)claims.push({...hit,vehicle:v});
+      if(hit){
+        // The operator's delay is used where the position agrees with it (within `agree` seconds); otherwise the
+        // position wins and the reported value is kept for the record.
+        if(Number.isFinite(v.delay)){
+          hit.reportedDelay=v.delay;
+          if(Math.abs(hit.delay-v.delay)<=agree){hit.derivedDelay=hit.delay;hit.delay=v.delay;hit.reported=true;}
+        }
+        claims.push({...hit,vehicle:v});
+      }
     }
     // One vehicle per trip: the closer claims first (id matches before route matches).
     const rank=c=>c.byRoute?c.kept?1:2:0;
@@ -235,8 +262,15 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       const c=matched.get(id);
       if(!c)return null;
       const minutes=Math.round(c.delay/60);
-      return {vehicle:c.vehicle.label??c.vehicle.id,delay:c.delay,
-        text:'Live position'+(c.byRoute?' (matched by route)':'')+' · '+(minutes>0?minutes+' min late':minutes<0?-minutes+' min early':'on time')};
+      const how=c.reported?'delay reported by the operator':'delay estimated from the position';
+      return {vehicle:c.vehicle.label??c.vehicle.id,delay:c.delay,reported:Boolean(c.reported),
+        text:'Live position'+(c.byRoute?' (matched by route)':'')+' · '+(minutes>0?minutes+' min late':minutes<0?-minutes+' min early':'on time')+' · '+how};
+    },
+    // The live delay of a trip for predicted times (the stop board), or null: {delay, reported} while the feed is fresh.
+    delayOf(id){
+      if(!fresh())return null;
+      const c=matched.get(id);
+      return c ? {delay:c.delay,reported:Boolean(c.reported)} : null;
     },
     attribution:()=>feed?.attribution,
     // Where the drawn vehicle stands against the report: metres along the shape (for checks).
