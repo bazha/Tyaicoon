@@ -75,7 +75,7 @@ def _pinned(feature, models, notable=()):
     return None
 
 
-def apply(scene, path, window=None, facts=None, derive_context=False, notable=()):
+def apply(scene, path, window=None, facts=None, derive_context=False, notable=(), trace=None, reference=None):
     """Rewrite `fabric` of every ordinary building of one district scene; returns the log kept in evidence.json.
 
     `window` is the district id, the `areas` key of the profile. The context comes from the profile's zones for the
@@ -90,7 +90,11 @@ def apply(scene, path, window=None, facts=None, derive_context=False, notable=()
 
     `facts` is the city's building facts file (a path, or a Facts the caller loaded once for every district). Its
     records are matched to this district's footprints (points outside the district's bbox are not counted), merged and
-    read by the rules as in the build, and `fabric.facts` and `year_built` are written again."""
+    read by the rules as in the build, and `fabric.facts` and `year_built` are written again.
+
+    `trace` (a fabric_changes.Changes) collects every change of family or context for the change table, and
+    `reference` (a fabric_reference.Check) sees every building after the pass. Neither changes what the pass writes.
+    A profile with reviewed contexts counts the decisions it refused a rule there under `reviewed_skipped`."""
     profile = load(path)
     features = scene["buildings"]["features"]
     if facts is not None and not isinstance(facts, Facts):
@@ -103,6 +107,8 @@ def apply(scene, path, window=None, facts=None, derive_context=False, notable=()
     context_reviewed, context_moves = 0, Counter()
     decided = 0
     own = 0
+    if trace is not None:
+        trace.reviewed = trace.reviewed | profile.reviewed_contexts
     for feature in features:
         props = feature["properties"]
         if not props.get("fabric"):
@@ -133,11 +139,20 @@ def apply(scene, path, window=None, facts=None, derive_context=False, notable=()
             record_year(props, new["facts"], facts.sources)
         merged = {k: v for k, v in old.items() if k not in MANAGED} | new
         decided += 1
+        if trace is not None:
+            trace.decide()
         if (context_before := old.get("context")) != new.get("context"):
             context_moves[f"{context_before}->{new.get('context')}"] += 1
         if merged != old:
             changed[feature["id"]] = dict(before=_brief(old), after=_brief(new))
             props["fabric"] = merged
+            if trace is not None:
+                trace.record(feature, point, old, merged, window)
+    if reference is not None:
+        for feature in features:
+            reference.see(feature["id"], feature["properties"], feature["id"] in models)
+    if trace is not None:
+        trace.skipped.update(profile.skipped)
     if changed:
         stats = scene.get("metrics", {}).get("buildings")
         if isinstance(stats, dict):
@@ -154,4 +169,5 @@ def apply(scene, path, window=None, facts=None, derive_context=False, notable=()
         context_moves=dict(sorted(context_moves.items())),
         missing_facts=dict(sorted(missing.items())),
         **({"facts": dict(found, own_architecture=own)} if found else {}),
+        **({"reviewed_skipped": dict(sorted(profile.skipped.items()))} if profile.skipped else {}),
     )

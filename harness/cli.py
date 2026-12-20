@@ -311,7 +311,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "refine":
-            visible_city.assemble(args.profile, args.base, args.output, args.passes)
+            visible_city.assemble(args.profile, args.base, args.output, args.passes, args.strict, args.report)
             return
         if args.command == "qa":
             parser.exit(quality.command(args))

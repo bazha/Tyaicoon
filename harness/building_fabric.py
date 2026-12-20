@@ -25,6 +25,7 @@ BOOLEANS = ("attached", "renovated")
 RANGES = ("height_m", "area_m2", "floors", "year", "depth_m", "length_m")
 RULE_KEYS = {"id", "when", "family", "variant", "roof", "evidence", "review", "reference", "note", "after"}
 ZONE_KEYS = {"context", "bbox", "polygon", "note", "source"}
+REVIEWED_KEYS = {"contexts", "allow", "note"}
 VARIANT_KEYS = {"family", "label", "palette", "roof", "reference"}
 BOUNDS = ("gte", "gt", "lte", "lt")
 # The roof an archetype gets when nothing maps one and no rule or variant names one. A shopfront is a small
@@ -274,6 +275,9 @@ class Profile:
             for op, key, names in rule.conditions:
                 if key == "context":
                     known.update(names)
+        reviewed = document.get("reviewed")
+        self.reviewed_contexts, self.reviewed_allow, self.reviewed_note = self._reviewed(reviewed, source, known)
+        self.skipped = Counter()
         eras_known = [era["id"] for era in self.eras]
 
         anchors = {r.id for r in self.builtin}
@@ -305,12 +309,36 @@ class Profile:
         ids = [r.id for rules in (self.city_rules, *self.area_rules.values(), kept) for r in rules]
         if duplicate := next((i for i in ids if ids.count(i) > 1), None):
             raise ValueError(f"{source}: rule id {duplicate!r} is used twice")
+        if bad := next((name for name in sorted(self.reviewed_allow) if name not in set(ids)), None):
+            raise ValueError(f"{source}: reviewed.allow names {bad!r}, which is not a rule of this profile")
         self.needs_forms = any(
             c[1] in {"form", "depth_m", "length_m", "attached"}
             for rules in (self.city_rules, *self.area_rules.values(), self.builtin)
             for r in rules
             for c in r.conditions
         )
+
+    @staticmethod
+    def _reviewed(block, source, known):
+        """The `reviewed` block: contexts a city has checked by hand, closed to every rule that does not name them."""
+        if block is None:
+            return frozenset(), frozenset(), None
+        where = f"{source} reviewed"
+        if not isinstance(block, dict) or (bad := set(block) - REVIEWED_KEYS):
+            raise ValueError(
+                f"{where}: expected an object with {', '.join(sorted(REVIEWED_KEYS))}"
+                + (f", not {sorted(bad)[0]!r}" if isinstance(block, dict) else "")
+            )
+        for key in ("contexts", "allow"):
+            names = block.get(key, [])
+            if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
+                raise ValueError(f"{where}: {key} must be a list of names")
+        if not block.get("contexts"):
+            raise ValueError(f"{where}: contexts must list at least one context")
+        _text(block.get("note"), where, "note")
+        if bad := next((c for c in block["contexts"] if c not in known), None):
+            raise ValueError(f"{where}: context {bad!r} is never assigned by a zone or a default")
+        return frozenset(block["contexts"]), frozenset(block.get("allow", [])), block.get("note")
 
     @staticmethod
     def _eras(eras, source):
@@ -441,13 +469,32 @@ class Profile:
             )
         return facts
 
+    def _reviewed_rule(self, area, context, facts, identifier):
+        """The first rule that holds and may decide in a reviewed context: one whose `when` names a context (and so
+        holds only where the building's context is one of them) or one listed under `reviewed.allow`. A rule that
+        holds but may not decide is counted in `skipped`, as if it had not matched."""
+        for rule in self.rules_for(area):
+            if not _holds(rule.conditions, facts):
+                continue
+            if rule.id in self.reviewed_allow or any(op == "in" and key == "context" for op, key, _ in rule.conditions):
+                return rule
+            self.skipped[rule.id] += 1
+        subject = f" for {identifier}" if identifier else ""
+        raise ValueError(
+            f"{self.source}: no rule may decide in the reviewed context {context!r}{subject}. "
+            f"Add a rule whose when names the context, or list a rule under reviewed.allow"
+        )
+
     def decide(self, area, context, props, form=None, identifier=None, supplied=None):
         """The fabric record of a building. `supplied` are the facts a facts file gave it, merged by
         building_facts.Facts.match (a mapped fact still wins over a weaker supplied one). The evidence of the deciding
         rule is the weakest of its own and that of the supplied facts its conditions read."""
         winners = resolve(props, supplied) if supplied else {}
         facts = self.facts(context, props, form, winners)
-        rule = next((r for r in self.rules_for(area) if _holds(r.conditions, facts)), None)
+        if context in self.reviewed_contexts:
+            rule = self._reviewed_rule(area, context, facts, identifier)
+        else:
+            rule = next((r for r in self.rules_for(area) if _holds(r.conditions, facts)), None)
         if rule is None:
             raise ValueError(f"{self.source}: no fabric rule matches a building in context {context!r}")
         evidence = rule.evidence
@@ -584,9 +631,10 @@ def fabric_metrics(features):
     return counts
 
 
-def assign_fabric(context, buildings, architecture, facts_report=None):
+def assign_fabric(context, buildings, architecture, facts_report=None, reviewed_skips=None):
     """Decide the fabric of every ordinary building. With a `building_facts_file`, the facts it supplies are read by
-    the rules and kept in `fabric.facts`. `facts_report`, when given, receives the match counts of the records."""
+    the rules and kept in `fabric.facts`. `facts_report`, when given, receives the match counts of the records and
+    `reviewed_skips` the decisions the profile's reviewed contexts refused each rule (see Profile)."""
     profile, area = load_fabric_profile(context), context.config["id"]
     facts = load_for(context)
     supplied = {}
@@ -617,6 +665,8 @@ def assign_fabric(context, buildings, architecture, facts_report=None):
         counts[fabric["family"]] += 1
     if plans:
         raise ValueError(f"Unmatched roof plans: {sorted(plans)}")
+    if reviewed_skips is not None:
+        reviewed_skips.update(profile.skipped)
     if facts_report is not None and facts:
         used = {
             entry["source"]

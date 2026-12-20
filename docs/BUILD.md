@@ -175,7 +175,7 @@ The built-in small-shop rules decide a retail or supermarket footprint under 400
 
 Unknown keys, families, variants, forms, eras, height statuses, contexts that no zone or default assigns, unknown `disable_rules` or `after` ids and duplicate ids stop the build with an error that names the rule. The file and `fabric_rules.json` are cache dependencies, so editing either rebuilds the `architecture` stage. The `buildings` stage notes `year_built` and `year_source`. A host context without a `bbox` (a test, say) measures the forms at the latitude of the middle of the buildings' own extent. A scene built from a synthetic source reports every observed and estimated value as synthetic, evidence included.
 
-Check the result with the counts that the build stores next to `fabric_families` (`metrics.buildings.fabric_rules` and `fabric_evidence`, and `fabric_facts` when a facts file is in use) or with the review command.
+Check the result with the counts that the build stores next to `fabric_families` (`metrics.buildings.fabric_rules` and `fabric_evidence`, `fabric_facts` when a facts file is in use, and `fabric_reviewed_skipped` when [reviewed contexts](#guard-reviewed-places) refused a rule) or with the review command.
 
 ```sh
 ./city fabric-review generated/my-district/scene.json
@@ -183,6 +183,45 @@ Check the result with the counts that the build stores next to `fabric_families`
 ```
 
 It prints the buildings per rule, evidence, family, context and form, the buildings per supplied fact and status and how the facts records matched, then lists every building a fallback decided, with its type, use, height, area, context and form. A district atlas works too. `--strict` exits with 1 while any building remains. A city without its own rules reaches the fallback often (every building no built-in rule recognises), so expect a long list and a failing `--strict` until you have written rules for its patterns; use it as a gate only once they exist. Write a rule for each pattern you recognised in the field notes, or record why the fallback stands. The city massing level applies the same rules to buildings outside the detailed scenes. It takes its zones from the massing file, so only `rules`, `variants`, `eras` and `forms` of the fabric file apply there. A variant's palette colour reaches the far city too (a mapped wall colour still wins, and a palette colour outside the far city's lightness and saturation bounds is held to them, as a mapped one is). A city that is already joined can adopt changed rules without rebuilding its districts with the [`fabric` pass of `./city refine`](REFINE.md).
+
+### Guard reviewed places
+
+A rule that applies everywhere changes every place it reaches, including streets a person has already looked at and accepted. Three guards keep reviewed places from changing by accident. Use them in this order: **declare the reviewed contexts, build or run the refine pass, read the change table, look at the samples, then publish.**
+
+**Reviewed contexts are closed.** List the contexts you have checked by hand under `reviewed` in the fabric file:
+
+```json
+{
+  "zones": [{"context": "frontage", "bbox": [-0.0014, -0.001, -0.0011, -0.0007]}],
+  "reviewed": {"contexts": ["frontage"], "allow": ["wall-brick"], "note": "Frontage street, checked on foot"},
+  "rules": [{"id": "frontage-plaster", "when": {"context": ["frontage"]}, "family": "plaster", "evidence": "Estimated", "after": "context-plaster"}]
+}
+```
+
+In a reviewed context a rule may decide only if its `when` names a context (the rule above, and any built-in rule that names the context, such as `office-quarter` in an `office` context), or if its id is listed under `allow`, which is how a city lets a fact about the building, such as a mapped brick wall, decide there. Every other rule is skipped as if it had not matched, so a new rule or data source cannot reach a reviewed zone by accident. A reviewed context needs a rule of its own to fall back on: a building that no permitted rule decides stops the build with a message that names the context. A `contexts` entry must be a context a zone, an area default or the profile's `default_context` assigns, and `allow` must name rules of the profile; anything else stops the build. A profile without `reviewed` decides exactly as before. The build counts the refused decisions per rule in `metrics.buildings.fabric_reviewed_skipped` (only when there are any), and `./city fabric-review` prints them. A building with its own model or roof plan is not decided by the rules and is unaffected.
+
+**Reference places.** List reviewed buildings and streets with the families expected there in a JSON file and name it in the area configuration as `fabric_reference_file` (a path like `building_fabric_file`):
+
+```json
+{
+  "version": 1,
+  "buildings": [{"id": "building-osm-way-1001", "family": "plaster", "note": "Corner house"}],
+  "streets": [{"street": "Linden Row", "family": ["plaster", "rendered"], "min": 12}]
+}
+```
+
+A building entry is compared with the building's fabric record, whatever decided it, and may name any family a scene can carry (the education families too). An entry for a building with no fabric record (an own model, say) cannot be checked: it is reported like an entry that matches no building.
+
+A street is the street of the building's address: the `street` fact of a [city facts bundle](MUNICIPAL.md) when one is given, else the address label of its activity record without the house number. Names compare without regard to case or spacing, and an optional `context` (a name or a list) limits an entry to buildings of that fabric context, which tells apart streets that share a name. The street check looks at the **rule-decided** buildings only: those with a fabric record that is not an education family and that have no own model or reviewed roof plan. Every other building on the street is skipped and counted as "not rule-decided" in the report. Every rule-decided building on the street must have one of the allowed families, and `min`, when written, is the fewest such buildings the street may have, each counted once even if a building turns up in several district scenes. The build stops on any mismatch and lists building, expected family, actual family and rule; an entry that checked nothing (the other districts of a city-wide file, say) is recorded in `metrics.buildings.fabric_reference.unmatched`, next to the `not_rule_decided` counts. Check a built district or a joined atlas later with the review command:
+
+```sh
+./city fabric-review generated/my-district/scene.json --area my-district
+./city fabric-review atlas/scene.json --reference reference.json --facts atlas-facts --strict-reference
+```
+
+`--area` takes the file from the configuration's `fabric_reference_file`, `--reference` names it, `--facts` supplies the street facts of a bundle, and `--strict-reference` also fails on an entry that checked nothing. A mismatch always exits with 1. The command reads each district once and keeps no geometry, but it still holds one slim record per building of the atlas, so run it on a machine sized for the whole city. The [refine pass](REFINE.md#guard-the-pass) checks the same file.
+
+**A host with its own pipeline mirrors** the calls, not the rules: the `architecture` stage passes `reviewed_skips` to `assign_fabric` and writes `fabric_reviewed_skipped`, then (after the education and fountain builders) runs the `fabric_reference_file` check as in [area_pipeline.py](../harness/area_pipeline.py); its `refine` command passes `--strict` and `--report` on to `visible_city.assemble(config, base, out, passes, strict, report)`; and its `fabric-review` keeps the `--reference`, `--area`, `--facts` and `--strict-reference` options. A host that decides fabric itself (a massing level, say) gets reviewed contexts for free when it calls `Profile.decide`, which is where the guard lives.
 
 ### Building facts
 
