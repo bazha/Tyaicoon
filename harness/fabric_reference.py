@@ -20,6 +20,11 @@ tell apart streets that share a name. Every rule-decided building on the street 
 and `min` is the fewest such buildings the street may have, each counted once. Buildings the rules do not decide (an own
 model, a reviewed roof plan, an education family, no fabric record) are skipped and counted. An entry that matches no
 building is reported, and fails in strict mode.
+
+A city's file lists the whole city, so a check of a single district scene is `partial`: it compares the families of the
+buildings that are there, skips `min` (a street cut by the district edge has fewer buildings) and does not report an
+entry that matches nothing (it belongs to another district). It says which `min` it did not check. The refine pass and a
+review of a whole atlas are not partial and keep enforcing both.
 """
 
 import json
@@ -148,8 +153,9 @@ def rule_decided(props, model=False):
 class Check:
     """Compares buildings with a reference. Feed every building with `see`, then read `result`."""
 
-    def __init__(self, reference, streets=None):
+    def __init__(self, reference, streets=None, partial=False):
         self.reference = reference
+        self.partial = partial
         self.streets = streets or {}  # {building id: street name} from a facts bundle; the address label is the fallback
         self.entries = [
             dict(label=name + (f" (context {', '.join(contexts)})" if contexts else ""), families=families, least=least,
@@ -199,17 +205,25 @@ class Check:
         """{street entry: buildings skipped because the rules did not decide them}, for the entries that skipped any."""
         return {label: len(ids) for label, ids in self.skipped.items() if ids}
 
+    def min_not_checked(self):
+        """The street entries whose `min` a partial check did not enforce, as (label, min); none for a whole check."""
+        return [(entry["label"], entry["least"]) for entry in self.entries if self.partial and entry["least"] is not None]
+
     def result(self):
         """(mismatches, unmatched): the buildings that differ, with their rules, and the entries that checked nothing
-        (phrased for the reader). A street with fewer buildings than its `min` is a mismatch as well."""
+        (phrased for the reader). A street with fewer buildings than its `min` is a mismatch as well. A partial check
+        has no `min` and no entry that checked nothing (see `min_not_checked`)."""
         mismatches = sorted(self.mismatches.values(), key=lambda row: (row["place"], row["id"]))
         unmatched = []
         for ident in self.reference["buildings"]:
             if ident not in self.found:
-                unmatched.append(f"building {ident} matches no building")
+                if not self.partial:
+                    unmatched.append(f"building {ident} matches no building")
             elif not self.found[ident]:
                 unmatched.append(f"building {ident} has no fabric record (an own model, say), so its family is not checked")
         for entry in self.entries:
+            if self.partial:
+                continue
             count = len(entry["ids"])
             if count == 0:
                 unmatched.append(f"street {entry['label']} matches no rule-decided building")
@@ -226,9 +240,10 @@ class Check:
         return mismatches, unmatched
 
 
-def render(mismatches, unmatched, strict=False, skipped=None):
+def render(mismatches, unmatched, strict=False, skipped=None, not_checked=None, partial=False):
     """The readable lines of a check: every mismatch with building, expected, actual and rule, then the entries that
-    checked nothing and the buildings the rules did not decide."""
+    checked nothing and the buildings the rules did not decide. A partial check lists the `min` it did not enforce
+    (`not_checked`, see Check.min_not_checked)."""
     lines = []
     if mismatches:
         lines.append(f"Reference mismatches ({len(mismatches)}): place, building, expected, actual, rule")
@@ -241,8 +256,17 @@ def render(mismatches, unmatched, strict=False, skipped=None):
         lines.append(
             "Not rule-decided, so not checked: " + ", ".join(f"{label} {n}" for label, n in sorted(skipped.items()))
         )
+    if not_checked:
+        lines.append(
+            "Not checked in a partial scene: min of "
+            + ", ".join(f"{label} ({least})" for label, least in not_checked)
+        )
     if not mismatches and not unmatched:
-        lines.append("Reference: every listed building and street matches")
+        lines.append(
+            "Reference: every listed building and street matches (partial scene: only the buildings present are checked)"
+            if partial
+            else "Reference: every listed building and street matches"
+        )
     return "\n".join(lines)
 
 

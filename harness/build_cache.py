@@ -108,6 +108,7 @@ class TileWriter:
         # the sampled window (with datum) after expanding it to the model bounds.
         key = fingerprint(
             [cell, tile["architecture"], tile["props"]["architecture"], tile["bounds"], terrain]
+            + ([tile["lights"]] if tile.get("lights") else [])
         )
         self.keys[cell] = key
         if record := self.previous.get(key):
@@ -124,6 +125,7 @@ class TileWriter:
             for section, features in tile["unrendered"].items():
                 self.covered[section].update(features)
             self.covered["architecture"].update(m["target"] for m in tile["architecture"])
+            self.covered["airfield_lights"].update(row[0] for row in tile.get("lights", ()))
             self.hits += 1
             self.current[key] = record
             return row

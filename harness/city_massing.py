@@ -279,7 +279,7 @@ def classify(context, s, args):
                 finish=mapped_finish(tags),
                 roof_shape=ROOF_SHAPES.get(tags.get("roof:shape")),
                 year_built=mapped_year(tags),
-                use_hint=dict(use=mapped_use(tags.get("building:use") or record["kind"])),
+                use=mapped_use(tags.get("building:use") or record["kind"]),
             )
             fabric = fabric_decision(
                 city_context(record["kind"], record["height"], config["context"]),

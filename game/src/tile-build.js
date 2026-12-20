@@ -47,6 +47,7 @@ export function wrapV1(scene) {
     land_cover: scene.land_cover ? scene.land_cover.features ?? [] : null,
     street_lighting: scene.street_lighting?.features ?? [],
     outdoor_advertising: scene.outdoor_advertising?.features ?? [],
+    ...(scene.airfield_lights ? {airfield_lights: scene.airfield_lights.rows} : {}),
     shorelines: scene.hydrography?.features.filter(f => f.properties.role === 'surface' && !f.properties.underground).map(f => f.geometry),
     architecture: scene.architecture ?? [],
     context: [],

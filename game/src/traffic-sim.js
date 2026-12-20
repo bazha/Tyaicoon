@@ -1,5 +1,5 @@
 import {shippedTransitSetback} from './transit-stop-clearance.js';
-import {buildNetwork,displayNetwork,clamp,stopInset} from './traffic-network.js';
+import {buildNetwork,buildNetworkSliced,displayNetwork,clamp,stopInset} from './traffic-network.js';
 import {createDrivers} from './traffic-drivers.js';
 import {laneOccupancy,networkService,scheduledLeaders} from './traffic-transit-occupancy.js';
 import {pointAlong,serviceIndex} from './transit-service.js';
@@ -15,7 +15,9 @@ import {createFarDemand,decodeFarTable} from './traffic-far-demand.js';
 
 const loads=new Map();
 // `limits`: the device profile's traffic bounds (trafficLimits in device-profile.js, REPORT.md sections 21 and 25).
-export async function loadTrafficState(scene,base,limits={}){
+// `pause`: what the main-thread network build waits on between its slices of about 8 ms (the viewer passes a frame
+// yield); it is not part of the cache key, as the network built is the same however it is paused.
+export async function loadTrafficState(scene,base,limits={},{pause}={}){
   limits={...limits,...knotFlags(limits)};
   if(limits.carBubbleRadiusM===0)limits.carBubble=false;
   const ref=scene.trafficNetwork;
@@ -83,7 +85,10 @@ export async function loadTrafficState(scene,base,limits={}){
             };
           });
         }
-        return Object.assign(createTrafficState(raw,scene.roadTraffic,scene.clock.date,worker,setbacks,{limits:currentLimits,junctions,laneSequenceInputs}),{setbacksSource:source});
+        // The main thread's own network (the worker builds its copy meanwhile) is built in slices, not in one task of
+        // about 100 ms: the same lanes in the same order, and nothing reads it before createTrafficState below.
+        const network=display?undefined:await buildNetworkSliced(raw,scene.roadTraffic,scene.clock.date,currentLimits,{pause});
+        return Object.assign(createTrafficState(raw,scene.roadTraffic,scene.clock.date,worker,setbacks,{limits:currentLimits,junctions,laneSequenceInputs,network}),{setbacksSource:source});
       }catch(error){worker.terminate();throw error;}
     }).catch(error=>{loads.delete(key);throw error;});
     loads.set(key,loading);
@@ -170,9 +175,11 @@ async function shippedSetbacks(scene,base){
 }
 // reseedOnBodies (screenshot runs): the synchronous world is placed again when the parked display bodies change, so
 // with the clock frozen it depends only on the bodies a preset ends with, not on when the fleet-yard tiles arrived.
-export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{reseedOnBodies=false,limits={},junctions=null,laneSequenceInputs,demand=null}={}){
+// `network`: the routing network already built from `raw` with the same profile, date and limits (the sliced build
+// above); otherwise it is built here in one call.
+export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{reseedOnBodies=false,limits={},junctions=null,laneSequenceInputs,demand=null,network=null}={}){
   const displayOnly=Boolean(worker && limits.mobileLanes && junctions?.version===2);
-  const net=displayOnly && raw.segments ? displayNetwork(raw,limits) : buildNetwork(raw,profile,date,limits,displayOnly),models=new WeakMap();
+  const net=network ?? (displayOnly && raw.segments ? displayNetwork(raw,limits) : buildNetwork(raw,profile,date,limits,displayOnly)),models=new WeakMap();
   // Compiled on both threads from the same file, so the drawn and the simulated vehicle drive the same path.
   const lanePaths=junctions?.version===1 ? compileLanePaths(junctions,net) : null;
   const v2=limits.carBubble && limits.transitFollow && junctions?.version===2 ?

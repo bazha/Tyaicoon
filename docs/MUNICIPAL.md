@@ -43,7 +43,7 @@ Run `./city municipal NAME --help` for each command's arguments. These are tools
 | Job | Commands | Inputs and output |
 | --- | --- | --- |
 | Candidate inventory | `inventory`, `discover`, `heritage-gaps` | Search ranked names, aliases and channels. Compare built areas and fact tiles for missed landmarks. [Survey](../harness/survey.py) |
-| Special places | `fuel-stations`, `education`, `fountains`, `monuments` | OSM extract, district polygons, local review files and geometry IDs. [Fountain inventory](../harness/fountain_inventory.py) |
+| Special places | `fuel-stations`, `education`, `fountains`, `monuments`, `airports` | OSM extract, district polygons, local review files and geometry IDs. [Fountain inventory](../harness/fountain_inventory.py), [airport inventory](AIRPORTS.md) |
 | Streets and structures | `structures`, `street-coverage`, `street-names`, `night-lighting` | Road families, decks, tunnels, street names, light inventories, boundaries and review reports. [Structures](../harness/structures.py) |
 | Compilation | `build`, `stages`, `export-tiles` | District XML or a configured multi-district street atlas, stage inspection, version 3 tiles and optional parent baking. [Atlas](../harness/street_atlas.py) |
 | Terrain and close detail | `refresh-land-cover`, `base`, `near-ground` | Existing atlas, land-cover polygons, elevation mosaic and licensed imagery. Refresh coverage and compile surface classes. [Base](../harness/base_layer.py) |
@@ -66,6 +66,7 @@ The original pipeline used 27 named stages. The public district builder caches t
 | `trolley-wires`, `transit-sweep`, `signal-supports`, `wire-spans` | [Optional layers](../harness/layers.py). Supply `trolley_wires` and a transit inventory, matched paths, `traffic_controls_file` or a support survey as appropriate. |
 | `terrain-crossings`, `sports`, `hydrography`, `water-scene` | [Surface processing](../harness/area_pipeline.py). Check embankments, sports grounds, underground channels and continuous water. The separate [water stage](WATER.md) follows terrain corrections. Site-specific water corrections belong in local data. |
 | `land-cover`, `vegetation`, `assemble` | Mapped parcels, trees, clock, sources and metrics. Add other vegetation sources through a local adapter. |
+| `airfield-lights` | Runway, taxiway and approach lights and PAPI of an area with an `airfield` block, after `assemble`: [airfield_lights.py](../harness/airfield_lights.py), see [Lights and PAPI](BUILD.md#lights-and-papi). Writes the `airfield_lights` layer and `metrics.airfield_lights`; no other area runs it. |
 | `fountains`, `architecture`, `fabric`, `education` | The architecture stage calls [specialised builders](BUILD.md#choose-the-builders-for-your-place) and optional [public art](../harness/monuments.py). Keep one treatment per target. |
 | `lighting`, `advertising` | [Lighting inventory](../harness/street_lighting.py), [support reconciliation](../harness/lighting_footprints.py), [advertising](../harness/outdoor_advertising.py) and [business signs](../harness/business_signs.py). Enable reviewed profiles explicitly. |
 | `activity`, `views` | Set `activity` to true to inspect [mapped premises](../harness/activity.py). Add reviewed viewpoints and, with the necessary stops, a [fleet display](../harness/vehicle_fleet.py). |

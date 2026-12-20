@@ -21,7 +21,7 @@ from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 RESIDENTIAL = {"apartments", "residential", "dormitory", "house", "detached", "terrace", "semidetached_house"}
 FAMILIES = ("plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront", "rendered")
 LISTS = ("kind", "use", "context", "form", "era", "wall", "finish", "height_status")
-BOOLEANS = ("attached", "renovated")
+BOOLEANS = ("attached", "renovated", "finish_differs", "floors_conflict")
 RANGES = ("height_m", "area_m2", "floors", "year", "depth_m", "length_m")
 RULE_KEYS = {"id", "when", "family", "variant", "roof", "evidence", "review", "reference", "note", "after"}
 ZONE_KEYS = {"context", "bbox", "polygon", "note", "source"}
@@ -157,6 +157,21 @@ def builtin_rules():
     return _builtin(BUILTIN_RULES.read_text())
 
 
+def _basis(rule, winners, wall):
+    """What an exterior decision stood on, for a building a facts file reached: `finish` when the rule read a supplied
+    finish, or the wall that the supplied finish agrees with; `structure` when the wall decided although the building
+    has a supplied finish no rule takes, or only a supplied wall stands, so the family is a structural fact and not a
+    seen exterior. None for a rule that reads neither, and for a mapped wall with no supplied finish."""
+    read = {condition[1] for condition in rule.conditions}
+    if "finish" in read:
+        return "finish"
+    if not {"wall", "finish_differs"} & read:
+        return None
+    if "finish" in winners:
+        return "finish" if winners["finish"]["value"] == wall else "structure"
+    return "structure" if "wall" in winners else None
+
+
 def _holds(conditions, facts):
     for op, key, arg in conditions:
         value = facts.get(key)
@@ -180,13 +195,69 @@ def _holds(conditions, facts):
     return True
 
 
-def use_of(props):
-    """The use a rule can read: the register or activity use, else a host's use_hint, else the mapped use."""
-    for source in (props.get("activity"), props.get("use_hint")):
-        if isinstance(source, dict) and source.get("use") not in (None, "unknown"):
-            return source["use"]
-    value = props.get("use")
-    return value if isinstance(value, str) and value != "unknown" else None
+# Where a supplied use is kept in a scene built before `fabric.use` existed: a dotted property path, and optionally the
+# map from the values found there to the uses the rules read (the refine settings `fabric_use_property` and
+# `fabric_use_map`). Without a map the value stands as it is.
+UseProperty = namedtuple("UseProperty", "path values", defaults=(None,))
+
+
+def _dig(props, path):
+    """The value at a dotted property path (`register.use`), or None."""
+    value = props
+    for part in path.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _known(value):
+    return value if isinstance(value, str) and value and value != "unknown" else None
+
+
+def mapped_use_of(props):
+    """The use the map gives a building, as a pure function of properties that a finished scene keeps: the `use` the
+    build stored (it reads `building:use` before the type), else the use of the mapped building type. `unknown` is no
+    use. It is the same in a build and in a later pass, whatever stage ran in between."""
+    if "use" in props:
+        return _known(props["use"])
+    from .osm_activity import mapped_use
+
+    return _known(mapped_use(props.get("building_type")))
+
+
+def _property_use(props, use_property):
+    """The supplied use a `use_property` (a dotted path or a UseProperty) holds for a building, or None. With a map
+    only the values it lists count."""
+    if not use_property:
+        return None
+    path, values = (use_property, None) if isinstance(use_property, str) else use_property
+    raw = _dig(props, path)
+    return values.get(raw) if values is not None and isinstance(raw, str) else raw
+
+
+def use_with_basis(props, use_property=None):
+    """(use, basis) the rules read, or (None, None). The order is the same in the build and in the refine pass, and
+    never reads the activity stage's own use (which is derived from the same map, later):
+
+    1. `supplied`: a host's `use_hint` (`{"use": ...}`, set in a stage before `architecture`), else the use the build
+       recorded in `fabric.use`, else the property the refine settings name (`use_property`, a dotted path such as
+       `register.use`, with an optional map from its values to uses; for scenes built before `fabric.use` existed);
+    2. `mapped`: the use of the map (see mapped_use_of)."""
+    hint = props.get("use_hint")
+    recorded = (props.get("fabric") or {}).get("use")
+    for value in (
+        hint.get("use") if isinstance(hint, dict) else None,
+        recorded.get("value") if isinstance(recorded, dict) else None,
+        _property_use(props, use_property),
+    ):
+        if _known(value):
+            return value, "supplied"
+    mapped = mapped_use_of(props)
+    return (mapped, "mapped") if mapped else (None, None)
+
+
+def use_of(props, use_property=None):
+    """The use a rule can read (see use_with_basis)."""
+    return use_with_basis(props, use_property)[0]
 
 
 class _Zone:
@@ -311,6 +382,15 @@ class Profile:
             raise ValueError(f"{source}: rule id {duplicate!r} is used twice")
         if bad := next((name for name in sorted(self.reviewed_allow) if name not in set(ids)), None):
             raise ValueError(f"{source}: reviewed.allow names {bad!r}, which is not a rule of this profile")
+        # The finish words some rule of the profile names: only such a finish can take the place of a wall.
+        self.finish_words = frozenset(
+            word
+            for rules in (self.city_rules, *self.area_rules.values(), kept)
+            for rule in rules
+            for op, key, words in rule.conditions
+            if op == "in" and key == "finish"
+            for word in words
+        )
         self.needs_forms = any(
             c[1] in {"form", "depth_m", "length_m", "attached"}
             for rules in (self.city_rules, *self.area_rules.values(), self.builtin)
@@ -436,9 +516,10 @@ class Profile:
             self._chains[area] = tuple(chain)
         return self._chains[area]
 
-    def facts(self, context, props, form=None, supplied=None):
+    def facts(self, context, props, form=None, supplied=None, use_property=None):
         """The facts a rule reads. `supplied` are the facts from a facts file that stand for this building (see
-        building_facts.resolve); they replace the mapped wall, floors and year and add finish and renovated."""
+        building_facts.resolve); they replace the mapped wall, floors and year and add finish and renovated.
+        `finish_differs` and `floors_conflict` are derived: see the building guide."""
         supplied = supplied or {}
 
         def value(field, mapped):
@@ -446,19 +527,26 @@ class Profile:
 
         year = value("year_built", props.get("year_built"))
         year = year if isinstance(year, int) and not isinstance(year, bool) else None
+        wall = value("wall", (props.get("finish") or {}).get("wall_material"))
+        finish = value("finish", None)
         facts = dict(
             kind=props.get("building_type"),
-            use=use_of(props),
+            use=use_of(props, use_property),
             context=context,
-            wall=value("wall", (props.get("finish") or {}).get("wall_material")),
+            wall=wall,
             height_m=props.get("height_m"),
             height_status=props.get("height_status"),
             area_m2=props.get("footprint_area_m2"),
             floors=value("floors", props.get("floors")),
             year=year,
             era=self.era_of(year),
-            finish=value("finish", None),
+            finish=finish,
             renovated=value("renovated", None),
+            # A supplied finish that a rule of the profile takes and that names another exterior than the wall: the
+            # wall is then the structure behind it. A finish no rule takes does not displace the wall.
+            finish_differs=finish is not None and wall is not None and finish != wall and finish in self.finish_words,
+            # The supplied storeys disagree with the scene's own (see building_facts.Facts.match).
+            floors_conflict=bool(supplied.get("floors", {}).get("conflict")),
         )
         if form:
             facts.update(
@@ -485,12 +573,12 @@ class Profile:
             f"Add a rule whose when names the context, or list a rule under reviewed.allow"
         )
 
-    def decide(self, area, context, props, form=None, identifier=None, supplied=None):
+    def decide(self, area, context, props, form=None, identifier=None, supplied=None, use_property=None):
         """The fabric record of a building. `supplied` are the facts a facts file gave it, merged by
         building_facts.Facts.match (a mapped fact still wins over a weaker supplied one). The evidence of the deciding
         rule is the weakest of its own and that of the supplied facts its conditions read."""
         winners = resolve(props, supplied) if supplied else {}
-        facts = self.facts(context, props, form, winners)
+        facts = self.facts(context, props, form, winners, use_property)
         if context in self.reviewed_contexts:
             rule = self._reviewed_rule(area, context, facts, identifier)
         else:
@@ -510,6 +598,12 @@ class Profile:
             if family in {"brick", "plaster"} and (height >= 21 or context in {"estate", "market", "office"}):
                 roof = "flat"
         fabric = dict(family=family, context=context, roof=roof, rule=rule.id, evidence=evidence)
+        if winners and getattr(supplied, "traced", False) and (basis := _basis(rule, winners, facts["wall"])):
+            fabric["basis"] = basis
+        use, use_basis = use_with_basis(props, use_property)
+        if use_basis == "supplied":
+            # Only what the finished scene cannot give back: the mapped use is recomputed from the map.
+            fabric["use"] = dict(value=use, basis=use_basis)
         if rule.review:
             fabric["review"] = True
         if form:
@@ -526,6 +620,9 @@ class Profile:
                 ].lower()
         if winners:
             fabric["facts"] = {field: dict(entry) for field, entry in winners.items()}
+            if "finish" in winners and winners["finish"]["value"] not in self.finish_words:
+                # A vocabulary gap the city can see: no rule of the profile takes this finish word.
+                fabric["facts"]["finish"]["unread"] = True
         return fabric
 
 
@@ -619,7 +716,7 @@ def fabric_preview(context, buildings=None):
 
 def fabric_metrics(features):
     """Counts of the families, deciding rules and evidence of the buildings that have a fabric record, and (only
-    when a facts file supplied any) the buildings per supplied fact and status."""
+    when a facts file supplied any) the buildings per supplied fact and status and per `basis` of an exterior fact."""
     fabrics = [f["properties"]["fabric"] for f in features if f["properties"].get("fabric")]
     counts = dict(
         fabric_families=dict(Counter(f["family"] for f in fabrics)),
@@ -628,6 +725,12 @@ def fabric_metrics(features):
     )
     if supplied := facts_metrics(features):
         counts["fabric_facts"] = supplied
+    if basis := Counter(f["basis"] for f in fabrics if f.get("basis")):
+        counts["fabric_basis"] = dict(sorted(basis.items()))
+    if unread := Counter(
+        f["facts"]["finish"]["value"] for f in fabrics if (f.get("facts") or {}).get("finish", {}).get("unread")
+    ):
+        counts["fabric_unread_finish"] = dict(sorted(unread.items()))
     return counts
 
 

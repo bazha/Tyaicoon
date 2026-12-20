@@ -19,6 +19,7 @@ export {warmTileDownloads} from './tile-build.js';
 import {createTileLighting} from './tile-lighting.js';
 import {installStaticRanges} from './static-ranges.js';
 import {createOutdoorAdvertising} from './outdoor-advertising.js';
+import {createAirfieldLights} from './airfield-lights.js';
 import {createBusinessSigns, signsMode} from './business-signs.js';
 import {sharedUploads, needsTextureUpload, requestFrame, setUploadRenderer, SLICE_BYTES, textureUploader} from './gpu-upload.js';
 import {compileTile, tileGeometryUploader, tileTextures} from './gpu-streaming.js';
@@ -1791,6 +1792,9 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
   let render = () => {};
   const advertising = createOutdoorAdvertising({project: frame.project, render: () => render()});
   const signs = createBusinessSigns({project: frame.project, mode: signsMode(globalThis.location?.search, globalThis.__deviceProfile)});
+  // Airfield lights (airfield-lights.js): one point layer for every loaded leaf, lit by the clock's night.
+  const airfield = createAirfieldLights({scene, manifest, project: frame.project, render: () => render(), profile: globalThis.__deviceProfile,
+    elevation: (x, z) => model.elevation(x, z)});
   // Pre-upload and pre-compile before a tile is shown (setRenderer gives the renderer; until then tiles show
   // as soon as they are built).
   let gpu = null;
@@ -1876,6 +1880,8 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
       // look for water and lighting receivers in scene.children). Its single tile is never evicted.
       if (event.type === 'added' && manifest.wrapped) for (const child of [...result.group.children]) scene.add(child);
       if (event.type === 'added') model.adopt(result);
+      if (event.type === 'added') airfield.add(event.record);
+      if (event.type === 'removed') airfield.remove(event.record);
       if (lighting && event.type === 'added') lighting.add(event.record);
       if (lighting && event.type === 'removed') lighting.remove(event.record);
       for (const listener of listeners) listener(event);
@@ -1935,7 +1941,7 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
     scene.add(proxy);
   }
   return {
-    manager, model, root, sceneFrame: frame, lighting, advertising, signs,
+    manager, model, root, sceneFrame: frame, lighting, advertising, signs, airfield,
     v1Scene: manifest.wrapped ? manifest.tiles[0].scene : null,
     builder,
     onChange: listener => listeners.push(listener),

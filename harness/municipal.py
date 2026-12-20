@@ -298,6 +298,20 @@ def main(argv=None):
     fuel.add_argument("--cache", default=os.environ.get("CITY_CACHE", DEFAULT_CACHE))
     fuel.add_argument("--offline", action="store_true")
     fuel.add_argument("--out", type=Path, help="Override the derived inventory path in the city profile.")
+    airports = commands.add_parser(
+        "airports", help="Find the airports in or near the area and say what the map knows (docs/AIRPORTS.md)."
+    )
+    airports.add_argument("city")
+    airports.add_argument("--cache", default=os.environ.get("CITY_CACHE", DEFAULT_CACHE))
+    airports.add_argument("--offline", action="store_true", help="Require locally cached sources.")
+    airports.add_argument("--map", type=Path, help="A local OSM XML or PBF extract instead of the profile's own.")
+    airports.add_argument("--boundary", type=Path, help="Municipal GeoJSON in EPSG:4326 (default: the bbox).")
+    airports.add_argument(
+        "--ourairports", type=Path, metavar="DIR", help="Folder with the OurAirports airports.csv and runways.csv."
+    )
+    airports.add_argument("--ourairports-date", help="Date the OurAirports files were downloaded (YYYY-MM-DD).")
+    airports.add_argument("--out", type=Path, help="Output JSON (default <output>/<id>/airports.json).")
+    airports.add_argument("--output", type=Path, default=ROOT / "generated", help="Parent directory for output.")
     structures = commands.add_parser(
         "structures", help="Inventory every mapped bridge, viaduct and tunnel in the municipality."
     )
@@ -663,6 +677,10 @@ def main(argv=None):
             build_inventory(args)
         elif args.command == "fuel-stations":
             from .fuel_inventory import build_inventory
+
+            build_inventory(args)
+        elif args.command == "airports":
+            from .airports_inventory import build_inventory
 
             build_inventory(args)
         elif args.command == "structures":

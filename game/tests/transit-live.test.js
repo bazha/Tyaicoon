@@ -178,12 +178,14 @@ import fs from 'node:fs';
 import {continuousService} from '../src/transit-service.js';
 import {createTransitLookup} from '../src/hud/transit-lookup.js';
 const night=JSON.parse(fs.readFileSync(new URL('./fixtures/live-night-line.json',import.meta.url)));
-function nightLine(vehicles,seconds=300){
-  const data=continuousService(night.timetable);
+function nightLine(vehicles,seconds=300,trips=undefined,{timetable=night.timetable,tripsTime,date='2026-12-20'}={}){
+  const data=continuousService(timetable);
   const index={data,byId:new Map(data.trips.map(t=>[t[0],t]))};
   const at=Date.UTC(2026,11,20,22,0)+seconds*1000;  // 00:00 in Vilnius (UTC+2) plus `seconds`
-  const feed={...night.feed,time:at/1000,vehicles:vehicles.map(v=>({...v,time:at/1000}))};
-  const live=liveTransit({url:'x',index,clock:{live:true,seconds:()=>seconds},now:()=>at,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  const feed={...night.feed,time:at/1000,vehicles:vehicles.map(v=>({...v,time:at/1000})),...(trips?{trips}:{}),
+    ...(tripsTime!=null?{tripsTime}:{})};
+  const live=liveTransit({url:'x',index,clock:{live:true,seconds:()=>seconds,date:()=>date},now:()=>at,
+    fetchImpl:async()=>({ok:true,json:async()=>feed})});
   return {data,live};
 }
 
@@ -230,4 +232,98 @@ test('night line: the stop board shows the predicted time beside the scheduled o
   assert.equal(departureTime(board.next[1]),'00:40','the next trip has no report: scheduled only');
   // Without live delays the late bus has left the board.
   assert.equal(createTransitLookup(data).atStop(name,lon,lat,660,4,'n9-c').next[0].time,'00:40');
+});
+
+test('night line: a trip update without a vehicle runs the trip at the predicted delay', async () => {
+  const {data,live}=nightLine([],300,[{trip:'N9:2350',start:85800,delay:180}]);
+  await live.poll();
+  assert.ok(live.active);
+  const rows=live.roster(data.trips,300);
+  const row=rows.find(r=>r.trip[0]==='previous-day:2026-12-20:N9:2350');
+  assert.equal(300-row.time,180);
+  assert.equal(row.live.predicted,true);
+  assert.match(live.describe(row.trip[0]).text,/Predicted by the operator \(no vehicle position\) · 3 min late/);
+});
+
+test('night line: a vehicle report wins over a trip update for the same trip', async () => {
+  const {live}=nightLine(night.feed.vehicles,300,[{trip:'N9:2350',start:85800,delay:600}]);
+  await live.poll();
+  assert.equal(live.matched.get('previous-day:2026-12-20:N9:2350').delay,120);
+  assert.equal(live.delayOf('previous-day:2026-12-20:N9:2350').delay,120);
+});
+
+test('night line: a cancelled trip is not drawn and the board marks it, as it marks a skipped stop', async () => {
+  // 00:25: the 00:20 trip would be between Night Square and Bridge (Bridge at 00:30).
+  const {data,live}=nightLine([],1500,[{trip:'N9:0020',delay:0,cancelled:true}]);
+  await live.poll();
+  const rows=live.roster(data.trips,1500);
+  assert.equal(rows.some(r=>r.trip[0].endsWith('N9:0020')),false,'not drawn');
+  const lookup=createTransitLookup(data),{departureTime}=await import('../src/hud/transit-lookup.js');
+  const [name,lon,lat]=data.stops['n9-b'];
+  const first=lookup.atStop(name,lon,lat,1500,4,'n9-b',id=>live.delayOf(id)).next[0];
+  assert.equal(departureTime(first),'00:30 cancelled');
+  assert.match(live.describe(first.tripId).text,/Cancelled by the operator/);
+});
+
+test('night line: a stop the trip skips reads cancelled on that stop\'s board only', async () => {
+  const {data,live}=nightLine([],300,[{trip:'N9:2350',start:85800,delay:60,skipped:['n9-c']}]);
+  await live.poll();
+  const lookup=createTransitLookup(data),{departureTime}=await import('../src/hud/transit-lookup.js');
+  const board=stop=>{const [name,lon,lat]=data.stops[stop];return lookup.atStop(name,lon,lat,300,4,stop,id=>live.delayOf(id)).next[0];};
+  assert.equal(departureTime(board('n9-c')),'00:10 cancelled');
+  assert.equal(board('n9-c').tripId,'previous-day:2026-12-20:N9:2350');
+});
+
+test('the live feed contract accepts the night line example and names what is wrong otherwise', async () => {
+  const {liveFeedProblems}=await import('../src/transit-live.js');
+  assert.deepEqual(liveFeedProblems({...night.feed,version:1,time:1}),[]);
+  assert.deepEqual(liveFeedProblems({version:2}),['version must be 1']);
+  assert.deepEqual(liveFeedProblems({version:1,vehicles:[{lat:1}],trips:[{trip:5,delay:'late'}]}),
+    ['vehicles[0] needs lat and lon','trips[0].trip must be a string','trips[0].delay is not a number']);
+  const {live}=nightLine([{lat:'x'}]);
+  await live.poll();
+  assert.match(String(live.error),/vehicles\[0\] needs lat and lon/);
+  assert.equal(live.active,false);
+});
+
+// Review of #61: three ways a trip update must not cancel a bus that runs.
+test('night line: a cancellation for another service day does not apply today, one for this run does', async () => {
+  // 00:19 on 20 December: the 00:20 departure is the overnight run of the 19 December service day (previous-day copy).
+  const board=async trips=>{
+    const {data,live}=nightLine([],1140,trips);
+    await live.poll();
+    const [name,lon,lat]=data.stops['n9-a'];
+    const first=createTransitLookup(data).atStop(name,lon,lat,1140,4,'n9-a',id=>live.delayOf(id)).next[0];
+    return {first,drawn:live.roster(data.trips,1140)?.some(r=>r.trip[0]==='previous-day:2026-12-20:N9:0020') ?? true};
+  };
+  const {departureTime}=await import('../src/hud/transit-lookup.js');
+  const tomorrow=await board([{trip:'N9:0020',date:'2026-12-21',cancelled:true}]);
+  assert.equal(departureTime(tomorrow.first),'00:20');
+  assert.equal(tomorrow.drawn,true);
+  const tonight=await board([{trip:'N9:0020',date:'2026-12-19',cancelled:true}]);
+  assert.equal(departureTime(tonight.first),'00:20 cancelled');
+  assert.equal(tonight.drawn,false);
+});
+
+test('night line: trip updates older than the stale limit are not used beside fresh positions', async () => {
+  const at=Date.UTC(2026,11,20,22,0)/1000+1140;
+  const {data,live}=nightLine([],1140,[{trip:'N9:0020',cancelled:true}],{tripsTime:at-86400});
+  await live.poll();
+  assert.equal(live.delayOf('previous-day:2026-12-20:N9:0020'),null);
+  const [name,lon,lat]=data.stops['n9-a'];
+  const {departureTime}=await import('../src/hud/transit-lookup.js');
+  assert.equal(departureTime(createTransitLookup(data).atStop(name,lon,lat,1140,4,'n9-a',id=>live.delayOf(id)).next[0]),'00:20');
+});
+
+test('night line: a skip named only by stop sequence cancels no platform', async () => {
+  // The first stop's id is "2", the second's "n9-b"; the update skips stop_sequence 2 (the second stop) without an id.
+  const timetable=JSON.parse(JSON.stringify(night.timetable));
+  timetable.stops={'2':timetable.stops['n9-a'],...Object.fromEntries(Object.entries(timetable.stops).filter(([k])=>k!=='n9-a'))};
+  timetable.patterns[0].stops[0]='2';
+  const {data,live}=nightLine([],1140,[{trip:'N9:0020',date:'2026-12-19',delay:0,skippedSequences:[2]}],{timetable});
+  await live.poll();
+  const lookup=createTransitLookup(data),{departureTime}=await import('../src/hud/transit-lookup.js');
+  const at=stop=>{const [name,lon,lat]=data.stops[stop];return departureTime(lookup.atStop(name,lon,lat,1140,4,stop,id=>live.delayOf(id)).next[0]);};
+  assert.equal(at('2'),'00:20 (live)');
+  assert.equal(at('n9-b'),'00:30 (live)');
 });

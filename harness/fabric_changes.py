@@ -28,6 +28,11 @@ TRANSITION_KEYS = {"context", "from_context", "from", "to", "rule", "max", "note
 SAMPLE_KEYS = {"min", "size", "seed", "base_url", "camera"}
 CAMERA_KEYS = {"distance_m", "heading_deg", "tilt_deg"}
 DEFAULT_SAMPLES = dict(min=25, size=20, seed="fabric", camera=dict(distance_m=90, heading_deg=0, tilt_deg=55))
+# Keys of a fabric record that only say where a decision came from. A record that gains or loses them and nothing else
+# is a provenance change: written to the scene, counted apart and never gated.
+PROVENANCE = ("use", "basis")
+# Notes inside a supplied fact entry that are bookkeeping as well.
+NOTES = ("conflict", "unread")
 # The columns of a row, in the order the table lists them.
 KEY = ("context", "from_context", "from", "to", "rule")
 
@@ -91,12 +96,26 @@ def load_samples(block, source="fabric_samples"):
     return settings
 
 
+def substance(fabric):
+    """A fabric record without its bookkeeping: the `use` and `basis` provenance keys and the `conflict` note of each
+    supplied fact (`conflict`, `unread`). What is left is the decision (family, context, rule, variant, roof, evidence, ...) and the facts
+    that stand, so two records with the same substance are the same decision."""
+    kept = {key: value for key, value in fabric.items() if key not in PROVENANCE}
+    if isinstance(kept.get("facts"), dict):
+        kept["facts"] = {
+            field: {key: value for key, value in entry.items() if key not in NOTES} if isinstance(entry, dict) else entry
+            for field, entry in kept["facts"].items()
+        }
+    return kept
+
+
 class Changes:
     """What the pass did, building by building. `see` every building it decided, `change` each one that moved."""
 
     def __init__(self):
         self.decided = 0
         self.other = 0  # records that changed in rule, roof, evidence or facts but not in family or context
+        self.provenance = 0  # records that only gained or lost provenance keys (use, basis, conflict note)
         self.moves = Counter()
         self.kept = Counter()  # the same, inside a reviewed context: listed, and gated like a transition
         self.members = {}
@@ -105,6 +124,10 @@ class Changes:
 
     def decide(self, count=1):
         self.decided += count
+
+    def add_provenance(self):
+        """One building whose record changed only in provenance keys (see `substance`): not a change, not gated."""
+        self.provenance += 1
 
     def record(self, feature, point, old, new, window=None):
         """One building whose record changed. `old` and `new` are its fabric records before and after."""
@@ -228,7 +251,13 @@ def render(changes, rows, failures, allowed):
     where = " outside reviewed contexts" if changes.reviewed else ""
     lines = [
         f"Fabric changes: {sum(r['count'] for r in transitions)} buildings changed family or context "
-        f"(of {changes.decided} decided; {changes.other} more changed only in rule, roof, evidence or facts{where})",
+        f"(of {changes.decided} decided; {changes.other} more changed only in rule, roof, evidence or facts{where}"
+        + (
+            f"; {changes.provenance} more only gained provenance keys, which are written but not gated"
+            if changes.provenance
+            else ""
+        )
+        + ")",
         "  count  context                family change           rule",
     ]
     lines.extend(_line(r) for r in transitions if not r["reviewed"])
@@ -269,6 +298,8 @@ def document(changes, rows, failures, allowed):
         transitions=transitions,
         record_changes=[r for r in rows if r.get("kind") == "record"],
     )
+    if changes.provenance:
+        result["provenance_added"] = changes.provenance
     if allowed is not None:
         result["failures"] = failures
     return result

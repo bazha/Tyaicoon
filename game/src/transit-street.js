@@ -71,7 +71,7 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
       Route:trip[1],Destination:trip[3],'Next stop':index.data.stops[live.nextStop]?.[0],
       Vehicle:spec.name,'Service date':index.data.date,
       'Operating state':live.trafficYielding?'Waiting for road traffic':live.stopped?'At stop':'Travelling',
-      ...(reported?{'Reported vehicle':reported.vehicle,Source:realtimeSource()}:{}),
+      ...(reported?{...(reported.vehicle!=null?{'Reported vehicle':reported.vehicle}:{}),Source:realtimeSource()}:{}),
       Evidence:reported?reported.text+' · drawn on its scheduled path':'Scheduled GTFS trip · simulated position and vehicle assignment'}}};
   }
   const far=createTrafficLod({scene,capacity:256,inspect:readTrip}), farDetailMetres=500, fullModelPixels=48;

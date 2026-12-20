@@ -20,7 +20,7 @@ import {footprintShape} from './footprint-shape.js';
 import {ordinaryBuilding} from './building-fabric.js';
 import {baseFabricMaterials} from './fabric-materials.js';
 import {sampleBaseHeight} from './base-paint.js';
-import {releaseAfterUpload} from './gpu-upload.js';
+import {releaseAfterUpload, textureUploader, uploadSliced} from './gpu-upload.js';
 import {darkness, toneAtNight} from './building-light.js';
 import {drawnLeaves} from './hlod-fade.js';
 import {nightStructures} from './night-look.js';
@@ -29,6 +29,7 @@ const SINK = 0.4;          // metres below the tile ground, so tile edges overla
 const EDGE_M = 1200;       // fade to the haze colour at the edge of the base rectangle
 const MASK_STEP = 20;      // metres per mask texel
 const LABEL_FROM = 1400;   // camera distance at which district names start to show
+const GROUND_STRIP_BYTES = 2 << 20;   // one texSubImage2D strip of the ground map (about 2 ms on a laptop, ANGLE/Metal)
 
 // The base worker, started before the manifest arrives (warmBaseWorker), so its script is not queued behind the
 // opening view's tile files on the browser's connections (docs/MUNICIPAL.md R8). The first base layer takes it.
@@ -169,7 +170,10 @@ export function createDrawnMask(renderer, tileGround, baseRect, width, height, c
 // (gpu-upload.js releaseAfterUpload), about 20 MB on `low`. They are written once; a lost WebGL context cannot
 // restore them, and the game then asks for a reload anyway. The coverage, mask and height textures are rewritten as
 // tiles arrive and keep their data.
-export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, scene, labels, render, textureSize, releaseTextureData = false}) {
+// pause: a frame yield (tile-build.js pauseFrame). With it the ground map (4096 px, 64 MB on the desktop profile) goes to
+// the GPU in strips of 2 MB spread over a dozen short slices before `ready` settles, instead of one 90 to 110 ms
+// texSubImage2D inside the first draw; without it (screenshot runs) three uploads the whole map at the first draw.
+export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, scene, labels, render, textureSize, releaseTextureData = false, pause = null}) {
   const entry = manifest.base;
   if (!entry?.file || entry.version !== 1) return null;
   const url = new URL(entry.file, new URL(baseUrl, location.href)).href;
@@ -392,7 +396,7 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
           overview[0]?.image.close?.();
           map = new THREE.CanvasTexture(image);
         }
-        build(data.meta, data.heights, map, data.backdrop);
+        await build(data.meta, data.heights, map, data.backdrop);
         resolve(true);
       } catch (error) { reject(error); }
     };
@@ -405,7 +409,7 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
     worker.postMessage({url, overviewFile, size: maxSize, releaseTextureData, ...(lit.length && {lit})});
   });
 
-  function build(meta, values, map, backdrop) {
+  async function build(meta, values, map, backdrop) {
     terrain = meta.terrain;
     heights = values;
     rect = meta.rect;
@@ -455,9 +459,6 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
     map.minFilter = THREE.LinearMipmapLinearFilter;
     map.magFilter = THREE.LinearFilter;
     map.needsUpdate = true;
-    overview.value = map;
-    overviewReady.value = 1;
-    localMap.value = map;
     // Red hides base ground in the core. Green hides backdrop buildings inside the survey.
     drawnMask = createDrawnMask(renderer, tileGround, baseRect, ...maskSize, coreData,
       backdrop?.positions.length ? coverageData : null);
@@ -538,6 +539,12 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
       backdropMesh.visible = buildingsVisible;
       group.add(backdropMesh);
     }
+    // Nothing draws the base before `ready` settles. Until the last strip has landed the texture is partly empty, so
+    // the ground map is not bound to the tiles' ground shaders and the group stays hidden.
+    if (pause) await uploadSliced(textureUploader(renderer, map, GROUND_STRIP_BYTES), pause, {pauseFirst: true});
+    overview.value = map;
+    overviewReady.value = 1;
+    localMap.value = map;
     group.visible = true;
     forecourts = (meta.fuel_stations ?? []).map(spec => {
       const [x, z] = frame.project(spec.origin);

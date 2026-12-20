@@ -157,7 +157,7 @@ class ReviewedTown(TownBuild):
         scene, _ = self.fabric_of()
         self.assertEqual(
             scene["metrics"]["buildings"]["fabric_reference"],
-            dict(mismatches=0, unmatched=["building gone matches no building"], not_rule_decided={}),
+            dict(mismatches=0, unmatched=[], not_rule_decided={}, partial=True),
         )
         (folder / "reference.json").write_text(json.dumps(dict(version=1, buildings=[dict(id=shop, family="shopfront")])))
         error = self.build(config, success=False)
@@ -367,7 +367,7 @@ class ReferencePlaces(unittest.TestCase):
             self.assertIn("street Linden Row, b-1, brick, plaster, wall-brick", text)
             reference.write_text(json.dumps(dict(version=1, streets=[dict(street="Mill Lane", family="brick")])))
             self.assertEqual(self.run_review(scene, reference=str(reference))[0], 0)
-            code, text = self.run_review(scene, reference=str(reference), strict_reference=True)
+            code, text = self.run_review(scene, reference=str(reference), strict_reference=True, whole=True)
             self.assertEqual(code, 1)
             self.assertIn("Error: reference street Mill Lane matches no rule-decided building", text)
             # Without the option the command is what it was.

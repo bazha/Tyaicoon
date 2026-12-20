@@ -74,3 +74,58 @@ test('configuration and feed errors answer 502 with CORS, and a requested box is
     assert.match((await r.json()).error,/network down/);
   }finally{globalThis.fetch=original;delete globalThis.caches;}
 });
+
+// TripUpdates (GTFS-RT field numbers): int32 delays are varints, ten bytes of two's complement when negative.
+const big=v=>{let n=BigInt.asUintN(64,BigInt(v));const out=[];do{let b=Number(n&127n);n>>=7n;if(n)b|=128;out.push(b);}while(n);return out;};
+const sint=(f,v)=>[...key(f,0),...big(v)];
+const stopTime=(seq,stop,delay,time,skipped=false)=>msg(2,[...int(1,seq),...(time!=null?msg(3,[...sint(1,delay),...sint(2,time)]):[]),...(stop?str(4,stop):[]),...(skipped?int(5,1):[])]);
+const update=(id,{trip,start,date,route,stops=[],cancelled=false,delay})=>msg(2,[...str(1,id),...msg(3,[
+  ...msg(1,[...str(1,trip),...(start?str(2,start):[]),...(date?str(3,date):[]),...(cancelled?int(4,3):[]),...str(5,route)]),...stops.flat(),
+  ...(delay!=null?sint(5,delay):[])])]);
+const now=1766212345;
+const updates=new Uint8Array([...msg(1,[...str(1,'2.0'),...int(3,now)]),
+  ...update('u1',{trip:'T1',start:'13:30:00',date:'20251220',route:'7',stops:[stopTime(1,'A',-30,now-200),stopTime(2,'B',-45,now+60),stopTime(3,'C',0,now+300,true),stopTime(4,null,0,null,true)]}),
+  ...update('u2',{trip:'T2',route:'7',cancelled:true}),
+  ...update('u3',{trip:'T3',route:'8',stops:[stopTime(1,'A',120,now+10000)]}),  // three hours ahead: left out
+  ...update('u4',{trip:'T4',route:'8',delay:95})]);
+
+test('trip updates give the delay at the next stop, cancellations and skipped stops, for the trips under way', async () => {
+  const {decodeTrips}=await import('../../deploy/live-vehicles.js');
+  const {time,trips}=decodeTrips(updates,now);
+  assert.equal(time,now);
+  assert.deepEqual(trips,[
+    {trip:'T1',date:'2025-12-20',start:48600,route:'7',delay:-45,skipped:['C'],skippedSequences:[4]},
+    {trip:'T2',start:undefined,route:'7',cancelled:true},
+    {trip:'T4',start:undefined,route:'8',delay:95},
+  ]);
+});
+
+test('the answer carries the trip updates, and still the vehicles when the updates fail', async () => {
+  const store=new Map();
+  globalThis.caches={default:{match:async k=>store.get(k.url)?.clone(),put:async(k,r)=>{store.set(k.url,r);}}};
+  const original=globalThis.fetch;
+  try{
+    let updatesOk=true;
+    globalThis.fetch=async url=>url.endsWith('updates.pb') ? (updatesOk ? new Response(updates) : new Response('',{status:503})) : new Response(feed);
+    const env={FEED:'https://example.test/vehicles.pb',TRIP_UPDATES:'https://example.test/updates.pb',BBOX:'20,10,20.001,10.001'};
+    const ask=()=>worker.fetch(new Request('https://w.example/api/vehicles'),env,{waitUntil(){}});
+    const realNow=Date.now;
+    try{
+      Date.now=()=>(now+30)*1000;  // the updates are 30 s old
+      const body=await (await ask()).json();
+      assert.equal(body.vehicles.length,1);
+      assert.deepEqual(body.trips.map(t=>t.trip),['T1','T2','T4']);  // the window is taken at the vehicle feed's time
+      assert.equal(body.tripsTime,now);
+      // A day old, as an updates endpoint that stopped refreshing would answer with HTTP 200: dropped, vehicles kept.
+      store.clear();Date.now=()=>(now+86400)*1000;
+      const stale=await (await ask()).json();
+      assert.equal(stale.vehicles.length,1);
+      assert.equal(stale.trips,undefined);
+      assert.match(stale.tripsError,/trip updates are 86400 s old/);
+      store.clear();Date.now=()=>(now+30)*1000;updatesOk=false;
+      const failed=await (await ask()).json();
+      assert.equal(failed.vehicles.length,1);
+      assert.match(failed.tripsError,/trip updates 503/);
+    }finally{Date.now=realNow;}
+  }finally{globalThis.fetch=original;delete globalThis.caches;}
+});

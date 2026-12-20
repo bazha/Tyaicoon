@@ -218,7 +218,7 @@ def osm_height(record, register):
     levels = tags.get("building:levels") or ""
     if re.fullmatch(r"[1-9]\d?", levels):
         return int(levels) * STOREY_M, "Estimated", f"Mapped storeys multiplied by {STOREY_M} m", "levels"
-    height, method = _estimated_height(record["polygon"].area, "")
+    height, method = _estimated_height(record["polygon"].area)
     return height, "Synthetic", method, "area"
 
 

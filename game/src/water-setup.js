@@ -9,7 +9,7 @@
 // the opening tiles are in, so tiles arriving meanwhile do not change it. Fountains follow the live terrain
 // (their tick re-grounds them).
 import * as THREE from 'three';
-import {installFountains} from './fountains.js';
+import {installFountains, remeasureOnBase} from './fountains.js';
 import {installWater, installWaterSliced, tileBankSkirt} from './hydrography.js';
 import {flags as perfFlags, measureStream} from './perf.js';
 import {pauseFrame} from './tile-build.js';
@@ -36,7 +36,7 @@ export function setupWater({data, model, scene, streaming, base, params, render,
   }
   // Fountains measure their ground again only when it can have changed: a tile or the base layer arriving or leaving.
   streaming.onChange?.(() => state.fountains?.terrainChanged?.());
-  base?.ready?.then(() => state.fountains?.terrainChanged?.(), () => {});
+  if (base) remeasureOnBase(() => state.fountains, base.ready);
   const openingTiles = streaming.openingBuilt?.();
   // Meanwhile a provisional water on the terrain loaded so far (the near tiles, the base layer elsewhere), so the
   // rivers in the playable frame are not holes; replaced at once by the final water when that is built.

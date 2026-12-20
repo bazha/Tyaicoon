@@ -261,15 +261,21 @@ class RuleOperators(unittest.TestCase):
         self.assertFalse(self.fires(dict(floors=[1, 9])))
         self.assertFalse(self.fires(dict(kind=["house"]), kind=None))
 
-    def test_use_comes_from_activity_then_hint_then_the_mapped_use(self):
+    def test_use_comes_from_a_supplied_use_then_the_mapped_use_and_never_from_the_activity_stage(self):
+        # The same order in a build (no activity yet) and in a pass over the finished scene.
         self.assertEqual(
-            use_of(dict(activity=dict(use="office"), use_hint=dict(use="retail"), use="public")), "office"
+            use_of(dict(activity=dict(use="office"), use_hint=dict(use="retail"), use="public")), "retail"
         )
         self.assertEqual(use_of(dict(use_hint=dict(use="retail"), use="public")), "retail")
-        self.assertEqual(use_of(dict(activity=dict(use="unknown"), use_hint=dict(use="retail"))), "retail")
+        self.assertEqual(use_of(dict(use_hint=dict(use="unknown"), use="public")), "public")
+        self.assertEqual(use_of(dict(activity=dict(use="office"), use="public")), "public")
         self.assertEqual(use_of(dict(use="public")), "public")
         self.assertIsNone(use_of(dict(use="unknown")))
+        self.assertIsNone(use_of(dict(activity=dict(use="office"))))
         self.assertIsNone(use_of({}))
+        # Without the stored `use` the use of the mapped type stands.
+        self.assertEqual(use_of(dict(building_type="apartments")), "residential")
+        self.assertIsNone(use_of(dict(building_type="no-such-type")))
 
     def test_eras_follow_the_profile_and_a_year_outside_every_era_has_none(self):
         profile = load_profile(

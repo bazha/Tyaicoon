@@ -109,6 +109,7 @@ Install the extra survey, point cloud and city-scale tools with `.venv/bin/pytho
 | Measure terrain and roofs from LAS or LAZ and check tile seams | [LiDAR workflow](docs/FIELDWORK.md#2-measure-the-ground-and-roofs) |
 | Map rivers, lakes, canals and seasonal ferries | [Water research, construction and checks](docs/WATER.md) |
 | Choose significant buildings, local shops, schools and fountains | [Discover candidates](docs/FIELDWORK.md#3-decide-what-makes-the-place-recognisable) and [model them](docs/BUILD.md) |
+| Find the airports of my city and see what the map lacks | [Airport inventory](docs/AIRPORTS.md) |
 | Recreate local cars, buses, routes and liveries | [Vehicle research](docs/FIELDWORK.md#5-research-the-vehicles) and [traffic configuration](game/README.md#traffic-and-public-transport) |
 | Write sourced stories for a house or stop | [Facts and cards](docs/MUNICIPAL.md#facts-and-cards) |
 | Change the camera, interface or simulation | [Engine guide](game/README.md) and [JavaScript source](game/src/main.js) |

@@ -259,6 +259,14 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
 
 // Render the city discovery fountain layer beside streamed tiles. Stone basins stay visible in every season;
 // jets and water are enabled only by the explicit summer preview. Each plume is one low-poly tapered mesh.
+// A base layer's heights change the ground under the fountains twice: when its elevation callback is installed and
+// when its heights arrive (`ready`). A fountain tick in between measures the ground without them, so the sites are
+// marked for measuring again at both moments. `fountains` is a getter: the fountains may be installed later.
+export function remeasureOnBase(fountains, ready) {
+  fountains()?.terrainChanged?.();
+  ready?.then(() => fountains()?.terrainChanged?.(), () => {});
+}
+
 export function installFountains(layer, model, scene, {summer = false, fixedFrame = false, waterElevation} = {}) {
   if (layer?.type !== 'FeatureCollection' || layer.version !== 1) return null;
   const fountains = layer.features ?? [];

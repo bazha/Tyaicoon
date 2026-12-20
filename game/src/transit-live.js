@@ -19,6 +19,35 @@
 import {pointAlong} from './transit-service.js';
 
 const DATE=/^\d{4}-\d{2}-\d{2}:/;
+
+// The live feed contract (docs/LIVE_TRANSIT.md, "City adapters"): what a city adapter must write for the viewer. Returns
+// a list of problems, empty when the feed is usable; the viewer rejects a feed with problems and keeps the timetable.
+// Adapters can run it in their own tests.
+export function liveFeedProblems(feed){
+  const problems=[];
+  const num=(x,where)=>{if(x!=null && !Number.isFinite(x))problems.push(where+' is not a number');};
+  const str=(x,where)=>{if(x!=null && typeof x!=='string')problems.push(where+' is not a string');};
+  if(feed?.version!==1)return ['version must be 1'];
+  if(!Array.isArray(feed.vehicles))problems.push('vehicles must be an array');
+  num(feed.time,'time');
+  (Array.isArray(feed.vehicles)?feed.vehicles:[]).forEach((v,i)=>{
+    const at='vehicles['+i+']';
+    if(!Number.isFinite(v?.lat) || !Number.isFinite(v?.lon))problems.push(at+' needs lat and lon');
+    for(const k of ['time','start','delay','bearing','speed'])num(v?.[k],at+'.'+k);
+    for(const k of ['trip','route','label'])str(v?.[k],at+'.'+k);
+  });
+  if(feed.trips!=null && !Array.isArray(feed.trips))problems.push('trips must be an array');
+  (Array.isArray(feed.trips)?feed.trips:[]).forEach((u,i)=>{
+    const at='trips['+i+']';
+    if(typeof u?.trip!=='string')problems.push(at+'.trip must be a string');
+    for(const k of ['start','delay'])num(u?.[k],at+'.'+k);
+    if(u?.date!=null && !/^\d{4}-\d{2}-\d{2}$/.test(u.date))problems.push(at+'.date must be YYYY-MM-DD');
+    if(u?.cancelled!=null && typeof u.cancelled!=='boolean')problems.push(at+'.cancelled is not a boolean');
+    for(const k of ['skipped','skippedSequences'])if(u?.[k]!=null && !Array.isArray(u[k]))problems.push(at+'.'+k+' must be an array');
+  });
+  num(feed.tripsTime,'tripsTime');
+  return problems;
+}
 const PREVIOUS='previous-day:';
 const base=id=>String(id).replace(/#\d+$/,'').replace(PREVIOUS,'');
 const undated=id=>base(id).replace(DATE,'');
@@ -114,6 +143,10 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
     return modes?.size===1 ? byRoute.get([...modes][0]+' '+route) ?? [] : [];
   }
   let feed=null,feedAt=-Infinity,error=null,timer=null,matched=new Map(),modes=new Set(),lastClock=null;
+  // Trip updates (feed.trips): trip id -> {delay, cancelled, skipped, update} for the trips of this timetable. A trip
+  // with a matched vehicle is drawn from the vehicle; one with only a prediction runs at the predicted delay; a
+  // cancelled one is not drawn (the operator says it does not run) and the stop board says so.
+  let predicted=new Map();
   const shown=new Map();  // trip id -> delay drawn now (it eases toward the matched delay)
   let previous=new Map();  // vehicle id -> trip id of the last match: kept while it still fits
 
@@ -209,25 +242,53 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       const r=await fetchImpl(request(),{cache:'no-store'});
       if(!r.ok)throw Error('Live vehicles: '+r.status);
       const json=await r.json();
-      if(json.version!==1 || !Array.isArray(json.vehicles))throw Error('Live vehicles: unsupported feed');
+      const problems=liveFeedProblems(json);
+      if(problems.length)throw Error('Live vehicles: '+problems.slice(0,3).join('; '));
       feed=json;feedAt=now();error=null;
       refresh();
     }catch(e){error=e;}
   }
+  // The timetable trips a trip update names: by id (with or without a service-date prefix), all pieces of a sliced trip
+  // and its previous-day copy; with a start time, only those that start then; with a service date, only the copy that
+  // runs on that day by the clock's local date: today's trips today, the previous-day copies yesterday. The timetable
+  // may be a representative day, so its own date is not compared: a cancellation for tomorrow never applies today.
+  function updatedTrips(u){
+    let trips=u.trip!=null ? byBase.get(String(u.trip)) ?? byUndated.get(undated(u.trip)) ?? [] : [];
+    const today=clock.date?.();
+    if(u.date && today){
+      const yesterday=new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+      trips=trips.filter(trip=>(String(trip[0]).startsWith(PREVIOUS) ? yesterday : today)===u.date);
+    }
+    if(Number.isFinite(u.start)){
+      const started=trips.filter(trip=>{const d=((startOf(trip)-u.start)%86400+86400)%86400;return d<=60 || d>=86340;});
+      if(started.length)trips=started;
+    }
+    return trips;
+  }
   function refresh(){
     if(!feed)return;
     matched=match(feed.vehicles,clock.seconds());
-    modes=new Set([...matched.values()].map(c=>c.trip[2]));
+    predicted=new Map();
+    // Trip updates have their own age: older than `stale`, they are not used beside fresh positions.
+    const updatesFresh=!Number.isFinite(feed.tripsTime) || now()/1000-feed.tripsTime<=stale;
+    for(const u of updatesFresh && Array.isArray(feed.trips) ? feed.trips : []){
+      // Only stop ids are compared with the timetable's stops; skips given as stop sequences (skippedSequences) are not
+      // used: a sequence is not a stop id, and the timetable keeps no sequence numbers.
+      if(!u.cancelled && !Number.isFinite(u.delay) && !u.skipped?.length)continue;
+      for(const trip of updatedTrips(u))predicted.set(trip[0],{delay:Number.isFinite(u.delay)?u.delay:null,
+        cancelled:Boolean(u.cancelled),skipped:Array.isArray(u.skipped)?u.skipped.map(String):[],update:u,trip});
+    }
+    modes=new Set([...matched.values(),...predicted.values()].map(c=>c.trip[2]));
   }
   function fresh(){
     if(!feed || !clock.live)return false;
     const feedTime=Number.isFinite(feed.time)?feed.time*1000:feedAt;
-    return now()-Math.min(feedAt,feedTime+60_000)<stale*1000 && matched.size>0;
+    return now()-Math.min(feedAt,feedTime+60_000)<stale*1000 && (matched.size>0 || predicted.size>0);
   }
   // The delay drawn for a trip at clock `time`: eases toward the matched delay at `catchUp` seconds per second, so a
   // new report slows or hurries a vehicle rather than moving it; a change of more than two minutes is taken at once.
   function delay(id,time){
-    const target=matched.get(id)?.delay;
+    const target=matched.get(id)?.delay ?? predicted.get(id)?.delay;
     if(target==null){shown.delete(id);return null;}
     const step=lastClock==null?Infinity:Math.max(0,time-lastClock)*catchUp;
     const was=shown.get(id);
@@ -248,30 +309,53 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
     roster(roster,time){
       if(!fresh()){lastClock=time;return null;}
       const result=[];
-      for(const trip of roster)if(!matched.has(trip[0]) && !(hideUnreported && modes.has(trip[2])))result.push({trip,time});
+      const drawn=new Set();
+      for(const trip of roster){
+        const id=trip[0],p=predicted.get(id);
+        if(matched.has(id) || p)continue;
+        if(!(hideUnreported && modes.has(trip[2])))result.push({trip,time});
+      }
       for(const [id,c] of matched){
         const d=delay(id,time);
         const trip=index.byId.get(id)??c.trip;
-        result.push({trip,time:time-d,live:c});
+        result.push({trip,time:time-d,live:c});drawn.add(id);
       }
-      for(const id of shown.keys())if(!matched.has(id))shown.delete(id);
+      // Predictions without a vehicle, including a late trip whose scheduled end has passed; not a cancelled one.
+      for(const [id,p] of predicted){
+        if(drawn.has(id) || p.cancelled)continue;
+        const trip=index.byId.get(id) ?? p.trip,d=p.delay==null ? 0 : delay(id,time),at=time-d;
+        if(at>=trip[5][0] && at<trip[5].at(-1))result.push({trip,time:at,live:{...p,predicted:true}});
+      }
+      for(const id of shown.keys())if(!matched.has(id) && !predicted.has(id))shown.delete(id);
       lastClock=time;
       return result;
     },
     describe(id){
       const c=matched.get(id);
-      if(!c)return null;
+      if(!c){
+        const p=predicted.get(id);
+        if(!p)return null;
+        const minutes=Math.round((p.delay??0)/60);
+        return {vehicle:null,delay:p.delay,reported:true,predicted:true,cancelled:p.cancelled,
+          text:p.cancelled?'Cancelled by the operator':'Predicted by the operator (no vehicle position) · '+
+            (minutes>0?minutes+' min late':minutes<0?-minutes+' min early':'on time')};
+      }
       const minutes=Math.round(c.delay/60);
       const how=c.reported?'delay reported by the operator':'delay estimated from the position';
       return {vehicle:c.vehicle.label??c.vehicle.id,delay:c.delay,reported:Boolean(c.reported),
         text:'Live position'+(c.byRoute?' (matched by route)':'')+' · '+(minutes>0?minutes+' min late':minutes<0?-minutes+' min early':'on time')+' · '+how};
     },
     // The live delay of a trip for predicted times (the stop board), or null: {delay, reported} while the feed is fresh.
+    // A trip update adds {cancelled} and {skipped: stop ids or sequences} and marks a delay without a vehicle {predicted}.
     delayOf(id){
       if(!fresh())return null;
-      const c=matched.get(id);
-      return c ? {delay:c.delay,reported:Boolean(c.reported)} : null;
+      const c=matched.get(id),p=predicted.get(id);
+      if(c)return {delay:c.delay,reported:Boolean(c.reported),...(p?.skipped.length ? {skipped:p.skipped} : {})};
+      if(!p)return null;
+      return {...(p.delay!=null ? {delay:p.delay} : {}),reported:true,predicted:true,
+        ...(p.cancelled ? {cancelled:true} : {}),...(p.skipped.length ? {skipped:p.skipped} : {})};
     },
+    get predicted(){return predicted;},
     attribution:()=>feed?.attribution,
     // Where the drawn vehicle stands against the report: metres along the shape (for checks).
     offset(id,state){

@@ -13,9 +13,12 @@ from .building_facts import metrics as facts_metrics
 from .scene_tiles import resolve_scene
 
 
-def _scenes(path):
-    """The district scenes behind a path, one at a time: the scene itself, or each detailed district of an atlas."""
+def _scenes(path, kind=None):
+    """The district scenes behind a path, one at a time: the scene itself, or each detailed district of an atlas.
+    `kind`, a list, receives "scene" or "atlas" before the first district."""
     scene = json.loads(path.read_text())
+    if kind is not None:
+        kind.append("scene" if scene.get("version") == 1 and "buildings" in scene else "atlas")
     if scene.get("version") == 1 and "buildings" in scene:
         yield scene
     elif scene.get("details"):
@@ -62,18 +65,46 @@ def _slim(feature):
 
 def scan(path):
     """One pass over a scene or an atlas: the buildings (slimmed, no geometry), the ids with an own model, the match
-    counts of the facts file and the refused decisions of reviewed contexts. Each district is read once and dropped,
-    so the memory the review needs does not grow with the geometry of the city."""
-    features, models, found, skips = [], set(), [], Counter()
-    for scene in _scenes(path):
+    counts of the facts file and the refused decisions of reviewed contexts, and whether the path was a single
+    district scene (`partial`). Each district is read once and dropped, so the memory the review needs does not grow
+    with the geometry of the city."""
+    features, models, found, skips, kind = [], set(), [], Counter(), []
+    for scene in _scenes(path, kind):
         features.extend(_slim(f) for f in scene["buildings"]["features"])
         models.update(model["target"] for model in scene.get("architecture", []))
         stats = scene.get("metrics", {}).get("buildings", {})
         if stats.get("fabric_fact_records"):
             found.append(stats["fabric_fact_records"])
         skips.update(stats.get("fabric_reviewed_skipped", {}))
-    records = {key: sum(f.get(key, 0) for f in found) for key in found[0]} if found else None
-    return dict(features=features, models=models, fact_records=records, skips=dict(sorted(skips.items())))
+    records = _sum_records(found) if found else None
+    return dict(
+        features=features,
+        models=models,
+        fact_records=records,
+        skips=dict(sorted(skips.items())),
+        partial=kind == ["scene"],
+    )
+
+
+def _sum_records(found):
+    """The match counts of the districts added up: numbers add, the counts by reason add by reason, and the lists of
+    rejected records join (in the order of their buildings)."""
+    total = {}
+    for record in found:
+        for key, value in record.items():
+            if isinstance(value, dict):
+                part = total.setdefault(key, Counter())
+                part.update(value)
+            elif isinstance(value, list):
+                total.setdefault(key, []).extend(value)
+            else:
+                total[key] = total.get(key, 0) + value
+    for key, value in total.items():
+        if isinstance(value, Counter):
+            total[key] = dict(value)
+        elif isinstance(value, list):
+            value.sort(key=lambda row: (row["id"], row["record"], row["reason"]))
+    return total
 
 
 def reference_file(args):
@@ -92,16 +123,19 @@ def reference_file(args):
     return Path(named) if named else None
 
 
-def check_reference(features, path, facts=None, strict=False, models=()):
+def check_reference(features, path, facts=None, strict=False, models=(), partial=False):
     """Compare the buildings of a scene with a reference file: (text, failed). `models` are the ids with an own
-    architecture model, which the street check does not count."""
+    architecture model, which the street check does not count. `partial` says the buildings are one district of a
+    city the file lists: `min` and the entries that match nothing are then not checked (see fabric_reference)."""
     reference = fabric_reference.load_file(path)
     streets = fabric_reference.bundle_streets(facts, fabric_reference.street_names(reference)) if facts else {}
-    check = fabric_reference.Check(reference, streets)
+    check = fabric_reference.Check(reference, streets, partial)
     for feature in features:
         check.see(feature["id"], feature["properties"], feature["id"] in models)
     mismatches, unmatched = check.result()
-    text = fabric_reference.render(mismatches, unmatched, strict, check.not_rule_decided())
+    text = fabric_reference.render(
+        mismatches, unmatched, strict, check.not_rule_decided(), check.min_not_checked(), partial
+    )
     return text, fabric_reference.failed(mismatches, unmatched, strict)
 
 
@@ -125,6 +159,14 @@ def report(features, fact_records=None):
                 )
             )
     review.sort(key=lambda row: row["id"])
+    conflicts = sorted(
+        (
+            dict(id=f["id"], recorded=entry["value"], **entry["conflict"], rule=fabric.get("rule"))
+            for f, fabric in decided
+            if (entry := (fabric.get("facts") or {}).get("floors")) and entry.get("conflict")
+        ),
+        key=lambda row: row["id"],
+    )
 
     def count(key):
         return dict(sorted(Counter(fabric.get(key) for _, fabric in decided if fabric.get(key)).items()))
@@ -141,6 +183,16 @@ def report(features, fact_records=None):
         forms=count("form"),
         facts=facts_metrics(features),
         fact_records=fact_records,
+        conflicts=conflicts,
+        unread_finish=dict(
+            sorted(
+                Counter(
+                    fabric["facts"]["finish"]["value"]
+                    for _, fabric in decided
+                    if (fabric.get("facts") or {}).get("finish", {}).get("unread")
+                ).items()
+            )
+        ),
         review=review,
     )
 
@@ -178,6 +230,30 @@ def render(result, limit=50):
             f"{records['unmatched']} unmatched, {records['ambiguous']} ambiguous, "
             f"{records['outside']} outside the area, {records.get('own_architecture', 0)} on buildings with their own model"
         )
+    if records and records.get("rejected"):
+        by = ", ".join(f"{reason} {n}" for reason, n in records.get("rejected_by", {}).items())
+        if records.get("rejected_by_basis"):
+            by += "; by basis " + ", ".join(f"{basis} {n}" for basis, n in records["rejected_by_basis"].items())
+        parts = f", {records['parts']} of them parts of a building another record described" if records.get("parts") else ""
+        lines.append(f"Fact records rejected ({records['rejected']}: {by}{parts}): building, record, reference, reason, basis, record value, scene value")
+        listed = records.get("rejected_records", [])
+        for row in listed[:limit] if limit else listed:
+            lines.append(
+                f"  {row['id']}, {row['record']}, {row.get('reference') or '-'}, {row['reason']}, {row.get('basis') or '-'}, "
+                f"{row['recorded']} {row['unit']}, {row['scene']} {row['unit']}"
+            )
+        if limit and len(listed) > limit:
+            lines.append(f"  ... and {records['rejected'] - limit} more (--limit 0 lists all)")
+    if unread := result.get("unread_finish"):
+        lines.append(
+            "Finish words no rule takes (buildings): " + ", ".join(f"{word} {n}" for word, n in unread.items())
+        )
+    if conflicts := result.get("conflicts"):
+        lines.append(f"Storeys conflicts ({len(conflicts)}): building, recorded storeys, scene storeys, basis, rule")
+        for row in conflicts[:limit] if limit else conflicts:
+            lines.append(f"  {row['id']}, {row['recorded']}, {row['scene']}, {row['basis']}, {row['rule'] or '-'}")
+        if limit and len(conflicts) > limit:
+            lines.append(f"  ... and {len(conflicts) - limit} more (--limit 0 lists all)")
     if skipped := result.get("reviewed_skipped"):
         lines.append(
             "Reviewed contexts refused (decisions skipped per rule): "
@@ -230,6 +306,12 @@ def add_command(commands):
         help="A city facts bundle (facts-*.json): its street facts name the street of each building for the reference check.",
     )
     sub.add_argument(
+        "--whole",
+        action="store_true",
+        help="Treat a single district scene as the whole city for the reference check: enforce min and warn about "
+        "entries that match no building. An atlas is always checked whole.",
+    )
+    sub.add_argument(
         "--strict-reference",
         action="store_true",
         help="Exit 1 as well when a reference entry matches no building (a warning otherwise).",
@@ -253,6 +335,7 @@ def command(args):
             getattr(args, "facts", None),
             getattr(args, "strict_reference", False),
             scanned["models"],
+            scanned["partial"] and not getattr(args, "whole", False),
         )
         print(text)
     return 1 if failed or (args.strict and result["review"]) else 0

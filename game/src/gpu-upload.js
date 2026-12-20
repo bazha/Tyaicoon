@@ -78,6 +78,21 @@ export function textureUploader(renderer, texture, maxBytes = SLICE_BYTES) {
   };
 }
 
+// Runs a step() from textureUploader or geometryUploader to the end in slices: steps run back to back for about
+// `sliceMs`, then `pause()` (a frame yield) gives the browser its turn, so no slice is a long task whatever the size
+// of the upload. With `pauseFirst` the first slice also waits, to leave the caller's own task before the uploads start.
+// Resolves once step() has returned true.
+export async function uploadSliced(step, pause, {sliceMs = 6, pauseFirst = false, clock = () => performance.now()} = {}) {
+  if (pauseFirst) await pause();
+  let slice = clock();
+  while (!step()) {
+    if (clock() - slice >= sliceMs) {
+      await pause();
+      slice = clock();
+    }
+  }
+}
+
 // A texture array: storage first, then whole layers through three's layer updates (each step regenerates
 // the mipmaps, which the GPU does quickly).
 function arrayUploader(renderer, texture, maxBytes) {

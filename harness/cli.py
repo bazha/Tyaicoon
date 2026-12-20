@@ -206,6 +206,10 @@ def _build_locked(args, config, directory):
         f"{len(scene['vegetation']['features'])} trees"
     )
     print(f"{hits}/{len(rows)} stages cached  |  SHA-256 {scene_hash}")
+    if lights := scene["metrics"].get("airfield_lights"):
+        kinds = ", ".join(f"{kind} {count}" for kind, count in lights["byKind"].items())
+        statuses = ", ".join(f"{count} {status}" for status, count in lights["byStatus"].items())
+        print(f"Airfield lights: {lights['count']} ({kinds}); {statuses}")
     print(path)
     if args.tiles:
         bundle = directory.with_name(directory.name + "-tiles")

@@ -157,9 +157,9 @@ function stopLines(c) {
   const routes = val(t.routes) ?? {}, live = c.transit;
   const tt = sceneFact('Derived', 'gtfs', c.serviceDate ?? t.stop?.date);
   if (live?.next?.length) {
-    const predicted = live.next.some(d => d.expected != null);
+    const predicted = live.next.some(d => d.expected != null || d.cancelled);
     thing.push(line(c, 'next', 'Next', live.next.map(d => `${d.route} ${departureTime(d)}`).join(' · '), tt, {why: predicted
-      ? 'Predicted from live vehicle positions where a time is followed by "sched." or "(live)"; the others are scheduled departures.'
+      ? 'Live where a time is followed by "sched." or "(live)" (vehicle positions and the operator\'s predictions), or marked "cancelled" by the operator; the others are scheduled departures.'
       : 'Scheduled departures after the city time now; real delays are not known here.'}));
   }
   const refs = routeList(routes);

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from shapely.geometry import shape
 
-from .scene_tiles import FEATURE_SECTIONS, merge_tile
+from .scene_tiles import FEATURE_SECTIONS, ROW_LAYERS, merge_tile
 
 
 def validate_scene(scene, *, check_json=True):
@@ -33,6 +33,17 @@ def validate_scene(scene, *, check_json=True):
                     or not p["height_method"]
                 ):
                     raise ValueError(f"Missing height evidence for {f['id']}")
+    if lights := scene.get("airfield_lights"):
+        ids = set()
+        for row in lights["rows"]:
+            if len(row) != len(lights["columns"]) or not row[0] or row[0] in ids:
+                raise ValueError(f"Malformed or duplicate airfield light row: {row[:1]}")
+            ids.add(row[0])
+            lon, lat, kind, _, fwd, back = row[1:7]
+            if not (math.isfinite(lon) and math.isfinite(lat)) or not 0 <= kind < len(lights["kinds"]) or not (
+                0 <= fwd < len(lights["colours"]) and 0 <= back < len(lights["colours"])
+            ):
+                raise ValueError(f"Invalid airfield light {row[0]}")
     if check_json:
         json.dumps(scene, allow_nan=False)
 
@@ -80,6 +91,7 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
 
         check_files(directory, data)
     sections = {name: {} for name in FEATURE_SECTIONS}
+    rows = {}
     architecture = {}
     cells = set()
     for tile in data["tiles"]:
@@ -92,12 +104,19 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
         render = checked_file(directory, tile["file"])
         props = checked_file(directory, tile["props"])
         if original is not None:
-            merge_tile(render, props, sections, architecture)
+            merge_tile(render, props, sections, architecture, rows)
+    if original is not None:
+        for name in ROW_LAYERS:                   # the far set of an airfield is in the manifest, not in a tile
+            for row in (data.get(name) or {}).get("far") or []:
+                rows.setdefault(name, {})[row[0]] = row
     if data.get("unplaced"):
         unplaced = checked_file(directory, data["unplaced"]["file"])
         if original is not None:
             for section, records in unplaced.items():
-                sections[section].update(records)
+                if section in ROW_LAYERS:
+                    rows.setdefault(section, {}).update(records)
+                else:
+                    sections[section].update(records)
     if original is not None:
         if not validated:
             validate_scene(original)
@@ -114,3 +133,5 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
         for name in FEATURE_SECTIONS:
             compare(name, {f["id"]: f for f in original.get(name, {}).get("features", [])}, sections[name])
         compare("architecture", {r["target"]: r for r in original.get("architecture", [])}, architecture)
+        for name in ROW_LAYERS:
+            compare(name, {row[0]: row for row in (original.get(name) or {}).get("rows", [])}, rows.get(name, {}))
