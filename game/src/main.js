@@ -2614,8 +2614,11 @@ async function loadViewer(data, baseUrl) {
       // paths when the lane simulation is off.
       follow:profile.transitFollow!==false && new URLSearchParams(location.search).get('transitFollow')!=='0',
       trafficDisplayTime:()=>traffic?.displayTime(clock.seconds()),
-      // Live vehicle positions where the scene has a feed (scene.liveTransit.realtime); ?live=0 keeps the timetable.
-      realtime:new URLSearchParams(location.search).get('live')==='0'?null:data.liveTransit?.realtime,
+      // Live vehicle positions where the scene has a feed (scene.liveTransit.realtime): with ?live=1, or by default where
+      // the area sets realtime.onByDefault; ?live=0 keeps the timetable (docs/LIVE_TRANSIT.md, limits).
+      realtime:(()=>{const ask=new URLSearchParams(location.search).get('live'),feed=data.liveTransit?.realtime;
+        return feed && (ask==='1' || (ask!=='0' && feed.onByDefault===true)) ? feed : null;})(),
+      liveMinInterval:profile.liveTransitMinInterval ?? 0,
 
       roads:streaming.v1Scene ? sceneFeatures('geography') : () => sceneFeatures('geography'),camera,controls,clock}).catch(error => {
         if (!deferFleet) throw error;

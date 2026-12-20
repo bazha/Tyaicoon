@@ -13,13 +13,21 @@ import {liveTransit} from './transit-live.js';
 // the deck list is rebuilt when tiles arrive or leave, never per frame.
 // drawMetres, nearCapacity: device profile (vehicleDrawMetres, transitNearCapacity); repeatable: ?shots=1.
 export async function streetTransit({data,baseUrl,scene,model,roads,camera,controls,clock,traffic,streaming,trafficDisplayTime,
-  drawMetres=3000,nearCapacity=16,repeatable=false,follow=false,realtime=null}) {
+  drawMetres=3000,nearCapacity=16,repeatable=false,follow=false,realtime=null,liveMinInterval=0}) {
   // Shader warm-up (warmup.js): paint, sign and body programs of every model, compiled at idle.
   for (const spec of data.liveTransit.models ?? []) registerWarmup('transit '+spec.id,()=>vehicleTemplate(spec,{display:'0  Warm-up'}).root);
   const ref=data.liveTransit, index=await readService(ref,baseUrl,traffic,{follow,repeatable});
-  // Live vehicles (transit-live.js): scene.liveTransit.realtime = {url, interval}; off in captures (repeatable).
+  // Live vehicles (transit-live.js, docs/LIVE_TRANSIT.md): scene.liveTransit.realtime; off in captures (repeatable).
+  // Only the box around the camera target within the vehicle draw distance is asked for; a device profile may poll
+  // less often (liveTransitMinInterval, seconds).
+  const areaAround=()=>{
+    if(!model.unproject)return null;
+    const [lon,lat]=model.unproject(controls.target.x,controls.target.z);
+    const dLon=drawMetres/(111320*Math.cos(lat*Math.PI/180)),dLat=drawMetres/111132;
+    return [lon-dLon,lat-dLat,lon+dLon,lat+dLat];
+  };
   const live=realtime?.url && !repeatable ? liveTransit({url:new URL(realtime.url,new URL(baseUrl,location.href)).href,index,clock,
-    interval:(realtime.interval??15)*1000}).start() : null;
+    interval:Math.max(realtime.interval??15,liveMinInterval)*1000,hideUnreported:Boolean(realtime.hideUnreported),area:areaAround}).start() : null;
   const panel=transitControls(index,ref,clock,null,(trip,time)=>transitStateWithTraffic(index,trip,time,traffic));
   const assets=new Map(), focus=new Vector3();
   const deckList=()=>(typeof roads==='function'?roads():roads).filter(f=>f.properties.deck_axis && f.geometry.type==='Polygon');

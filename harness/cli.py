@@ -144,7 +144,9 @@ def _build_locked(args, config, directory):
             if not isinstance(realtime.get("url"), str) or not realtime["url"]:
                 raise ValueError("transit.realtime needs a url")
             scene["liveTransit"]["realtime"] = {
-                k: realtime[k] for k in ("url", "interval", "attribution") if k in realtime
+                k: realtime[k]
+                for k in ("url", "interval", "attribution", "onByDefault", "hideUnreported")
+                if k in realtime
             }
         if model_file := config.get("live_transit_fleet"):
             from .live_transit import service_models

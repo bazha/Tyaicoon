@@ -43,9 +43,9 @@ test('without a trip id the route match takes the trip nearest its schedule and 
   assert.equal(live.match([{route:'7',lat:0,lon:lon(900),time:now()/1000-600}],clock.seconds()).size,0);
 });
 
-test('the roster draws reported trams at their delay, hides unreported trams and keeps buses on the timetable', async () => {
+test('with hideUnreported the roster draws reported trams at their delay, hides unreported trams and keeps buses', async () => {
   const feed={version:1,time:now()/1000,vehicles:[{id:'v1',trip:'2026-12-21:7:1',lat:0,lon:lon(250),time:now()/1000}]};
-  const live=liveTransit({url:'x',index,clock,now,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  const live=liveTransit({url:'x',index,clock,now,hideUnreported:true,fetchImpl:async()=>({ok:true,json:async()=>feed})});
   await live.poll();
   assert.ok(live.active);
   const rows=live.roster(trips,clock.seconds());
@@ -93,4 +93,49 @@ test('a reported heading keeps a vehicle off the other direction of the street',
   const at=lon(550),v={id:'v',route:'7',lat:0,lon:at,time:now()/1000};
   assert.deepEqual([...live.match([v],clock.seconds()).keys()],['west']);
   assert.deepEqual([...live.match([{...v,bearing:90,speed:6}],clock.seconds()).keys()],['east']);
+});
+
+test('by default an unreported trip stays on the timetable and a reported one is drawn once, at its delay', async () => {
+  const feed={version:1,time:now()/1000,vehicles:[{id:'v1',trip:'2026-12-21:7:1',lat:0,lon:lon(250),time:now()/1000}]};
+  const live=liveTransit({url:'x',index,clock,now,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  await live.poll();
+  const rows=live.roster(trips,clock.seconds());
+  assert.deepEqual(rows.map(r=>r.trip[0]).sort(),['2026-12-21:7:1#0','2026-12-21:7:2#0','2026-12-21:9:1']);
+  assert.equal(rows.filter(r=>r.live).length,1);
+  assert.equal(Math.round(clock.seconds()-rows.find(r=>r.live).time),120);
+});
+
+test('route ids find their line through the timetable routes, and a name shared by two modes matches neither', () => {
+  // Line "7" is a tram and a bus here: the bus 7 has its own shape running north.
+  const north={shape:'n7',stops:['X','Y'],matches:[[0,1],[1000,1]]};
+  const t=[trip('tram7',28800),[...trip('bus7',28800,'bus')].map((x,i)=>i===4?1:x)];
+  const d={shapes:{s7:shape,n7:[[lon(300),0,0],[lon(300),1000/111132,1000]]},patterns:[pattern,north],trips:t,stops:{},
+    routes:{'city_tram_7':['7','tram'],'city_bus_7':['7','bus']}};
+  const ix={data:d,byId:new Map(t.map(x=>[x[0],x]))};
+  const live=liveTransit({url:'x',index:ix,clock,now});
+  const at={lat:0,lon:lon(300),time:now()/1000};  // where both shapes pass
+  assert.deepEqual([...live.match([{...at,route:'city_tram_7'}],clock.seconds()).keys()],['tram7']);
+  assert.deepEqual([...live.match([{...at,route:'city_bus_7'}],clock.seconds()).keys()],['bus7']);
+  assert.equal(live.match([{...at,route:'7'}],clock.seconds()).size,0,'the name 7 is ambiguous');
+  // A name with one mode still works without route ids (the fictional line 9 is a bus only).
+  assert.deepEqual([...liveTransit({url:'x',index,clock,now}).match([{route:'7',lat:0,lon:lon(900),time:now()/1000}],clock.seconds()).keys()],
+    ['2026-12-21:7:1#0']);
+});
+
+test('a trip continued from the previous service day matches its report after midnight', () => {
+  const late=[...trip('2026-12-20:N7:1',86400-60)];  // 23:59, so 00:01 to 00:03 runs on the next day's clock
+  const previous=[...late];previous[0]='previous-day:'+late[0];previous[5]=late[5].map(x=>x-86400);
+  const d={...data,trips:[late,previous]};
+  const ix={data:d,byId:new Map(d.trips.map(x=>[x[0],x]))};
+  const night={live:true,seconds:()=>120};  // 00:02
+  const live=liveTransit({url:'x',index:ix,clock:night,now});
+  const m=live.match([{trip:'2026-12-20:N7:1',lat:0,lon:lon(708),time:now()/1000}],120);  // on time: 50 s into the B-C leg
+  assert.deepEqual([...m.keys()],['previous-day:2026-12-20:N7:1']);
+  assert.ok(Math.abs(m.get('previous-day:2026-12-20:N7:1').delay)<30);
+});
+
+test('the request asks only for the area the viewer draws, rounded outward to 0.01 degree', () => {
+  const live=liveTransit({url:'/api/vehicles',index,clock,now,area:()=>[21.0012,52.2311,21.0287,52.2489]});
+  assert.equal(live.request(),'/api/vehicles?bbox=21.00,52.23,21.03,52.25');
+  assert.equal(liveTransit({url:'/api/vehicles',index,clock,now}).request(),'/api/vehicles');
 });

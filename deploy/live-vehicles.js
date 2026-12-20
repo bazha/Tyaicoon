@@ -52,21 +52,60 @@ export function decode(bytes,[west,south,east,north],routePattern=null){
   return {time:feed.header?.time,vehicles};
 }
 
+// Settings are read once per distinct value. A bad BBOX, CACHE or ROUTE_PATTERN is a configuration error: every
+// request then gets a 502 with the CORS headers and the reason, as an unreachable feed does.
+const configs=new Map();
+function settings(env){
+  const key=[env.FEED,env.BBOX,env.CACHE,env.ROUTE_PATTERN].join('\u0000');
+  if(!configs.has(key)){
+    let config;
+    try{
+      if(!env.FEED)throw Error('FEED is not set');
+      const bbox=String(env.BBOX??'').split(',').map(Number);
+      if(bbox.length!==4 || !bbox.every(Number.isFinite) || bbox[0]>=bbox[2] || bbox[1]>=bbox[3])
+        throw Error('BBOX must be "west,south,east,north"');
+      const seconds=Number(env.CACHE??15);
+      if(!(seconds>0))throw Error('CACHE must be a positive number of seconds');
+      const routePattern=env.ROUTE_PATTERN ? new RegExp(env.ROUTE_PATTERN) : null;
+      config={bbox,seconds,routePattern};
+    }catch(e){config={error:'configuration: '+e.message};}
+    configs.set(key,config);
+  }
+  return configs.get(key);
+}
+// ?bbox=west,south,east,north asks for part of the box (the viewer sends the area it draws): cut to the configured box,
+// rounded outward to 0.01 degree (one cache entry per such box). Without it, or with a malformed one, the whole configured box.
+export function requestedBox(url,box){
+  const asked=new URL(url).searchParams.get('bbox')?.split(',').map(Number);
+  if(asked?.length!==4 || !asked.every(Number.isFinite))return box;
+  const out=[Math.floor(asked[0]*100)/100,Math.floor(asked[1]*100)/100,Math.ceil(asked[2]*100)/100,Math.ceil(asked[3]*100)/100];
+  const cut=[Math.max(box[0],out[0]),Math.max(box[1],out[1]),Math.min(box[2],out[2]),Math.min(box[3],out[3])];
+  return cut[0]<cut[2] && cut[1]<cut[3] ? cut : box;
+}
+
 export default {
   async fetch(request,env,ctx){
     const origin=request.headers.get('Origin'),allowed=(env.ORIGINS??'*').split(',').map(s=>s.trim());
     const cors={'Access-Control-Allow-Origin':allowed.includes('*')?'*':allowed.includes(origin)?origin:allowed[0],Vary:'Origin'};
     if(request.method==='OPTIONS')return new Response(null,{headers:{...cors,'Access-Control-Allow-Methods':'GET'}});
     if(request.method!=='GET')return new Response('GET only',{status:405,headers:cors});
-    const seconds=Number(env.CACHE??15),cache=caches.default,key=new Request(new URL('/vehicles',request.url).href);
+    const failed=reason=>new Response(JSON.stringify({version:1,error:reason}),
+      {status:502,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}});
+    const config=settings(env);
+    if(config.error)return failed(config.error);
+    const box=requestedBox(request.url,config.bbox);
+    const cache=caches.default,key=new Request(new URL('/vehicles?bbox='+box.join(','),request.url).href);
     let hit=await cache.match(key);
     if(!hit){
-      const upstream=await fetch(env.FEED,{cf:{cacheTtl:seconds,cacheEverything:true}});
-      if(!upstream.ok)return new Response(JSON.stringify({version:1,error:'feed '+upstream.status}),{status:502,headers:{...cors,'Content-Type':'application/json'}});
-      const bbox=env.BBOX.split(',').map(Number);
-      const {time,vehicles}=decode(new Uint8Array(await upstream.arrayBuffer()),bbox,env.ROUTE_PATTERN?new RegExp(env.ROUTE_PATTERN):null);
-      hit=new Response(JSON.stringify({version:1,time,source:env.FEED,attribution:env.ATTRIBUTION,vehicles}),
-        {headers:{'Content-Type':'application/json','Cache-Control':`public, max-age=${seconds}`}});
+      let body;
+      try{
+        // The upstream answer is cached by Cloudflare for CACHE seconds, so boxes of different views share one fetch.
+        const upstream=await fetch(env.FEED,{cf:{cacheTtl:config.seconds,cacheEverything:true}});
+        if(!upstream.ok)return failed('feed '+upstream.status);
+        const {time,vehicles}=decode(new Uint8Array(await upstream.arrayBuffer()),box,config.routePattern);
+        body=JSON.stringify({version:1,time,source:env.FEED,attribution:env.ATTRIBUTION,bbox:box,vehicles});
+      }catch(e){return failed('feed: '+(e?.message??e));}
+      hit=new Response(body,{headers:{'Content-Type':'application/json','Cache-Control':`public, max-age=${config.seconds}`}});
       ctx.waitUntil(cache.put(key,hit.clone()));
     }
     const response=new Response(hit.body,hit);

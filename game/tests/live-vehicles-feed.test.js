@@ -48,3 +48,29 @@ test('takes the route from the trip id when the feed leaves route_id empty', () 
   assert.equal(decode(bare,[20,10,20.001,10.001]).vehicles[0].route,undefined);
   assert.equal(decode(bare,[20,10,20.001,10.001],/^[^:]+:([^:]+):/).vehicles[0].route,'166');
 });
+
+test('configuration and feed errors answer 502 with CORS, and a requested box is cut to the configured one', async () => {
+  const {requestedBox}=await import('../../deploy/live-vehicles.js');
+  assert.deepEqual(requestedBox('https://w.example/api?bbox=19,9,20.0006,10.0004',[20,10,20.001,10.001]),[20,10,20.001,10.001]);
+  assert.deepEqual(requestedBox('https://w.example/api?bbox=20.013,10.021,20.024,10.039',[20,10,21,11]),[20.01,10.02,20.03,10.04]);
+  assert.deepEqual(requestedBox('https://w.example/api?bbox=30,30,31,31',[20,10,20.01,10.01]),[20,10,20.01,10.01],'outside: the whole box');
+  assert.deepEqual(requestedBox('https://w.example/api?bbox=nonsense',[20,10,21,11]),[20,10,21,11]);
+  const store=new Map();
+  globalThis.caches={default:{match:async k=>store.get(k.url)?.clone(),put:async(k,r)=>{store.set(k.url,r);}}};
+  const original=globalThis.fetch;
+  try{
+    const ctx={waitUntil(){}},ask=env=>worker.fetch(new Request('https://w.example/api/vehicles',{headers:{Origin:'https://a.example'}}),env,ctx);
+    const base={FEED:'https://example.test/vehicles.pb',BBOX:'20,10,20.001,10.001'};
+    for(const env of [{...base,BBOX:undefined},{...base,BBOX:'1,2,3'},{...base,ROUTE_PATTERN:'('}]){
+      const r=await ask(env);
+      assert.equal(r.status,502);
+      assert.equal(r.headers.get('Access-Control-Allow-Origin'),'*');
+      assert.match((await r.json()).error,/configuration/);
+    }
+    globalThis.fetch=async()=>{throw TypeError('network down');};
+    const r=await ask({...base,CACHE:'7'});
+    assert.equal(r.status,502);
+    assert.equal(r.headers.get('Access-Control-Allow-Origin'),'*');
+    assert.match((await r.json()).error,/network down/);
+  }finally{globalThis.fetch=original;delete globalThis.caches;}
+});

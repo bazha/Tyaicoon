@@ -5,16 +5,22 @@
 //
 // Matching, in order: the feed's trip id (the timetable's id, or its id after a "YYYY-MM-DD:" service-date prefix, so
 // a feed for another date of the same timetable still matches); else the route, choosing the trip whose schedule puts
-// it nearest in time at the reported point. A point is used only within `reach` metres of the trip's shape and inside
-// the part of the shape the trip covers in this scene (a network slice may cut one GTFS trip into pieces "id#n").
+// it nearest in time at the reported point. The route is the feed's GTFS route_id, looked up in the timetable's
+// `routes` (route_id -> [name, mode]) so a bus line and a trolleybus line of the same number stay apart; a feed that
+// sends route names is matched by name only where that name belongs to one mode. A point is used only within `reach`
+// metres of the trip's shape and inside the part of the shape the trip covers in this scene (a network slice may cut
+// one GTFS trip into pieces "id#n"). Trips continued from the previous service day ("previous-day:") match too, so
+// night vehicles keep their reports after midnight.
 //
-// While the feed is fresh, the trips of a mode the feed reports (bus, tram, ...) are drawn only when matched: an
-// unmatched scheduled trip of that mode is not running, or not reporting. Other modes keep the timetable. When the feed
-// is stale, unreachable or the clock is not live, everything falls back to the timetable.
+// Public transport is never dropped: an unmatched trip stays on the timetable (a vehicle with a gap in its reports keeps
+// running). With hideUnreported, for a city whose feed is known to be complete, the trips of a mode the feed reports
+// are drawn only when matched. When the feed is stale, unreachable or the clock is not live, everything falls back to
+// the timetable.
 import {pointAlong} from './transit-service.js';
 
 const DATE=/^\d{4}-\d{2}-\d{2}:/;
-const base=id=>String(id).replace(/#\d+$/,'');
+const PREVIOUS='previous-day:';
+const base=id=>String(id).replace(/#\d+$/,'').replace(PREVIOUS,'');
 const undated=id=>base(id).replace(DATE,'');
 
 // The metre along `shape` ([lon,lat,metre] rows) nearest to (lon,lat), the distance to it in metres and the shape's
@@ -52,19 +58,25 @@ export function scheduledAt(pattern,times,meter){
 
 // options: url (the JSON feed), index (serviceIndex), clock (city-clock: live, seconds()), interval (ms between polls),
 // stale (s: a feed older than this is ignored), reach (m), window (s: the largest delay accepted for a route match),
-// catchUp (s of delay change per second of clock when a new report moves a vehicle), fetchImpl and now for tests.
-export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,
-  fetchImpl=globalThis.fetch?.bind(globalThis),now=()=>Date.now()}){
-  const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map();
+// catchUp (s of delay change per second of clock when a new report moves a vehicle), hideUnreported (see above),
+// area (a function returning [west,south,east,north]: only that box is asked for, as ?bbox=, rounded outward to
+// 0.01 degree so nearby views share the proxy's cache), fetchImpl and now for tests.
+export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,window=1200,catchUp=.5,hideUnreported=false,
+  area=null,fetchImpl=globalThis.fetch?.bind(globalThis),now=()=>Date.now()}){
+  const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map(),nameModes=new Map();
+  const add=(map,key,trip)=>{let list=map.get(key);if(!list)map.set(key,list=[]);list.push(trip);};
   for(const trip of data.trips){
-    if(String(trip[0]).startsWith('previous-day:'))continue;
-    for(const [map,key] of [[byBase,base(trip[0])],[byUndated,undated(trip[0])],[byRoute,trip[2]+' '+trip[1]]]){
-      let list=map.get(key);if(!list)map.set(key,list=[]);list.push(trip);
-    }
+    add(byBase,base(trip[0]),trip);add(byUndated,undated(trip[0]),trip);add(byRoute,trip[2]+' '+trip[1],trip);
+    if(!nameModes.has(trip[1]))nameModes.set(trip[1],new Set());
+    nameModes.get(trip[1]).add(trip[2]);
   }
-  const routeModes=new Map();
-  for(const trip of data.trips)if(!routeModes.has(trip[1]))routeModes.set(trip[1],new Set());
-  for(const trip of data.trips)routeModes.get(trip[1]).add(trip[2]);
+  // The trips of a reported route: by route_id through the timetable's routes; else by name where it has one mode.
+  function routeTrips(route){
+    const known=data.routes?.[route];
+    if(known)return byRoute.get(known[1]+' '+known[0]) ?? [];
+    const modes=nameModes.get(String(route));
+    return modes?.size===1 ? byRoute.get([...modes][0]+' '+route) ?? [] : [];
+  }
   let feed=null,feedAt=-Infinity,error=null,timer=null,matched=new Map(),modes=new Set(),lastClock=null;
   const shown=new Map();  // trip id -> delay drawn now (it eases toward the matched delay)
   let previous=new Map();  // vehicle id -> trip id of the last match: kept while it still fits
@@ -106,9 +118,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       const kept=!hit && v.id!=null && index.byId.get(previous.get(v.id));
       if(kept){hit=nearest([kept],v,observed,window);if(hit)hit.byRoute=true,hit.kept=true;}
       if(!hit && v.route!=null){
-        const candidates=[];
-        for(const mode of routeModes.get(String(v.route)) ?? [])candidates.push(...byRoute.get(mode+' '+v.route) ?? []);
-        hit=nearest(candidates,v,observed,window);
+        hit=nearest(routeTrips(v.route),v,observed,window);
         if(hit)hit.byRoute=true;
       }
       if(hit)claims.push({...hit,vehicle:v});
@@ -125,9 +135,15 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
     previous=new Map([...result].filter(([,c])=>c.vehicle.id!=null).map(([id,c])=>[c.vehicle.id,id]));
     return result;
   }
+  function request(){
+    const box=area?.();
+    if(!box?.every(Number.isFinite))return url;
+    const out=[Math.floor(box[0]*100)/100,Math.floor(box[1]*100)/100,Math.ceil(box[2]*100)/100,Math.ceil(box[3]*100)/100];
+    return url+(url.includes('?')?'&':'?')+'bbox='+out.map(v=>v.toFixed(2)).join(',');
+  }
   async function poll(){
     try{
-      const r=await fetchImpl(url,{cache:'no-store'});
+      const r=await fetchImpl(request(),{cache:'no-store'});
       if(!r.ok)throw Error('Live vehicles: '+r.status);
       const json=await r.json();
       if(json.version!==1 || !Array.isArray(json.vehicles))throw Error('Live vehicles: unsupported feed');
@@ -159,7 +175,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
   return {
     start(){if(!timer && url && fetchImpl){poll();timer=setInterval(poll,interval);}return this;},
     stop(){clearInterval(timer);timer=null;},
-    poll,match,
+    poll,match,request,
     get active(){return fresh();},
     get error(){return error;},
     get feed(){return feed;},
@@ -169,7 +185,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
     roster(roster,time){
       if(!fresh()){lastClock=time;return null;}
       const result=[];
-      for(const trip of roster)if(!modes.has(trip[2]))result.push({trip,time});
+      for(const trip of roster)if(!matched.has(trip[0]) && !(hideUnreported && modes.has(trip[2])))result.push({trip,time});
       for(const [id,c] of matched){
         const d=delay(id,time);
         const trip=index.byId.get(id)??c.trip;

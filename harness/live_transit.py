@@ -132,10 +132,16 @@ def service(path, checksum, day, url, terms):
         if t.get("block_id"):
             row.append(blocks[t["block_id"]])
         timetable.append(row)
+    # GTFS route_id -> [name, mode] of the routes with trips here. Trip rows carry the route's name and mode, which a
+    # live feed's route_id does not equal (vilnius_nightbus_N1 against N1) and a name alone may not identify: the same
+    # number can be a bus and a trolleybus line (game/src/transit-live.js).
+    used = {(row[1], row[2]) for row in timetable}
+    route_table = {key: list(value) for key, value in sorted(routes.items()) if value in used}
     return dict(
         version=1,
         date=day,
         source=dict(url=url, sha256=checksum, terms=terms, crs="EPSG:4326"),
+        routes=route_table,
         shapes=geometry,
         stops=stops,
         patterns=patterns,
