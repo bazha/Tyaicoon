@@ -2182,7 +2182,9 @@ async function loadViewer(data, baseUrl) {
       if (sel.type === 'stop') {
         const lookup = lookupOf(), at = sel.feature?.geometry?.coordinates, name = props.name;
         const platformId = env.thing?.stop?.value?.stop ?? props.gtfsId;
-        if (lookup && (name || platformId) && Array.isArray(at)) env.transit = lookup.atStop(name, at[0], at[1], env.seconds, 4, platformId);
+        // Live delays (transit-live.js) give predicted times on the board while the feed is fresh and the clock live.
+        const delayOf = scheduled?.live ? id => scheduled.live.delayOf(id) : null;
+        if (lookup && (name || platformId) && Array.isArray(at)) env.transit = lookup.atStop(name, at[0], at[1], env.seconds, 4, platformId, delayOf);
       }
     }
     if (fc.city?.cards && (sel.type === 'vehicle' || sel.type === 'stop')) {

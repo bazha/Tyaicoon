@@ -5,8 +5,9 @@
 // ORIGINS (comma-separated allowed origins, or *), ATTRIBUTION (the feed's licence line, passed on unchanged),
 // ROUTE_PATTERN (optional: a regular expression whose first group takes the route from the trip id, for feeds that
 // leave route_id empty).
-// Output: {version:1,time,source,attribution,vehicles:[{id,trip,route,lat,lon,bearing,speed,time}]}; time in Unix
-// seconds, speed in m/s, bearing in degrees clockwise from north, as GTFS-RT defines them.
+// Output: {version:1,time,source,attribution,bbox,vehicles:[{id,label,trip,start,route,lat,lon,bearing,speed,time}]}; time in
+// Unix seconds, start in seconds of the service day, speed in m/s, bearing in degrees clockwise from north, as GTFS-RT
+// defines them. A city adapter may add `delay` (seconds late, as the operator reports it; negative is early).
 
 function reader(bytes){
   let at=0;
@@ -32,7 +33,7 @@ function message(bytes,fields){
   }
   return out;
 }
-const TRIP={1:['trip','string'],3:['date','string'],5:['route','string']};
+const TRIP={1:['trip','string'],2:['startTime','string'],3:['date','string'],5:['route','string']};
 const POSITION={1:['lat','float'],2:['lon','float'],3:['bearing','float'],5:['speed','float']};
 const VEHICLE_ID={1:['id','string'],2:['label','string']};
 const VEHICLE={1:['trip','message',TRIP],2:['position','message',POSITION],5:['time','int'],8:['vehicle','message',VEHICLE_ID]};
@@ -45,7 +46,9 @@ export function decode(bytes,[west,south,east,north],routePattern=null){
     const v=e.vehicle,p=v?.position;
     if(!p || p.lon<west || p.lon>east || p.lat<south || p.lat>north)continue;
     const route=v.trip?.route || (routePattern && v.trip?.trip ? routePattern.exec(v.trip.trip)?.[1] : undefined);
-    vehicles.push({id:v.vehicle?.id ?? e.id,label:v.vehicle?.label,trip:v.trip?.trip,route,
+    // TripDescriptor.start_time "HH:MM:SS" (may exceed 24:00) as seconds of the service day: the trip under way.
+    const start=/^\d+:\d\d:\d\d$/.test(v.trip?.startTime ?? '') ? v.trip.startTime.split(':').reduce((t,x)=>t*60+ +x,0) : undefined;
+    vehicles.push({id:v.vehicle?.id ?? e.id,label:v.vehicle?.label,trip:v.trip?.trip,start,route,
       lat:+p.lat.toFixed(6),lon:+p.lon.toFixed(6),bearing:p.bearing==null?undefined:Math.round(p.bearing),
       speed:p.speed==null?undefined:+p.speed.toFixed(1),time:v.time});
   }

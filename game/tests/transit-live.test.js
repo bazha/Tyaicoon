@@ -171,3 +171,63 @@ test('a feed naming the next trip of a vehicle still on its current one matches 
   assert.deepEqual([...m.keys()],['run1']);
   assert.ok(Math.abs(m.get('run1').delay)<2);
 });
+
+// Offline example (tests/fixtures/live-night-line.json): the fictional night line N9, whose 23:50 trip runs past
+// midnight, reported at 00:05 with the operator's delay and the trip's start.
+import fs from 'node:fs';
+import {continuousService} from '../src/transit-service.js';
+import {createTransitLookup} from '../src/hud/transit-lookup.js';
+const night=JSON.parse(fs.readFileSync(new URL('./fixtures/live-night-line.json',import.meta.url)));
+function nightLine(vehicles,seconds=300){
+  const data=continuousService(night.timetable);
+  const index={data,byId:new Map(data.trips.map(t=>[t[0],t]))};
+  const at=Date.UTC(2026,11,20,22,0)+seconds*1000;  // 00:00 in Vilnius (UTC+2) plus `seconds`
+  const feed={...night.feed,time:at/1000,vehicles:vehicles.map(v=>({...v,time:at/1000}))};
+  const live=liveTransit({url:'x',index,clock:{live:true,seconds:()=>seconds},now:()=>at,fetchImpl:async()=>({ok:true,json:async()=>feed})});
+  return {data,live};
+}
+
+test('night line: a trip that crosses midnight takes the delay its operator reports after midnight', async () => {
+  const {live}=nightLine(night.feed.vehicles);
+  await live.poll();
+  const [[id,c]]=[...live.matched];
+  assert.equal(id,'previous-day:2026-12-20:N9:2350');
+  assert.equal(c.reported,true);
+  assert.equal(c.delay,120);
+  assert.ok(Math.abs(c.derivedDelay-120)<2,'the position agrees: '+c.derivedDelay);
+  assert.match(live.describe(id).text,/2 min late · delay reported by the operator/);
+});
+
+test('night line: a reported delay the position contradicts gives way to the position', async () => {
+  const {live}=nightLine([{...night.feed.vehicles[0],delay:900}]);
+  await live.poll();
+  const c=live.matched.get('previous-day:2026-12-20:N9:2350');
+  assert.equal(c.reported,undefined);
+  assert.ok(Math.abs(c.delay-120)<2);
+  assert.equal(c.reportedDelay,900);
+});
+
+test('night line: the reported start picks the trip under way when the feed names the next one', async () => {
+  const blockData=night.timetable.trips.map(t=>t[0]);
+  assert.deepEqual(blockData,['2026-12-20:N9:2350','2026-12-20:N9:0020']);  // one vehicle: block 0
+  const {live}=nightLine([{...night.feed.vehicles[0],trip:'N9:0020'}]);
+  await live.poll();
+  assert.deepEqual([...live.matched.keys()],['previous-day:2026-12-20:N9:2350']);
+});
+
+test('night line: the stop board shows the predicted time beside the scheduled one, and keeps a late bus', async () => {
+  // At 00:11 the 23:50 trip is due at Market at 00:10:00 scheduled, 00:12:00 predicted: past its scheduled time, still to come.
+  const {data,live}=nightLine([{...night.feed.vehicles[0],lat:54.68,lon:25.28+(1000+1000*520/580)/(111320*Math.cos(54.68*Math.PI/180)),delay:120}],660);  // where the schedule puts it at 00:09
+  await live.poll();
+  const [name,lon,lat]=data.stops['n9-c'];
+  const board=createTransitLookup(data).atStop(name,lon,lat,660,4,'n9-c',id=>live.delayOf(id));
+  const first=board.next[0];
+  assert.equal(first.tripId,'previous-day:2026-12-20:N9:2350');
+  assert.equal(first.time,'00:10');
+  assert.equal(first.expected,'00:12');
+  const {departureTime}=await import('../src/hud/transit-lookup.js');
+  assert.equal(departureTime(first),'00:12 (sched. 00:10)');
+  assert.equal(departureTime(board.next[1]),'00:40','the next trip has no report: scheduled only');
+  // Without live delays the late bus has left the board.
+  assert.equal(createTransitLookup(data).atStop(name,lon,lat,660,4,'n9-c').next[0].time,'00:40');
+});
