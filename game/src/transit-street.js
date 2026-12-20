@@ -2,7 +2,7 @@ import {Matrix4,Vector3} from 'three';
 import {vehicleTemplate} from './vehicle-fleet.js';
 import {transitControls} from './transit-controls.js';
 import {readService,transitRosterWithTraffic,transitStateWithTraffic} from './transit-service.js';
-import {bodyFootprints,transitFootprints,transitRig} from './transit-footprints.js';
+import {transitFootprints,transitRig} from './transit-footprints.js';
 import {createTrafficLod,projectedTrafficLength} from './traffic-lod.js';
 import {pointInRings} from './hydrography.js';
 import {registerWarmup} from './warmup.js';
@@ -13,10 +13,10 @@ import {liveTransit} from './transit-live.js';
 // the deck list is rebuilt when tiles arrive or leave, never per frame.
 // drawMetres, nearCapacity: device profile (vehicleDrawMetres, transitNearCapacity); repeatable: ?shots=1.
 export async function streetTransit({data,baseUrl,scene,model,roads,camera,controls,clock,traffic,streaming,trafficDisplayTime,
-  drawMetres=3000,nearCapacity=16,repeatable=false,follow=false,realtime=null,liveMinInterval=0}) {
+  drawMetres=3000,nearCapacity=16,repeatable=false,follow=false,realtime=null,transitFetch,liveMinInterval=0}) {
   // Shader warm-up (warmup.js): paint, sign and body programs of every model, compiled at idle.
   for (const spec of data.liveTransit.models ?? []) registerWarmup('transit '+spec.id,()=>vehicleTemplate(spec,{display:'0  Warm-up'}).root);
-  const ref=data.liveTransit, index=await readService(ref,baseUrl,traffic,{follow,repeatable});
+  const ref=data.liveTransit;
   // Live vehicles (transit-live.js, docs/LIVE_TRANSIT.md): scene.liveTransit.realtime; off in captures (repeatable).
   // Only the box around the camera target within the vehicle draw distance is asked for; a device profile may poll
   // less often (liveTransitMinInterval, seconds).
@@ -26,13 +26,31 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     const dLon=drawMetres/(111320*Math.cos(lat*Math.PI/180)),dLat=drawMetres/111132;
     return [lon-dLon,lat-dLat,lon+dLon,lat+dLat];
   };
-  const live=realtime?.url && !repeatable ? liveTransit({url:new URL(realtime.url,new URL(baseUrl,location.href)).href,index,clock,
-    interval:Math.max(realtime.interval??15,liveMinInterval)*1000,hideUnreported:Boolean(realtime.hideUnreported),area:areaAround}).start() : null;
-  const panel=transitControls(index,ref,clock,null,(trip,time)=>transitStateWithTraffic(index,trip,time,traffic));
+  const openFeed = index => liveTransit({fetchImpl:transitFetch?.(realtime),url:new URL(realtime.url,new URL(baseUrl,location.href)).href,index,clock,
+    interval:Math.max(realtime.interval??15,liveMinInterval)*1000,hideUnreported:Boolean(realtime.hideUnreported),area:areaAround});
+  let live=null, sharedDelays='';
+  const enabled = realtime?.url && !repeatable;
+  const beforeAttach = async index => {
+    if (!enabled || !clock.live) return;
+    live=openFeed(index);
+    // Bound the startup wait. An unavailable source must leave the scheduled fleet playable.
+    await live.poll(AbortSignal.timeout(2000));
+    const time=clock.seconds();
+    shareLiveDelays(live.roster([],time) ?? [],time);
+  };
+  const index=await readService(ref,baseUrl,traffic,{follow,repeatable,beforeAttach});
+  if(index.follow)index.follow.options.laneSequences=traffic?.bubbleLanePaths;
+  if(live)live.start(false);
+  else if(enabled)live=openFeed(index).start();
+  // The followed vehicle is the one drawn: a reported trip at its live delay.
+  const panel=transitControls(index,ref,clock,null,(trip,time)=>{
+    const delay=live?.shownDelay(trip[0]);
+    return delay==null ? transitStateWithTraffic(index,trip,time,traffic) : transitStateWithTraffic(index,trip,time-delay,traffic,time);
+  });
   const assets=new Map(), focus=new Vector3();
   const deckList=()=>(typeof roads==='function'?roads():roads).filter(f=>f.properties.deck_axis && f.geometry.type==='Polygon');
   let decks=deckList();
-  streaming?.onChange(()=>{decks=deckList();lastTime=undefined;});
+
   const elevation=(xy,x,z,lane)=>{
     const mapped=lane?.deck && model.roadDecks.get(lane.deck);
     if(mapped)return mapped(x,z);
@@ -43,6 +61,8 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
   let lastTrafficRevision=-1,lastFollow,lastTime,lastVehicleTime,lastTargetX,lastTargetZ,lastNight,lastEyeX,lastEyeY,lastEyeZ,rendered=new Set(),footprints=[];
   // Route shape bounds in scene metres, per shape, computed once (docs/MUNICIPAL.md: no per-frame work
   // for vehicles that cannot be in view). The margin covers the curb offset of a bus from its shape.
+  // Streaming changes invalidate the render cache, not the timestamp of the last valid pose.
+  streaming?.onChange(()=>{decks=deckList();lastTrafficRevision=-1;});
   const shapeBounds=new Map();
   function routeNear(trip,tx,tz,reach) {
     const key=index.data.patterns[trip[4]]?.shape, shape=index.data.shapes?.[key];
@@ -69,15 +89,28 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     const {trip,spec,state:live} = current, reported=current.live?realtimeFeed.describe(id):null;
     return {id:'trip-'+id,properties:{kind:trip[2],name:trip[1]+' · '+trip[3],nextStopId:live.nextStop,inspectionRows:{
       Route:trip[1],Destination:trip[3],'Next stop':index.data.stops[live.nextStop]?.[0],
-      Vehicle:spec.name,'Service date':index.data.date,
+      Vehicle:spec.name,'Service date':id.startsWith('previous-day:') ? index.data.previousServiceDate ?? index.data.date : index.data.date,
       'Operating state':live.trafficYielding?'Waiting for road traffic':live.stopped?'At stop':'Travelling',
       ...(reported?{...(reported.vehicle!=null?{'Reported vehicle':reported.vehicle}:{}),Source:realtimeSource()}:{}),
       Evidence:reported?reported.text+' · drawn on its scheduled path':'Scheduled GTFS trip · simulated position and vehicle assignment'}}};
   }
-  const far=createTrafficLod({scene,capacity:256,inspect:readTrip}), farDetailMetres=500, fullModelPixels=48;
+  const far=createTrafficLod({scene,capacity:512,inspect:readTrip}), farDetailMetres=500, fullModelPixels=48;
   const farSpec=new Map(), formOf=new Map();  // formOf: trip id -> the form it was drawn in last ('model', 'box', 'speck')
   let drawnStates=[],drawnIds=new Set(),lastStats=null;
   const position=new Vector3(),viewPoint=new Vector3(),boxMatrix=new Matrix4();
+  // The live delays of the reported trips go to the lane simulation (whole seconds, only when they change), so the
+  // cars of the bubble queue behind the bus where it is drawn; none once the feed has expired.
+  function shareLiveDelays(rows,time){
+    if(!traffic?.setLiveDelays)return;
+    const entries=[];
+    for(const row of rows)if(row.live){
+      const delay=Math.round(time-row.time);
+      if(delay)entries.push([row.trip[0],delay]);
+    }
+    const key=entries.map(e=>e.join(':')).join(',');
+    if(key===sharedDelays)return;
+    sharedDelays=key;traffic.setLiveDelays(entries);
+  }
   function tick(now) {
 
     const clockTime=clock.seconds(),vehicleTime=trafficDisplayTime?.()??clockTime;
@@ -121,13 +154,16 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     const roster=[...shownRoster.filter(simulatedTrip),...active.filter(trip=>!simulatedTrip(trip))];
     // With a fresh live feed: reported vehicles at their delay, and the timetable only for modes it does not report.
     const rows=live?.roster(roster,time) ?? roster.map(trip=>({trip}));
+    shareLiveDelays(rows,time);
     for (const {trip,time:liveTime,live:reported} of rows) {
       if (!routeNear(trip,eye.x,eye.z,reach) && !index.follow?.betweenTrips(trip)) continue;
       const simulated=!reported && simulatedTrip(trip);
       // Not drawn until the snapshots carry it (startup, or a trip that has just begun).
       if (simulated && !traffic.transitPose(trip[0],vehicleTime)) continue;
       const tripTime=reported?liveTime:simulated?vehicleTime:time;
-      const state=transitStateWithTraffic(index,trip,tripTime,simulated || traffic?.bubbleLanePaths ? traffic : null);
+      // A reported trip on the bubble's lanes: its snapshots are at the simulation's time, which runs it late too.
+      const state=transitStateWithTraffic(index,trip,tripTime,simulated || traffic?.bubbleLanePaths ? traffic : null,
+        reported?time:tripTime);
       if (!state?.xy) continue;
       const [lon,lat]=state.xy;
       if (lon<west || lon>east || lat<south || lat>north) continue;
@@ -175,25 +211,14 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
         keep.add(id);
         asset.root.visible=true;
       } else if (asset) asset.root.visible=false;
-      // A distant box needs only the planned position and heading: no articulation, slope or footprints.
-      if (!full && distance>farDetailMetres) {
-        const [bx,bz]=model.project(state.xy);
-        boxMatrix.makeRotationY(state.xy[2]).setPosition(bx,elevation(state.xy,bx,bz,state.alignedLane)+.43,bz);
-        let box=farSpec.get(spec);
-        if (!box) farSpec.set(spec,box={...spec,body:'bus',height:spec.height??3.15});
-        far.place({id,spec:box,matrix:boxMatrix,paint:spec.paint,night,braking:state.braking,indicator:state.indicator,seconds:tripTime,speck});
-        const by=elevation(state.xy,bx,bz,state.alignedLane);
-        // The same sections as transitFootprints (unbent): the reference point does not move at farDetailMetres.
-        for (const section of bodyFootprints({x:bx,z:bz,yaw:state.xy[2],length:spec.length,width:spec.width??2.55,id,
-          speed:state.speed,joint:spec.joint})) drawn.push({...section,t:tripTime,y:by});
-        continue;
-      }
+      // Every detail level uses the same axle-derived reference point.
       const rig=transitRig(state,spec),yaw=rig.xy[2];
       const [rootX,rootZ]=model.project(rig.xy);
       const rootY=elevation(rig.xy,rootX,rootZ,state.boardingLane??state.alignedLane)+.48;
       const rear=rig.tailAxle;
       const [rx,rz]=model.project(rear);
       const slope=Math.atan2(rootY-.48-elevation(rear,rx,rz),Math.max(1,Math.hypot(rootX-rx,rootZ-rz)));
+      const sections=transitFootprints({...state,rig},spec,model.project);
       if (full) {
         asset.displayState=state;
         asset.root.position.set(rootX,rootY,rootZ);
@@ -210,13 +235,16 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
       } else {
         let box=farSpec.get(spec);
         if (!box) farSpec.set(spec,box={...spec,body:'bus',height:spec.height??3.15});
-        // far.place puts the box .43 m below the matrix origin (the car lamp height of road traffic). Boxes stand at
-        // the planned position near and far alike.
-        const [bx,bz]=model.project(state.xy);
-        boxMatrix.makeRotationY(state.xy[2]).setPosition(bx,elevation(state.xy,bx,bz,state.alignedLane)+.43,bz);
-        far.place({id,spec:box,matrix:boxMatrix,paint:spec.paint,night,braking:state.braking,indicator:state.indicator,seconds:tripTime,speck});
+        for(const section of sections){
+          const angle=Math.atan2(-section.dz,section.dx);
+          const y=rootY-.05+(section.x-rootX)*Math.cos(yaw)*Math.tan(slope)-
+            (section.z-rootZ)*Math.sin(yaw)*Math.tan(slope);
+          boxMatrix.makeRotationY(angle).setPosition(section.x,y,section.z);
+          far.place({id,spec:{...box,length:section.length},matrix:boxMatrix,paint:spec.paint,night,
+            braking:state.braking,indicator:state.indicator,seconds:tripTime,speck});
+        }
       }
-      for(const section of transitFootprints({...state,rig},spec,model.project)){
+      for(const section of sections){
         drawn.push({...section,t:tripTime,y:rootY-.48+(section.x-rootX)*Math.cos(yaw)*Math.tan(slope)
           -(section.z-rootZ)*Math.sin(yaw)*Math.tan(slope)});
       }
@@ -257,7 +285,8 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     const trip=index.byId.get(id);
     if(!trip || !Number.isFinite(lastVehicleTime))return null;
     const simulated=Boolean(traffic?.runsTrip?.(id)), at=simulated?lastVehicleTime:lastTime;
-    const state=transitStateWithTraffic(index,trip,at,simulated || traffic?.bubbleLanePaths ? traffic : null);
+    const delay=live?.shownDelay(id) ?? 0;
+    const state=transitStateWithTraffic(index,trip,at-delay,simulated || traffic?.bubbleLanePaths ? traffic : null,at);
     return state?.xy ? {time:at,meter:state.meter,speed:state.speed,xy:state.xy,stopped:state.stopped,simulated,
       mode:trip[2],drawn:rendered.has(id)} : null;
   };

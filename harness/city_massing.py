@@ -113,6 +113,7 @@ def footprints(context, s, args):
 
     from .city_footprints import CLASS_OF_METHOD, detail_buildings, merge, osm_height, register_storeys
     from .landmark_generic import massing_proxy
+    from .ordinary_defaults import load as load_defaults
 
     frame = city_frame_of(context.config)
     osm = s["_osm"]
@@ -126,9 +127,10 @@ def footprints(context, s, args):
     if atlas.is_dir() and (atlas / "scene.json").is_file():
         details, bboxes, targets, scene_files, duplicates = detail_buildings(atlas, frame)
     kept = merge(osm, details, bboxes, frame)
+    ordinary = load_defaults(context)
     out = []
     for record in kept:
-        height, status, method, cls = osm_height(record, register_of[id(record)])
+        height, status, method, cls = osm_height(record, register_of[id(record)], ordinary)
         out.append(
             dict(
                 id=record["id"],
@@ -289,7 +291,7 @@ def classify(context, s, args):
                 record["id"],
             )
         family, roof = fabric["family"], fabric["roof"]
-        roof_hex, finish, roof_status = roof_color(props, family, roof, record["id"])
+        roof_hex, finish, roof_status = roof_color(dict(props, fabric=fabric), family, roof, record["id"])
         # The fabric record is read for a variant's `wall_color` (Derived); a mapped colour (Observed) still wins.
         wall_hex, wall_status = wall_color(dict(props, fabric=fabric), family, record["id"])
         # A chosen colour is paint; the far mass shows the facade's average (city_classify.far_tone). A mapped or

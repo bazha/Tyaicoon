@@ -282,6 +282,26 @@ class AllowList(unittest.TestCase):
         self.assertEqual(tiles.merge(render, rest), props)
 
 
+class VariantLook(unittest.TestCase):
+    """What the game draws up close is read from the render file only, so a look that a fabric variant or the city
+    defaults chose has to be on the render side of the split."""
+
+    def test_a_variants_wall_colour_reaches_the_render_file(self):
+        feature = dict(
+            type="Feature",
+            id="way/1",
+            geometry=dict(type="Point", coordinates=[0, 0]),
+            properties=dict(
+                height_m=9,
+                fabric=dict(family="shopfront", roof="hipped", context="mixed", rule="variant-row", wall_color="#c46a4f"),
+            ),
+        )
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertEqual(render["properties"]["fabric"], dict(family="shopfront", roof="hipped", wall_color="#c46a4f"))
+        self.assertEqual(rest["properties"]["fabric"], dict(context="mixed", rule="variant-row"))
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+
 class AirfieldLightRows(unittest.TestCase):
     """The `airfield_lights` layer is compact rows, owned by the square the light stands in (docs/SCENES.md)."""
 

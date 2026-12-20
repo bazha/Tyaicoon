@@ -153,7 +153,7 @@ function buildingHeader(c) {
 // --- Stop ---------------------------------------------------------------------------------------------------------------------
 function stopLines(c) {
   const t = c.thing ?? {}, thing = [], place = [];
-  if (!t.stop) return {thing, place};          // no match in the timetable: place lines only (and the city line)
+  if (!t.stop && !c.transit?.next?.length) return {thing, place};          // no match in the timetable: place lines only (and the city line)
   const routes = val(t.routes) ?? {}, live = c.transit;
   const tt = sceneFact('Derived', 'gtfs', c.serviceDate ?? t.stop?.date);
   if (live?.next?.length) {
@@ -379,7 +379,9 @@ export function buildDetails(sel) {
   const headerMark = marks[0];
   cited.forEach((l, i) => { l.mark = marks[i + 1]; });
   const sayNow = sel.type === 'vehicle' || (sel.type === 'stop' && thing.some(l => l.id === 'next' || l.id === 'discover-due'));
-  const note = sayNow ? `Follows the timetable for ${dateText(sel.serviceDate) || 'the service date'}, not a live position.` : null;
+  const prediction = c.predicted || c.transit?.next?.some(d => d.expected != null || d.cancelled);
+  const observation = c.observedTime ? 'Last report at '+c.observedTime+'. ' : '';
+  const note = sayNow && prediction ? observation+'Predictions use operator reports. Vehicle movement is simulated.' : sayNow ? `Follows the timetable for ${dateText(sel.serviceDate) || 'the service date'}, not a live position.` : null;
   const outbuilding = Boolean(val(c.thing?.outbuilding));
 
   // A stop's kind from the modes that call there: "Bus and trolleybus stop".

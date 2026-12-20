@@ -279,6 +279,10 @@ async function defaultFetchJson(url, signal) {
   return response.json();
 }
 
+// A long street belongs to one tile and can run far beyond its square. Within this distance of the eye, a tile is
+// wanted for what it reaches as well; from farther away the missing end of a street is too small to load a tile for.
+const REACH_M = 250;
+
 // A street or building can extend well outside its owner cell. On a phone, merging a distant
 // parent just to discover that it must immediately split can exhaust the page during a reload.
 // Predict that split from the manifest at datum height. Keep the original frustum, priority and
@@ -316,6 +320,8 @@ export function flightLead(previous, target, time, frame) {
   }
   return state;
 }
+
+const FAILED_TRIES = 6;  // a weak connection drops the same tile more than once
 
 // options: manifest, baseUrl (scene.json URL), builder ({build(render, {signal})}), parent (THREE.Object3D),
 // budgetBytes (default 1 GB), maxFetches (6), fetchJson(url, signal), onChange(event), frame (sceneFrame).
@@ -364,8 +370,10 @@ export function createTileManager(options) {
   const keepPostedMerges = options.keepPostedMerges ?? true;
   const prefetchHeldParents = options.prefetchHeldParents ?? false;
   // retryFailedMs: a tile whose fetch or build failed (a worker killed for memory, a dropped connection) is tried
-  // once more after this long; a second failure leaves it to the base layer for the rest of the load.
+  // again after this long, then after twice as long each time, at most FAILED_TRIES times.
   const retryFailedMs = options.retryFailedMs ?? 3000;
+  const retryTimers = new Set();
+  let disposed = false;
   // onEvent({type, key, ...}): tile starts, builds, unloads and ceiling holds, for the flight recorder.
   const onEvent = options.onEvent ?? null;
   let budgetBytes = options.budgetBytes ?? 1024 ** 3;
@@ -443,7 +451,12 @@ export function createTileManager(options) {
     const [x0, z0, x1, z1] = tileSquare(frame, entry);
     const box = new THREE.Box3(new THREE.Vector3(x0, UNBUILT_Y[0], z0), new THREE.Vector3(x1, UNBUILT_Y[1], z1));
     const key = tileKey(entry.column ?? 0, entry.row ?? 0);
-    records.set(key, {key, entry, column: entry.column ?? 0, row: entry.row ?? 0, square: [x0, z0, x1, z1],
+    const reachBox = parentContentBox([{entry}], frame);
+    if (reachBox) {
+      reachBox.min.y = UNBUILT_Y[0];
+      reachBox.max.y = UNBUILT_Y[1];
+    }
+    records.set(key, {key, reachBox, entry, column: entry.column ?? 0, row: entry.row ?? 0, square: [x0, z0, x1, z1],
       defaultBox: box, box, state: 'idle', wanted: false, lastWanted: -Infinity, lastWantedAt: -Infinity, controller: null, result: null,
       bytes: 0, ids: null});
   }
@@ -461,8 +474,10 @@ export function createTileManager(options) {
       const leaves = node.leaves.map(entry => records.get(nodeKey(0, entry.column ?? 0, entry.row ?? 0)));
       const box = new THREE.Box3();
       for (const leaf of leaves) box.union(leaf.defaultBox);
+      const reachBox = new THREE.Box3();
+      for (const leaf of leaves) if (leaf.reachBox) reachBox.union(leaf.reachBox);
       const square = [box.min.x, box.min.z, box.max.x, box.max.z];
-      records.set(node.key, {key: node.key, node, entry: {parent: true, level: node.level, column: node.column, row: node.row, leaves: node.leaves},
+      records.set(node.key, {key: node.key, reachBox, node, entry: {parent: true, level: node.level, column: node.column, row: node.row, leaves: node.leaves},
         contentBox: ceilingBytes < Infinity && node.level <= maxParentLevel && !globalThis.__bisect?.has('noContentBounds')
           ? parentContentBox(leaves, frame) : null,
         column: node.column, row: node.row, level: node.level, square, defaultBox: box, box: box.clone(), state: 'idle', wanted: false,
@@ -827,6 +842,7 @@ export function createTileManager(options) {
         display(clock());
         options.onPrepared?.(record);
       }
+      record.retries = 0;  // it arrived: a later visit has all its tries again
       // Load profile (DevTools performance panel, review scripts): request to shown, with the builder's timings.
       try {
         measureStream(`tile ${record.key}`, {start: started, end: performance.now(), detail: {...result.timings}});
@@ -847,14 +863,17 @@ export function createTileManager(options) {
         record.state = 'failed';
         stats.failed++;
         console.error(error);
-        if (!record.retried) {
-          record.retried = true;
-          setTimeout(() => {
-            if (record.state !== 'failed') return;
+        record.retries = (record.retries ?? 0) + 1;
+        if (!disposed && record.retries <= FAILED_TRIES) {
+          const timer = setTimeout(() => {
+            retryTimers.delete(timer);
+            if (disposed || record.state !== 'failed') return;
             record.state = 'idle';
             stats.retried++;
             pump();
-          }, retryFailedMs).unref?.();
+          }, retryFailedMs * 2 ** (record.retries - 1));
+          timer.unref?.();
+          retryTimers.add(timer);
         }
       }
     } finally {
@@ -870,6 +889,7 @@ export function createTileManager(options) {
   }
 
   function pump() {
+    if (disposed) return;
     let parentBuilds = 0, heavyBuilds = 0;
     if (maxParentBuilds !== Infinity || maxHeavyBuilds !== Infinity) {
       for (const record of pendingBuilds) {
@@ -1200,11 +1220,14 @@ export function createTileManager(options) {
     const height = camera.userData.viewportHeight ?? (globalThis.innerHeight ?? 1000) * (globalThis.devicePixelRatio ?? 1);
     const scale = pixelScale(height, camera.fov);
     const inView = box => box.distanceToPoint(camera.position) <= loadRadius && frustum.intersectsBox(box);
+    const reaches = record => record.reachBox && record.reachBox.distanceToPoint(camera.position) <= Math.min(REACH_M, loadRadius)
+      && frustum.intersectsBox(record.reachBox);
     // Skipping the merge leaves a parent with only its grid box. A measured child (for example
     // a river path) can reach into a close-up even when that entire grid box is offscreen.
     function visible(node) {
       const record = records.get(node.key);
       if (inView(record.box)) return true;
+      if (reaches(record) && (!node.children.length || node.children.some(key => visible(tree.get(key))))) return true;
       return record.contentBox && !record.builtBefore && node.children.some(key => visible(tree.get(key)));
     }
     let nodes = selectNodes(tree, {
@@ -1212,6 +1235,8 @@ export function createTileManager(options) {
       distance: node => {
         const record = records.get(node.key);
         const distance = record.box.distanceToPoint(camera.position);
+        // A parent above the drawable level only leads to its children: near content must open it.
+        if (node.level > maxParentLevel && reaches(record)) return Math.min(distance, record.reachBox.distanceToPoint(camera.position));
         return record.contentBox && !record.builtBefore
           ? Math.min(distance, record.contentBox.distanceToPoint(camera.position)) : distance;
       },
@@ -1489,6 +1514,9 @@ export function createTileManager(options) {
       return mergeDetails(await props(record), feature, architecture);
     },
     dispose() {
+      disposed = true;
+      for (const timer of retryTimers) clearTimeout(timer);
+      retryTimers.clear();
       for (const record of records.values()) {
         record.controller?.abort();
         if (record.state === 'built') unload(record);

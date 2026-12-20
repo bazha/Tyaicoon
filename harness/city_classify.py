@@ -66,6 +66,8 @@ def roof_finish(props, family, roof, seed):
         return "tile"
     if finish.get("roof_material"):
         return "metal"
+    if chosen := (props.get("fabric") or {}).get("roof_finish"):  # the city's default roof finish of the family
+        return chosen
     if roof == "flat":
         return "felt"
     if family == "academic-court" or (family in {"plaster", "brick", "shopfront"} and (seed >> 12) % 6):

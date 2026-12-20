@@ -17,6 +17,7 @@ from .building_facts import metrics as facts_metrics
 from .building_form import FORMS, classify_forms
 from .building_form import thresholds as form_thresholds
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
+from .ordinary_defaults import DEFAULT_ROOFS, Defaults  # noqa: F401  (DEFAULT_ROOFS: the built-in roof of a family)
 
 RESIDENTIAL = {"apartments", "residential", "dormitory", "house", "detached", "terrace", "semidetached_house"}
 FAMILIES = ("plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront", "rendered")
@@ -28,17 +29,8 @@ ZONE_KEYS = {"context", "bbox", "polygon", "note", "source"}
 REVIEWED_KEYS = {"contexts", "allow", "note"}
 VARIANT_KEYS = {"family", "label", "palette", "roof", "reference"}
 BOUNDS = ("gte", "gt", "lte", "lt")
-# The roof an archetype gets when nothing maps one and no rule or variant names one. A shopfront is a small
-# commercial building with a flat roof, a rendered block has a flat roof with a parapet, and every family not listed
-# here is flat as well.
-DEFAULT_ROOFS = {
-    "timber": "gabled",
-    "brick": "gabled",
-    "plaster": "hipped",
-    "service": "shed",
-    "shopfront": "flat",
-    "rendered": "flat",
-}
+# A rule whose `roof` is this changes the family only: the roof is the one the fallback would have given.
+KEEP = "keep"
 BUILTIN_RULES = Path(__file__).with_name("fabric_rules.json")
 Rule = namedtuple("Rule", "id conditions family variant roof evidence review after")
 
@@ -110,7 +102,7 @@ def _compile_rule(rule, source, eras=(), variants=None, contexts=None, anchors=N
         raise ValueError(f"{where}: unknown variant {rule['variant']!r}")
     if rule.get("evidence") not in EVIDENCE:
         raise ValueError(f"{where}: evidence must be one of {', '.join(EVIDENCE)}")
-    if "roof" in rule:
+    if "roof" in rule and rule["roof"] != KEEP:
         _roof(rule["roof"], where)
     for key in ("reference", "note"):
         _text(rule.get(key), where, key)
@@ -320,6 +312,8 @@ class Profile:
         self.eras = self._eras(eras, source)
         self.thresholds = form_thresholds(document.get("forms"))
         self.variants = self._variants(document.get("variants", {}), source)
+        self.defaults = Defaults(document.get("defaults"), source)
+        self.builtin = self._with_fallback(self.builtin, source)
         self.zones = [_Zone(z, f"{source} zones[{i}]") for i, z in enumerate(document.get("zones", []))]
         self.disabled = self._disabled(document.get("disable_rules", []), source, self.builtin)
         areas = document.get("areas", {})
@@ -397,6 +391,24 @@ class Profile:
             for r in rules
             for c in r.conditions
         )
+
+    def _with_fallback(self, builtin, source):
+        """The built-in rules with the city's own ordinary building (`defaults.family` or `defaults.variant`) as the
+        rule that decides when nothing else does. It keeps the place and the `review` mark of the built-in fallback and
+        is named after what it decides, so that a scene never says brick of a building the city calls timber."""
+        named = self.defaults.variant or self.defaults.family
+        if not named:
+            return builtin
+        if self.defaults.variant and self.defaults.variant not in self.variants:
+            raise ValueError(f"{source} defaults: unknown variant {self.defaults.variant!r}")
+        index = next((i for i, rule in enumerate(builtin) if not rule.conditions), None)
+        if index is None:
+            raise ValueError(f"{source} defaults: family and variant change the built-in fallback, and builtin_rules is false")
+        old = builtin[index]
+        replaced = old._replace(
+            id=f"fallback-{named}", family=None if self.defaults.variant else self.defaults.family, variant=self.defaults.variant
+        )
+        return (*builtin[:index], replaced, *builtin[index + 1 :])
 
     @staticmethod
     def _reviewed(block, source, known):
@@ -573,6 +585,14 @@ class Profile:
             f"Add a rule whose when names the context, or list a rule under reviewed.allow"
         )
 
+    def _family_roof(self, family, height, context):
+        """The roof of a family when nothing maps one and no rule or variant names one: the city's own choice
+        (`defaults.roof`), else the built-in table. A brick or plaster building is flat from a height and in some
+        contexts (`defaults.flat_roof_from_m` and `flat_roof_contexts`, 21 m and the estate, market and office)."""
+        roof = self.defaults.roof_of(family)
+        return "flat" if self.defaults.flat_roof(family, height, context) else roof
+
+
     def decide(self, area, context, props, form=None, identifier=None, supplied=None, use_property=None):
         """The fabric record of a building. `supplied` are the facts a facts file gave it, merged by
         building_facts.Facts.match (a mapped fact still wins over a weaker supplied one). The evidence of the deciding
@@ -592,12 +612,23 @@ class Profile:
         variant = self.variants[rule.variant] if rule.variant else None
         family = variant["family"] if variant else rule.family
         height = props.get("height_m") or 0
-        roof = props.get("roof_shape") or rule.roof or (variant or {}).get("roof")
-        if not roof:
-            roof = DEFAULT_ROOFS.get(family, "flat")
-            if family in {"brick", "plaster"} and (height >= 21 or context in {"estate", "market", "office"}):
-                roof = "flat"
+        if rule.roof == KEEP:
+            # The rule changes the family and not the roof: the roof is what the fallback would have given.
+            held = self.variants[self.defaults.variant] if self.defaults.variant else None
+            roof = props.get("roof_shape") or (held or {}).get("roof")
+            roof = roof or self._family_roof((held or {}).get("family") or self.defaults.family or "brick", height, context)
+        else:
+            roof = props.get("roof_shape") or rule.roof or (variant or {}).get("roof")
+            roof = roof or self._family_roof(family, height, context)
         fabric = dict(family=family, context=context, roof=roof, rule=rule.id, evidence=evidence)
+        if self.defaults.declared:
+            # Only what the city declared is written, so a scene built without defaults is what it always was.
+            if not self.defaults.chimneys:
+                fabric["chimney"] = False
+            if finish := self.defaults.roof_finishes.get(family):
+                fabric["roof_finish"] = finish
+            if self.defaults.storey_declared:
+                fabric["storey_m"] = self.defaults.storey_height_m
         if winners and getattr(supplied, "traced", False) and (basis := _basis(rule, winners, facts["wall"])):
             fabric["basis"] = basis
         use, use_basis = use_with_basis(props, use_property)

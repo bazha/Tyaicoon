@@ -1,3 +1,4 @@
+import {collisionIndex,bodyOverlap} from './traffic-collisions.js';
 import {hourlyDensity} from './street-density.js';
 import {trafficRole,demandScale} from './traffic-demand.js';
 import {laneFootprintInterval} from './transit-footprints.js';
@@ -296,7 +297,7 @@ function movingGap(speed) {
 // The aggregate layer uses individually timed arrivals and desired speeds. Keep a
 // previously blocked car in its ordered lane queue until it can physically leave.
 // skip(path): a path to leave out entirely (its whole length is inside the lane network, which draws those roads);
-// include(x, z, id): whether a car at that point is wanted in the result (its queue is computed either way).
+// include(x, z, id, dx, dz): whether a car at that point is wanted in the result (its queue is computed either way).
 // outputRadius can restrict the returned cars while the full radius keeps the approach queues alive.
 // With an unlimited result, unsorted lets the caller sort only the cars it will draw.
 export function localTraffic(paths,time,x,z,radius,limit,options={}) {
@@ -438,7 +439,7 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
       const pose=pathPose(lane,m,scratch),dist=(pose.x-x)**2+(pose.z-z)**2;
       if(dist>radiusSquared)continue;
       const id=lane.key+':'+digits;
-      if(!include || include(pose.x,pose.z,id))
+      if(!include || include(pose.x,pose.z,id,pose.dx,pose.dz))
         result.push({id,x:pose.x,z:pose.z,dx:pose.dx,dz:pose.dz,deck:pose.deck,m,lane:lane.key,dist,speed,length,braking});
     }
     if(arrived && g<arrived.length){
@@ -534,7 +535,7 @@ function guestPose(lane,m,guest){
 function emit(lane,id,m,speed,length,braking,guest,view){
   const pose=guestPose(lane,m,guest);
   const dist=(pose.x-view.x)**2+(pose.z-view.z)**2;
-  if(dist<=view.radiusSquared && (!view.include || view.include(pose.x,pose.z,id)))
+  if(dist<=view.radiusSquared && (!view.include || view.include(pose.x,pose.z,id,pose.dx,pose.dz)))
     view.result.push({id,x:pose.x,z:pose.z,dx:pose.dx,dz:pose.dz,deck:pose.deck,m,lane:lane.key,dist,speed,length,braking});
 }
 // Over its last mergeLead metres the first car of a dropped lane changes into the neighbour lane's path where there is
@@ -587,4 +588,139 @@ function trafficBodyFromDraw(profile,draw) {
 }
 export function trafficBody(profile,id) {
   return trafficBodyFromDraw(profile,hash('body/'+id));
+}
+
+// Independent estimated paths can cross, or overlap the edge of the lane
+// simulation. Reserve the actual footprints in the local view, including the
+// last accepted positions of moving cars until their next step is clear.
+// Write the stop back to the queue so normal acceleration resumes from it.
+export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,history,time){
+  const lanes=pathIndex(paths), grid=collisionIndex(), flow=[];
+  const dt=time-(history?.crossingTime??-Infinity);
+  const previous=dt>=0 && dt<=1 ? history.crossings : null;
+  const accepted=history && new Map();
+  for(const body of obstacles)grid.add(body);
+  for(const car of cars){
+    if(!lanes.has(car.lane)){
+      grid.add(car);
+      // A lane car approaching the simulation boundary will still travel
+      // before it hands over. Do not seed an estimated car into its exit.
+      const lead=Math.min(18,car.speed*2);
+      if(lead>0)grid.add({id:car.id,x:car.x+car.dx*lead/2,z:car.z+car.dz*lead/2,
+        y:car.y,dx:car.dx,dz:car.dz,width:car.width,length:car.length+lead,ahead:2});
+      continue;
+    }
+    const spec=trafficBody(profile,car.id);
+    car.width=spec.width;
+    car.length=spec.length;
+    flow.push(car);
+  }
+  // The worker can supply several seconds of missing movement at once
+  // during startup. A newly arrived real body may occupy an estimated
+  // slot before the queue has ever seen it. Only invalidate such slots.
+  if(previous)for(const car of flow){
+    const old=previous.get(car.id);
+    if(!old || old.lane!==car.lane)continue;
+    for(let i=0,n=grid.query(old);i<n;i++){
+      const other=grid.hits[i];
+      if(other.ahead || Math.abs(old.y-other.y)>2.8 || bodyOverlap(old,other,0)<=0)continue;
+      previous.delete(car.id);
+      break;
+    }
+    if(previous.has(car.id))grid.add(old);
+  }
+  function blocked(body,seed,actualOnly=false){
+    for(let i=0,n=grid.query(body);i<n;i++){
+      const other=grid.hits[i];
+      if(Math.abs(body.y-other.y)>2.8)continue;
+      if(other.ahead && (actualOnly || !seed && body.dx*other.dx+body.dz*other.dz>.6))continue;
+      if(bodyOverlap(body,other)>0)return true;
+    }
+    return false;
+  }
+  // A stopped car at the start of a short continuation owns its space
+  // before an approaching car reaches the shared end. Metres along two
+  // different paths are not comparable at their join.
+  const ends=collisionIndex(), priority=new Set();
+  for(const car of flow){
+    const lane=lanes.get(car.lane);
+    if(lane.length-car.m<10)ends.add(car);
+  }
+  for(const car of flow){
+    if(car.m>=10)continue;
+    const lane=lanes.get(car.lane), start=pathPose(lane,0);
+    for(let i=0,n=ends.query(car,12);i<n;i++){
+      const other=ends.hits[i], approach=lanes.get(other.lane);
+      if(other.lane===car.lane || car.dx*other.dx+car.dz*other.dz<.7)continue;
+      const end=pathPose(approach,approach.length);
+      if(Math.hypot(start.x-end.x,start.z-end.z)<=5){
+        priority.add(car.lane);break;
+      }
+    }
+  }
+  // Prioritise whole paths to keep leaders ahead of their followers.
+  flow.sort((a,b)=>Number(priority.has(b.lane))-Number(priority.has(a.lane)) || b.m-a.m || (a.id<b.id?-1:1));
+  for(const car of flow){
+    const old=previous?.get(car.id), lane=lanes.get(car.lane);
+    const seed=old?.lane!==car.lane;
+    if(blocked(car,seed) || !seed && old.m>car.m){
+      const guest=history?.guests.get(car.lane)?.find(g=>g.id===car.id);
+      const entry=guest??history?.lanes.get(car.lane)?.get(Number(car.id.slice(car.id.lastIndexOf(':')+1)));
+      const original=car.m;
+      const place=m=>{
+        car.m=m;
+        Object.assign(car,guestPose(lane,m,guest));
+        car.y=elevation(car);
+      };
+      // A new queue may start inside an occupied junction. If there is
+      // no approach on this path, use its first unoccupied downstream slot.
+      const floor=seed ? Math.max(guest?.m0??0,original-40) : old.m;
+      let clear=false;
+      while(car.m>floor){
+        place(Math.max(floor,car.m-.5));
+        if(!blocked(car,seed)){clear=true;break;}
+      }
+      // A stateless seed may have advanced this car beyond its nominal slot.
+      // Keep that accepted position until the nominal trajectory catches up.
+      if(!seed && old.m>original && old.m<=lane.length)place(old.m);
+      if(!clear && seed){
+        for(let m=original+.5;m<=Math.min(original+40,lane.length);m+=.5){
+          place(m);
+          if(!blocked(car,true)){clear=true;break;}
+        }
+        // Forecast reservations can cover a short approach completely.
+        // Never prefer a predicted gap to clearance of an actual body.
+        if(!clear){
+          place(original);
+          if(blocked(car,false,true)){
+            for(let d=.5;d<=40 && !clear;d+=.5){
+              for(const m of [Math.max(floor,original-d),Math.min(lane.length,original+d)]){
+                place(m);
+                if(!blocked(car,false,true)){clear=true;break;}
+              }
+            }
+            // A late bus can displace an entire packed queue. Its tail
+            // can be more than 40 m from the displaced seed. Exhaust the
+            // available approach before accepting an occupied slot.
+            if(!clear){
+              const start=guest?.m0??0;
+              for(let m=floor;m>start;){
+                m=Math.max(start,m-.5);
+                place(m);
+                if(!blocked(car,false,true)){clear=true;break;}
+              }
+            }
+            if(!clear)place(original);
+          }
+        }
+      }
+      if(car.m!==original){
+        if(car.m<original || !seed && car.m===old.m){car.speed=0;car.braking=true;}
+        if(entry){entry.m=car.m;entry.speed=car.speed;entry.braking=car.braking;}
+      }
+    }
+    grid.add(car);
+    accepted?.set(car.id,car);
+  }
+  if(history){history.crossingTime=time;history.crossings=accepted;}
 }

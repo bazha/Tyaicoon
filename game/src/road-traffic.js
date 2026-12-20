@@ -1,7 +1,7 @@
 import {AdditiveBlending,CapsuleGeometry,Color,DynamicDrawUsage,InstancedMesh,Matrix4,MeshBasicMaterial,MeshStandardMaterial,Object3D,Vector3} from 'three';
 import {CarMotion, ROAD_TICK_MS, trafficWedge, uploadInstances} from './traffic-motion.js';
 import {fleetInstances,variation,vehicleTemplate} from './vehicle-fleet.js';
-import {buildTrafficLanes,trafficClock,localTraffic,trafficBody} from './road-flow.js';
+import {buildTrafficLanes,trafficClock,localTraffic,trafficBody,resolveFlowCrossings} from './road-flow.js';
 import {createTrafficLod, projectedTrafficLength} from './traffic-lod.js';
 import {selectTrafficIndices} from './traffic-presentation.js';
 import {registerWarmup} from './warmup.js';
@@ -295,7 +295,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
     // Horizontal reach of the draw distance from the eye's ground point.
     const height=Math.max(0,eye.y-model.elevation(eye.x,eye.z));
     const reach=Math.sqrt(Math.max(0,(1.1*limit3)**2-height**2));
-    let cars=[];
+    let cars=[], obstacles;
     if(enabled && (hasTransit || timeLapse)){
       if(laneCars){
         // One reused object per car (by worker number, or id in captures) and an affine map from the network frame
@@ -325,8 +325,8 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
       // showing newly seeded lane cars in the same space. Do not displace
       // an established lane car. Only inspect the strip during a handover.
       const arriving=new Set();
-      const showFlow=(x,z,id)=>{
-        const distance=simulation.bubbleDistance(model.unproject(x,z));
+      const showFlow=(x,z,id,dx,dz)=>{
+        const distance=(simulation.flowDistance??simulation.bubbleDistance)(model.unproject(x,z),dx,dz);
         if(repeatable || Math.abs(distance)>simulation.bubbleStep || !selectedTrafficIds.has(id))return distance>0;
         let nearby;
         for(const other of cars){
@@ -345,9 +345,10 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
       // Pixel-limited profiles use the unfiltered set for their far boundary.
       const filter=laneCars ? (simulation.inBubble ? showFlow : outsideLanes)
         : minPixels>0 ? null : trafficWedge(camera,screenMargin);
+      obstacles=vehicleFootprints();
       const flow=localTraffic(paths,at,eye.x,eye.z,1.4*reach,Infinity,{profile,history:repeatable?null:flowHistory,
         outputRadius:laneCars?1.4*reach:reach,unsorted:!laneCars,
-        bodies:vehicleFootprints(),elevation,skip:laneCars && !simulation.inBubble ? skipCovered : null,
+        bodies:obstacles,elevation,skip:laneCars && !simulation.inBubble ? skipCovered : null,
         include:filter});
       if(arriving.size)cars=cars.filter(c=>!arriving.has(c));
       for(const c of flow){
@@ -389,6 +390,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
         for(const i of chosen.sort((a,b)=>a-b)){keep.add(cars[i].id);kept.push(cars[i]);}
       }
       cars=kept;
+      resolveFlowCrossings(paths,cars,obstacles,profile,elevation,repeatable?null:flowHistory,shown);
       selectedTrafficIds=keep;
       // The distance within which every car is drawn this frame: the profile's, where the shortest car falls
       // below minPixels, and where the render budget ends (check-vehicle-continuity.mjs tests pops inside it).

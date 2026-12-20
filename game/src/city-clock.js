@@ -95,7 +95,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     preset = get('stop-light');
   get('clock-panel').hidden = false;
   select.value = String(speed);
-  let midnight, shownDate, eventsLabel;
+  let midnight, shownDate, eventsLabel, serviceOrigin;
   let live = start.live && !saved;
   const illuminate=scene?makeLighting():null;
   function makeLighting(){
@@ -149,6 +149,9 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       shownDate = local.date;
       onDate?.(shownDate);
       midnight = civilInstant(local.date, '00:00', formatter);
+      const table = data.liveTransit;
+      serviceOrigin = table?.date === local.date && table.serviceTimeZone === spec.timeZone &&
+        Number.isFinite(table.serviceDayStart) ? table.serviceDayStart * 1000 : midnight;
       const tomorrow = new Date(Date.parse(local.date + 'T12:00Z') + dayMs).toISOString().slice(0,10);
       const events = solarEvents(midnight, civilInstant(tomorrow,'00:00',formatter), latitude, longitude);
       const display = t => t === undefined ? '—' : civilParts(t, formatter).time;
@@ -230,7 +233,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
         }};
     },
     get paused() { return speed === 0; },
-    seconds:()=> (instant-midnight)/1000,
+    seconds:()=> (instant-serviceOrigin)/1000,
     get speed(){return speed;},
     save, saveForNavigation,
     tick(now) {

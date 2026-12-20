@@ -12,7 +12,17 @@ export const departureTime = d => d.cancelled ? `${d.time} cancelled` : d.expect
 export const clockText = seconds => { const s = Math.floor(((seconds % 86400) + 86400) % 86400 / 60); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const byRoute = (a, b) => String(a).localeCompare(String(b), 'en', {numeric: true});
 
+// A dated feed can cross a DST boundary. Convert the actual instant of each
+// departure, including previous-day negative offsets, into local civil time.
+export function serviceTimeText(data, fallback = clockText) {
+  if (!Number.isFinite(data.serviceDayStart) || !data.serviceTimeZone) return fallback;
+  const fmt = new Intl.DateTimeFormat('en-GB', {timeZone:data.serviceTimeZone,
+    hourCycle:'h23', hour:'2-digit', minute:'2-digit'});
+  return seconds => fmt.format((data.serviceDayStart + seconds) * 1000);
+}
+
 export function createTransitLookup(data) {
+  const format = serviceTimeText(data);
   let patternsByStop = null, tripsByPattern = null;
   function build() {
     if (patternsByStop) return;
@@ -46,7 +56,8 @@ export function createTransitLookup(data) {
   function atStop(name, lon, lat, seconds, limit = 4, platformId = null, delayOf = null) {
     build();
     // The card's route counts refer to one platform. Keep departures and route highlights on that same platform.
-    const ids = platformId != null && Object.hasOwn(data.stops, platformId) ? [String(platformId)] : idsAt(name, lon, lat);
+    const ids = platformId != null && Object.hasOwn(data.stops, platformId) ? [String(platformId)]
+      : data.platformStops == null ? idsAt(name, lon, lat) : [];
     const routes = new Map(), departures = [];
     for (const id of ids) {
       for (const [key, index] of patternsByStop.get(id) ?? []) {
@@ -83,7 +94,7 @@ export function createTransitLookup(data) {
       const key = [d.mode, d.route, d.seconds, d.destination].join('/');
       if (seen.has(key)) continue;
       seen.add(key);
-      next.push({...d, time: clockText(d.seconds), ...(d.expectedSeconds != null ? {expected: clockText(d.expectedSeconds)} : {})});
+      next.push({...d, time: format(d.seconds), ...(d.expectedSeconds != null ? {expected: format(d.expectedSeconds)} : {})});
     }
     return {
       ids,
@@ -91,7 +102,21 @@ export function createTransitLookup(data) {
       next,
     };
   }
-  return {idsAt, atStop, stop: id => data.stops[id] ?? null, shape: key => data.shapes?.[key] ?? null};
+  // The dated service can supply IDs for unmodified geography tiles. An
+  // absent binding in such a service is intentional (e.g. ambiguous sides).
+  function platformStop(feature) {
+    const links = data.platformStops;
+    const id = links == null ? feature?.properties?.gtfsId
+      : Object.hasOwn(links, feature?.id) ? links[feature.id] : null;
+    return id != null && Object.hasOwn(data.stops, id) ? String(id) : null;
+  }
+  function platformForStop(id, features) {
+    if (!Object.hasOwn(data.stops, id)) return null;
+    const exact = features.find(f => platformStop(f) === String(id));
+    if (exact || data.platformStops != null) return exact ?? null;
+    return matchPlatform(data.stops[id], features.filter(f => f.properties?.gtfsId == null));
+  }
+  return {idsAt, atStop, platformStop, platformForStop, indexed: data.platformStops != null, stop: id => data.stops[id] ?? null, shape: key => data.shapes?.[key] ?? null};
 }
 
 // The mapped platform that is a timetable stop: the nearest of `features` (platform features with point coordinates) with the same

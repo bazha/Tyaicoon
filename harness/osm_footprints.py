@@ -18,6 +18,7 @@ from .geography_osm import (
     _tags,
     area_document,
 )
+from .ordinary_defaults import load as load_defaults
 from .osm_attributes import mapped_year
 
 
@@ -67,6 +68,7 @@ def build_osm_footprints(context, surface=None, *, project=None, lidar_source=No
             heights = grid["roof_top"] - grid["ground"]
             heights[grid["gaps"] > 10] = np.nan
     overrides = dict(context.config.get("building_overrides", {}))
+    ordinary = load_defaults(context)  # the city's guess of a height from the footprint and metres per storey
     sources = {OSM_SOURCE["url"]: OSM_SOURCE}
     for kind, key, tags, geometry, date in outlines(context):
         polygon = _as_polygon(geometry)
@@ -79,12 +81,12 @@ def build_osm_footprints(context, surface=None, *, project=None, lidar_source=No
         url = f"https://www.openstreetmap.org/{kind}/{key}"
         facts = _facts(tags) or {}
         floors = facts.get("floors")
-        height, method = _estimated_height(metric_area)
+        height, method = _estimated_height(metric_area, ordinary)
         source, status = "District massing rules", "Synthetic"
         if floors:
             height, method, source, status = (
-                floors * 3.2,
-                "Mapped storeys multiplied by 3.2 m",
+                floors * ordinary.storey_height_m,
+                f"Mapped storeys multiplied by {ordinary.storey_text} m",
                 url,
                 "Estimated",
             )

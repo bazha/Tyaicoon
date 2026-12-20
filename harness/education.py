@@ -13,7 +13,7 @@ from .context import digest
 from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR
 
 OSM = "https://www.openstreetmap.org/"
-DROPPED = {"review", "variant", "label", "wall_color", "basis"}  # decided by a fabric rule the education model replaces
+DROPPED = {"review", "variant", "label", "wall_color", "basis", "roof_finish", "chimney", "storey_m"}  # decided by a fabric rule or the city defaults the education model replaces
 
 
 class EducationCatalog:

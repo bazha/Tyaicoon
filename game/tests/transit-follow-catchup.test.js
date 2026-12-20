@@ -81,3 +81,75 @@ test('with the follower in an index, ready holds the vehicles back until it has 
 test('catchUpMs 0 never holds the caller', () => {
   assert.equal(create({catchUpMs: 0}).ready(36000 + 700), true);
 });
+
+test('a layover leaves the first boarding position free for another departure', () => {
+  const data=timetable();
+  data.shapes.onward=line(3000,6000);
+  data.patterns.push({shape:'onward',stops:['C','G'],matches:[[0,0],[3000,0]]});
+  data.stops.G=stop(6000);
+  data.trips=[data.trips[0],['local','2','bus','Port',2,[36420,36440,36800,36800]],data.trips[24]];
+  const follow=createTransitFollow(serviceIndex(data,null,[]),{
+    warmUp:false,catchUpMs:0,laneSequences:{pathFor:()=>null},
+  });
+  const rows=snapshot(follow,36430);
+  const bay=rows.find(([id])=>id==='out-0');
+  const leaving=rows.find(([id])=>id==='local');
+  assert.equal(bay?.[6],'slot');
+  assert.ok(leaving);
+  assert.ok((leaving[1][0]-bay[1][0])*M_LON>=12);
+});
+
+test('a direct change waits on its arrival lane until the first merge clears',()=>{
+  const data=timetable();
+  for(const [id,x] of [['exit',3040],['through',3058]]){
+    data.shapes[id]=line(x,x+3000);
+    data.stops[id]=stop(x);
+    data.stops[id+'End']=stop(x+3000);
+    data.patterns.push({shape:id,stops:[id,id+'End'],matches:[[0,0],[3000,0]]});
+  }
+  const incoming=data.trips[0];
+  incoming[5][5]=36300;
+  const outgoing=['next','1','bus','East',2,[36300,36300,36600,36600],incoming[6]];
+  data.trips=[incoming,['local','2','bus','Port',3,[36290,36310,36610,36610]],outgoing];
+  const follow=createTransitFollow(serviceIndex(data,null,[]),{
+    warmUp:false,catchUpMs:0,laneSequences:{pathFor:id=>({
+      xyAt:m=>[data.shapes[id][0][0]+m/M_LON,LAT,0],
+    })},
+  });
+  let released=false;
+  for(let t=36299;t<=36330;t+=.5){
+    follow.active(t);
+    const a=follow.state(incoming,t),b=follow.state(outgoing,t);
+    assert.equal(Number(!!a)+Number(!!b),1,'one vehicle at '+t);
+    if(t===36305){
+      assert.ok(a?.stopped);
+      assert.equal(a.nextTrip,outgoing[0]);
+      assert.ok(follow.betweenTrips(incoming));
+    }
+    if(b?.meter>10)released=true;
+  }
+  assert.ok(released);
+});
+
+test('a late block finishes its connection on one visible body before joining the new lane',()=>{
+  const data=timetable();
+  data.shapes.west=line(3100,100);
+  data.stops.D=stop(3100);
+  data.trips=[
+    ['in','1','bus','East',0,[0,0,150,150,300,300],'service'],
+    ['out','1','bus','West',1,[300,300,450,450,600,600],'service'],
+  ];
+  const index=serviceIndex(data,null,[{length:12,width:2.55}]);
+  const follow=createTransitFollow(index,{warmUp:false,catchUpMs:0,laneSequences:{pathFor:()=>null}});
+  let last,switched=false,connection=false;
+  for(let t=298;t<=330;t+=.25){
+    const visible=follow.active(t).map(trip=>follow.state(trip,t)).filter(Boolean);
+    assert.equal(visible.length,1,'one vehicle at '+t);
+    const [state]=visible;
+    if(last)assert.ok(Math.abs(last.xy[0]-state.xy[0])*M_LON<5,'bounded advance at '+t);
+    if(state.transfer)connection=true;
+    if(state.trip[0]==='out')switched=true;
+    last=state;
+  }
+  assert.ok(connection && switched && last.meter>10);
+});

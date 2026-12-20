@@ -46,7 +46,7 @@ import { highlightLandmarks, clearLandmarkHighlight } from './architecture.js';
 import { buildGlow, createGlowMaterial, warmGlow } from './hud/selection-glow.js';
 import { createDetails } from './hud/details.js';
 import { createWalk } from './hud/walk.js';
-import { createTransitLookup, matchPlatform, clockText } from './hud/transit-lookup.js';
+import { createTransitLookup, serviceTimeText } from './hud/transit-lookup.js';
 import { createFacts, fetchJson as fetchFactsJson } from './hud/facts.js';
 import { streetFactsFor } from './hud/details-kinds.js';
 import { flags as perfFlags, measureStream, createPerf, runBench, readScene, sceneReady, sceneFailed, exposeViewer, random as perfRandom, firstFrame, playable } from './perf.js';
@@ -1117,6 +1117,7 @@ async function loadViewer(data, baseUrl) {
   }
   streaming.onVisualChange(render);
   const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate);
+  if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   let fleetPreview, scheduled, displayBodies=[];
   const ride = !surveyMode && params.get('hud') !== '0' ? createRide({
     controls, camera, reducedMotion, button:element('ride-button'),
@@ -2133,17 +2134,20 @@ async function loadViewer(data, baseUrl) {
   // What the description of a kind needs beyond the feature's own attributes: the facts of its tile, the timetable, the clock.
   function enrichDetails(sel) {
     const env = {id: sel.id, seconds: clock.seconds(), serviceDate: fc.serviceDate, city: fc.city, sources: fc.sources, cityName: facts.cityName() ?? String(data.title ?? '').replace(/\s+street atlas$/i, '')};
-    if (!facts.available) return env;
+    // A timetable can change independently of the optional facts archive.
+    if (!facts.available && sel.type !== 'stop' && sel.type !== 'vehicle') return env;
+    env.serviceDate = scheduled?.index?.data.date ?? fc.serviceDate;
     const point = selectedOrigin?.point;
     if (point) env.origin = model.unproject?.(point[0], point[2]);
     const pending = [];
-    if (!fc.city) pending.push(once('city'));
-    if (!fc.sources) pending.push(once('sources'));
-    if (!fc.serviceDate) pending.push(onceManifest());
-    if (!fc.serviceDate) { env.ready = Promise.all(pending); return env; }   // the grid is known once the manifest is
+    if (facts.available) {
+      if (!fc.city) pending.push(once('city'));
+      if (!fc.sources) pending.push(once('sources'));
+      if (!fc.serviceDate) { pending.push(onceManifest()); env.ready = Promise.all(pending); return env; }
+    }
     const feature = sel.record ?? sel.feature, props = feature?.properties ?? {};
     // The routes file serves the busiest-route line of the transit pools and a bus's own route.
-    if ((sel.type === 'vehicle' || sel.type === 'stop') && !fc.routes) pending.push(once('routes'));
+    if (facts.available && (sel.type === 'vehicle' || sel.type === 'stop') && !fc.routes) pending.push(once('routes'));
     env.routes = fc.routes;
     if (sel.type === 'vehicle') {
       const rows = props.inspectionRows ?? {}, ref = rows.Route, mode = props.kind;
@@ -2153,12 +2157,20 @@ async function loadViewer(data, baseUrl) {
       if (trip && props.nextStopId) {
         const stops = scheduled.index.data.patterns[trip[4]]?.stops ?? [], now = env.seconds;
         const at = stops.map((id, i) => [id, trip[5][i * 2]]).filter(([id]) => id === props.nextStopId).map(([, t]) => t);
-        nextTime = at.length ? clockText(at.find(t => t >= now - 60) ?? at[0]) : null;
+        const delay = scheduled.live?.delayOf(trip[0])?.delay;
+        const format = serviceTimeText(scheduled.index.data);
+        const arrival = at.find(t => t + (delay ?? 0) >= now - 60) ?? at[0];
+        if (at.length) nextTime = format(arrival + (delay ?? 0));
+        env.predicted = Number.isFinite(delay);
+        const observed=scheduled.live?.observedAt?.(trip[0]);
+        const zone=scheduled.index.data.serviceTimeZone;
+        if (zone && Number.isFinite(observed)) env.observedTime=new Intl.DateTimeFormat('en-GB',
+          {timeZone:zone, hourCycle:'h23', hour:'2-digit', minute:'2-digit', second:'2-digit'}).format(observed*1000);
       }
       env.live = {nextStop: rows['Next stop'], nextStopId: props.nextStopId, nextTime, mode, ref};
       env.nextStopSelectable = Boolean(props.nextStopId && lookup && platformOf(props.nextStopId));
     } else {
-      const cell = tileCellOf(sel.feature);
+      const cell = facts.available && tileCellOf(sel.feature);
       if (cell) {
         if (!facts.settled(cell)) for (const [dc, dr] of facts.around) pending.push(facts.tile(cell[0] + dc, cell[1] + dr));
         env.thing = facts.thing(cell, sel.feature.id);
@@ -2171,10 +2183,11 @@ async function loadViewer(data, baseUrl) {
       }
       if (sel.type === 'stop') {
         const lookup = lookupOf(), at = sel.feature?.geometry?.coordinates, name = props.name;
-        const platformId = env.thing?.stop?.value?.stop ?? props.gtfsId;
+        const platformId = lookup?.indexed ? lookup.platformStop(sel.feature)
+          : props.gtfsId ?? env.thing?.stop?.value?.stop;
         // Live delays (transit-live.js) give predicted times on the board while the feed is fresh and the clock live.
         const delayOf = scheduled?.live ? id => scheduled.live.delayOf(id) : null;
-        if (lookup && (name || platformId) && Array.isArray(at)) env.transit = lookup.atStop(name, at[0], at[1], env.seconds, 4, platformId, delayOf);
+        if (lookup && (platformId != null || (!lookup.indexed && name)) && Array.isArray(at)) env.transit = lookup.atStop(name, at[0], at[1], env.seconds, 4, platformId, delayOf);
       }
     }
     if (fc.city?.cards && (sel.type === 'vehicle' || sel.type === 'stop')) {
@@ -2214,8 +2227,7 @@ async function loadViewer(data, baseUrl) {
   }
   // The mapped platform that is a stop of the timetable, with its frame, if its tile is loaded; null otherwise.
   function platformOf(id) {
-    const lookup = lookupOf(), stop = lookup?.stop(id);
-    const feature = stop && matchPlatform(stop, sceneFeatures('geography').filter(f => f.properties.platformVersion));
+    const feature = lookupOf()?.platformForStop(id, sceneFeatures('geography').filter(f => f.properties.platformVersion));
     const frame = feature && model.streetSpace.userData.stopFrames?.get(feature.id);
     return frame ? {feature, frame} : null;
   }
@@ -2610,6 +2622,7 @@ async function loadViewer(data, baseUrl) {
       // the area sets realtime.onByDefault; ?live=0 keeps the timetable (docs/LIVE_TRANSIT.md, limits).
       realtime:(()=>{const ask=new URLSearchParams(location.search).get('live'),feed=data.liveTransit?.realtime;
         return feed && (ask==='1' || (ask!=='0' && feed.onByDefault===true)) ? feed : null;})(),
+      transitFetch:citySettings.transitFetch,
       liveMinInterval:profile.liveTransitMinInterval ?? 0,
 
       roads:streaming.v1Scene ? sceneFeatures('geography') : () => sceneFeatures('geography'),camera,controls,clock}).catch(error => {
@@ -2932,9 +2945,12 @@ try {
   if (!surveyMode && params.get('base') !== '0') warmBaseWorker();
   // The manifest selects content-hashed tile files and the current set of
   // baked parents. Revalidate it even when an older release is still cached.
-  const response = await fetch(sceneUrl, {cache: 'no-cache'});
-  if (!response.ok) throw new Error(`Scene request failed (${response.status}).`);
-  const data = await readScene(response);
+  const readManifest = async url => {
+    const response = await fetch(url, {cache: 'no-cache'});
+    if (!response.ok) throw new Error(`Scene request failed (${response.status}).`);
+    return readScene(response);
+  };
+  const data = await (citySettings.openScene?.(sceneUrl, readManifest) ?? readManifest(sceneUrl));
   if (data.version === 2 && data.kind === 'street-atlas') {
     const {showAtlas, streetScene} = await import('./street-atlas.js');
     if (params.get('street') === '1') {

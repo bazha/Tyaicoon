@@ -3,7 +3,7 @@ import {buildNetwork,buildNetworkSliced,displayNetwork,clamp,stopInset} from './
 import {createDrivers} from './traffic-drivers.js';
 import {laneOccupancy,networkService,scheduledLeaders} from './traffic-transit-occupancy.js';
 import {pointAlong,serviceIndex} from './transit-service.js';
-import {followIndex} from './transit-follow.js';
+import {followIndex,liveShiftedIndex} from './transit-follow.js';
 import {createFollowTransit} from './transit-follow-traffic.js';
 import {createTrafficFrames} from './traffic-frames.js';
 import {SETBACK_VERSION} from './transit-stop-clearance.js';
@@ -221,9 +221,18 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
   }
   // carBubble + transitFollow: the bubble's transit is the timetable vehicle of transit-follow.js (never lane-simulated).
   let followTransit=undefined;
+  // Live delays (seconds, by trip id) of the trips a fresh feed reports: the bubble's transit runs them late, so cars
+  // queue behind the vehicle the view draws. Empty when the feed expires: the timetable again, with the same cars.
+  const liveDelays=new Map();
+  function setLiveDelays(entries){
+    if(worker){worker.postMessage({type:'live',delays:entries});return;}
+    liveDelays.clear();
+    for(const [id,delay] of entries)if(Number.isFinite(delay) && delay)liveDelays.set(id,delay);
+  }
   let local=worker?null:makeDrivers();
   let localSample=null,localRevision=0,sent=null,timeLapse=false,requested=null;
   let localCarsTime=NaN,localCarsDrivers=null,localCars=[],bubbleCenter=null,viewCenter=null;
+  let boundary=null;
   function setBubble(center){
     if(!radius)return;
     // Keep the worker's coarse updates, but move the visible handover
@@ -231,8 +240,17 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
     const at=viewCenter=net.project(center);
     if(bubbleCenter && Math.hypot(at[0]-bubbleCenter[0],at[1]-bubbleCenter[1])<bubbleStep)return;
     bubbleCenter=at;
+    boundary=boundaryLanes(net.lanes,at,radius,bubbleStep);
     if(worker)worker.postMessage({type:'bubble',center});
     else{local.setBubble(center,radius);localCarsTime=NaN;}
+  }
+  function flowDistance(xy,dx,dz){
+    if(!boundary)return bubbleDistance(xy);
+    const [x,z]=net.project(xy);
+    const owned=boundary(x,z,dx,dz);
+    if(owned==null)return bubbleDistance(xy);
+    const d=Math.hypot(x-viewCenter[0],z-viewCenter[1])-radius;
+    return (owned?-1:1)*Math.max(.001,Math.abs(d));
   }
   function bubbleDistance(xy){
     if(!viewCenter || !covered(xy))return Infinity;
@@ -289,7 +307,7 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
       leaders=Object.assign(()=>[],{holdSetback:shippedTransitSetback(setbacks)});
     }else leaders=scheduledLeaders(bubbleLanePaths?part:service,models,{net,covered,transitLeg,maxLegDelay:Infinity,setbacks,lanePaths});
     if(net.limits?.carBubble && net.limits?.transitFollow)
-      followTransit=createFollowTransit(followIndex(serviceIndex(bubbleLanePaths?part:service,null,models),{...movement,warmUp:false,sliceMs:0}),net,
+      followTransit=createFollowTransit(followIndex(liveShiftedIndex(serviceIndex(bubbleLanePaths?part:service,null,models),liveDelays),{...movement,warmUp:false,sliceMs:0}),net,
         {carsLead:net.limits?.bubbleBusHeld!==false,aheadSeconds:net.limits?.bubbleSweepS??8,laneSequences:bubbleLanePaths});
     local=makeDrivers();localSample=null;
     if(bubbleCenter)local.setBubble(net.unproject(...bubbleCenter),radius);
@@ -475,16 +493,66 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
     }
     return result;
   }
-  return {net,covered,coverage:geometry,transitLeg,lanePaths,attachService,setDisplayBodies,carsAt,carsForView,request,displayTime,walkers,transitPose,
+  return {net,covered,coverage:geometry,transitLeg,lanePaths,attachService,setLiveDelays,setDisplayBodies,carsAt,carsForView,request,displayTime,walkers,transitPose,
     headAspect:displayOnly?(id,t)=>frames.street(t)?.heads[id]??null:net.headAspect,
     dispose:()=>worker?.terminate(),
     get transitFrame(){return transitFrameFor();},
     runsTrip:id=>!bubbleLanePaths && networkTrips.has(id),frames,bubbleLanePaths,
     setBubble:radius ? setBubble : null,inBubble:radius ? xy=>bubbleDistance(xy)<=0 : null,
-    bubbleDistance:radius ? bubbleDistance : null,bubbleStep,
+    bubbleDistance:radius ? bubbleDistance : null,flowDistance,bubbleStep,
     get drivers(){return local;},get leaders(){return leaders;},get coupled(){return worker?frames.ready:true;},
     get revision(){return worker?frames.revision:localRevision;},
     get sampledSeconds(){return worker?frames.time:requested;},
     // Conservative bound for candidate-trip indexing, independent of rendering.
     maxLegDelay:Infinity};
+}
+
+// A worker owns each whole link by the midpoint of its middle part
+// (traffic-drivers.setBubble). Using a circle for the other simulation
+// duplicates half of a long link or leaves the other half without demand.
+// Rebuild only the boundary strip when the worker moves its centre.
+export function boundaryLanes(lanes,[cx,cz],radius,step){
+  const cells=new Map(),cell=32, key=(x,z)=>x*65536+z;
+  for(const lane of lanes.values()){
+    if(lane.privateTraffic===false || !lane.length)continue;
+    let mx,mz;
+    // On the phone, read the packed midpoint without materialising all
+    // of the network's lazy DisplayLane.parts arrays.
+    if(lane.segments){
+      const a=lane.segments,i=lane.start+6*Math.floor((lane.end-lane.start)/12);
+      mx=a[i]+a[i+2]*a[i+5]/2;
+      mz=a[i+1]+a[i+3]*a[i+5]/2;
+    }else{
+      const mid=lane.parts[lane.parts.length>>1];
+      mx=mid.x+mid.dx*mid.length/2;
+      mz=mid.z+mid.dz*mid.length/2;
+    }
+    const dist=Math.hypot(mx-cx,mz-cz);
+    if(Math.abs(dist-radius)>lane.length+step+6)continue;
+    for(const p of lane.parts){
+      const offset=lane.offsetM??0,x=p.x-p.dz*offset,z=p.z+p.dx*offset;
+      const ex=x+p.dx*p.length,ez=z+p.dz*p.length;
+      const item={x,z,p,owned:dist<=radius};
+      for(let i=Math.floor((Math.min(x,ex)-3)/cell);i<=Math.floor((Math.max(x,ex)+3)/cell);i++)
+        for(let j=Math.floor((Math.min(z,ez)-3)/cell);j<=Math.floor((Math.max(z,ez)+3)/cell);j++){
+          const k=key(i,j);let list=cells.get(k);
+          if(!list)cells.set(k,list=[]);
+          list.push(item);
+        }
+    }
+  }
+  return (x,z,dx,dz)=>{
+    const entries=cells.get(key(Math.floor(x/cell),Math.floor(z/cell)));
+    if(!entries)return null;
+    let closest=2.5,owned=null;
+    for(const e of entries){
+      const {p}=e;
+      if(p.dx*dx+p.dz*dz<.85)continue;
+      const a=x-e.x,b=z-e.z,m=a*p.dx+b*p.dz;
+      if(m<0 || m>p.length)continue;
+      const offset=Math.abs(a*p.dz-b*p.dx);
+      if(offset<closest){closest=offset;owned=e.owned;}
+    }
+    return owned;
+  };
 }

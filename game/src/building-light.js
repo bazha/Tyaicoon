@@ -171,8 +171,9 @@ function writeEntry(i) {
 // nor a height (follow-up 3: two towers on the avenue fell back to one storey, and their crown lit the whole wall).
 function wallLevels(feature, storeys = 0) {
   if (storeys >= 1) return Math.round(storeys);
-  const {floors, height_m: height} = feature.properties ?? {};
-  return Math.max(1, floors || Math.round((height ?? 3.25) / 3.25));
+  const {floors, height_m: height, fabric} = feature.properties ?? {};
+  const storey = fabric?.storey_m ?? 3.25;
+  return Math.max(1, floors || Math.round((height ?? storey) / storey));
 }
 // `feature` (optional): with ?night=2 its height and its facade wash join the profile. `storeys` (optional): the
 // wall's storeys measured on its geometry.

@@ -223,7 +223,7 @@ A short fictional profile for a town called Lindenmere shows the keys. Every key
 }
 ```
 
-In `when`, a list means membership (`kind`, `use`, `context`, `form`, `era`, `wall`, `finish`, `height_status`, and `attached` and `renovated` with `true` or `false`) and a pair means an inclusive range with `null` for an open end (`height_m`, `area_m2`, `floors`, `year`, `depth_m`, `length_m`). A range can also be an object with `gt`, `gte`, `lt` and `lte` when an edge must be exclusive. A `not_` prefix (`not_kind`) matches when the fact is missing or not in the list. All keys must hold. Each rule needs an `id`, an `evidence` and exactly one of `family` or `variant`. It can add a `roof` (a mapped roof shape still wins) and a `reference`. A variant gives a family, a label, a default roof and a palette. The wall colour is chosen from the palette by the building's id, so it is the same on every build, and a mapped colour still wins in the game. Zones are `bbox` ([west, south, east, north]) or `polygon` (longitude, latitude pairs). An area's own zones come first, then the city's `zones`, then the default. A zone and a rule can each carry a text `note`, and a zone a text `source`, for the reader of the file; the engine ignores them. A rule's `reference` is text as well. `"builtin_rules": false` drops the built-in set, so end your rules with one that has no `when`.
+In `when`, a list means membership (`kind`, `use`, `context`, `form`, `era`, `wall`, `finish`, `height_status`, and `attached` and `renovated` with `true` or `false`) and a pair means an inclusive range with `null` for an open end (`height_m`, `area_m2`, `floors`, `year`, `depth_m`, `length_m`). A range can also be an object with `gt`, `gte`, `lt` and `lte` when an edge must be exclusive. A `not_` prefix (`not_kind`) matches when the fact is missing or not in the list. All keys must hold. Each rule needs an `id`, an `evidence` and exactly one of `family` or `variant`. It can add a `roof` (a mapped roof shape still wins; `"keep"` changes the family and leaves the roof as the fallback would have given it, see [city defaults](#city-defaults)) and a `reference`. A variant gives a family, a label, a default roof and a palette. The wall colour is chosen from the palette by the building's id, so it is the same on every build, and a mapped colour still wins in the game. Zones are `bbox` ([west, south, east, north]) or `polygon` (longitude, latitude pairs). An area's own zones come first, then the city's `zones`, then the default. A zone and a rule can each carry a text `note`, and a zone a text `source`, for the reader of the file; the engine ignores them. A rule's `reference` is text as well. `"builtin_rules": false` drops the built-in set, so end your rules with one that has no `when`.
 
 **Override a built-in rule.** City rules are tried before the built-in ones, so a city rule that replaces a built-in rule would otherwise need guards (`not_kind`, `not_wall`) to keep what the built-in rules before it decide. Two keys avoid the guards.
 
@@ -232,7 +232,41 @@ In `when`, a list means membership (`kind`, `use`, `context`, `form`, `era`, `wa
 
 The built-in small-shop rules decide a retail or supermarket footprint under 400 m2. `shop-small` takes one under 9 m. `shop-small-unmeasured` also takes one under 13 m whose `height_status` is `Estimated` or `Synthetic`, because a height guessed from storeys or footprint size must not turn a small shop into a hall. A measured height of 9 m or more (status `Observed` or `Derived`) keeps the hall.
 
-Unknown keys, families, variants, forms, eras, height statuses, contexts that no zone or default assigns, unknown `disable_rules` or `after` ids and duplicate ids stop the build with an error that names the rule. The file and `fabric_rules.json` are cache dependencies, so editing either rebuilds the `architecture` stage. The `buildings` stage notes `year_built` and `year_source`. A host context without a `bbox` (a test, say) measures the forms at the latitude of the middle of the buildings' own extent. A scene built from a synthetic source reports every observed and estimated value as synthetic, evidence included.
+#### City defaults
+
+Every built-in value that stands for an ordinary building is a starting point, and it fits one kind of town: a brick wall under a gabled roof with a chimney, 3.2 m for a mapped storey and a height guessed from the footprint (3.2, 6.4, 9.6 and at most 12.8 m). A city says what its own ordinary building is in an optional top-level `defaults` object of the fabric file. Every key is optional. A block that is missing, or leaves a key out, gives the built-in value, and a scene built without a block is byte for byte what it always was.
+
+```json
+{
+  "variants": {"cottage": {"family": "timber", "label": "Cottage", "palette": ["#c9b79a", "#b7c2a8"]}},
+  "defaults": {
+    "variant": "cottage",
+    "roof": {"timber": "gabled"},
+    "roof_finish": {"timber": "felt"},
+    "chimneys": false,
+    "storey_height_m": 2.8,
+    "height_guess": [{"below_m2": 28, "height_m": 2.8}, {"below_m2": 260, "height_m": 5.6}, {"height_m": 8.4}]
+  }
+}
+```
+
+| Key | What it sets | Built-in value |
+| --- | --- | --- |
+| `family` or `variant` | The building when no rule knows more. The rule is named `fallback-<name>` (`fallback-timber`, `fallback-cottage`) and keeps the fallback's `review` mark and its `Synthetic` evidence, so a scene never says brick of a building the city calls timber. `disable_rules`, `after` and `reviewed.allow` name it as `fallback-<name>`. `builtin_rules: false` has no fallback to change and stops the build. | `brick` (`fallback-brick`) |
+| `roof` | The roof of a family when nothing maps one and no rule or variant names one. One roof name stands for every family but the canopy; an object names some families and leaves the others at the built-in roof. | Timber and brick gabled, plaster hipped, service shed, shopfront and rendered flat, every other family flat |
+| `flat_roof_from_m`, `flat_roof_contexts` | A brick or plaster building is flat from this height and in these contexts, whatever its family roof is. `null` for the height, or an empty list, turns the exception off. | 21 m; `estate`, `market`, `office` |
+| `roof_finish` | The roof material class the game paints (`tile`, `metal`, `felt`), as one name or an object by family. A mapped roof material, a roof colour and a roof plan still win. The colour inside the class stays a seeded choice. | Tile on most plaster, brick and shopfront roofs, felt on flat roofs, metal on the rest |
+| `chimneys` | `false` draws no chimney stacks on the pitched roofs of the ordinary families. | `true` |
+| `storey_height_m` | Metres of a mapped storey (`building:levels`, 1.5 to 10) in the district build and in the city massing level. The game reads it for the storeys of a building with no count (window rows and the night-light profile). | 3.2 m (3.25 m in the game's guess) |
+| `height_guess` | The height of a building with no mapped height or storeys, from its footprint: steps of `{"below_m2": ..., "height_m": ...}` in growing order, the last without `below_m2`. The status stays `Synthetic` and the method says the guess is the city's. | Under 28 m2 3.2 m, under 115 m2 6.4 m, under 430 m2 9.6 m, else 12.8 m |
+
+The roof of a building is, in this order: its mapped roof shape, the `roof` of the rule that decided (a rule's `"roof": "keep"` skips this step and the variant's roof, and takes the roof the fallback would give: the mapped shape, the roof of the default variant, else `defaults.roof` or the built-in roof of the default family), the `roof` of the variant, the `defaults.roof` of the family, the built-in roof. Flat roofs by height and context apply to the last two.
+
+The build writes only what the city declared into the building's `fabric` record: `chimney: false`, `roof_finish` for a family the city named, and `storey_m`. Together with a variant's `wall_color` they are in the tile's render file, which is what the game's detailed view reads (a variant's wall colour reached only the far city before). The refine pass rewrites them with the other keys it manages. A building with its own model has no `fabric` record, and an education building drops these keys with the family it replaces.
+
+The `buildings` stage and the city massing level read the block for the heights, so editing it rebuilds them; the fabric rules read it in the `architecture` stage. Heights that a city measures or a register gives are never replaced by the guess. The same block stands for every area of the city. Not covered yet: a different block for one area, the storey height of the education families and of the activity grid's floor-area estimate, the driving side and the wall vocabulary.
+
+Unknown keys, families, variants, forms, eras, height statuses, contexts that no zone or default assigns, unknown `disable_rules` or `after` ids and duplicate ids stop the build with an error that names the rule. The file and `fabric_rules.json` are cache dependencies, so editing either rebuilds the `architecture` stage (and the file also the `buildings` stage, which reads its [defaults](#city-defaults)). The `buildings` stage notes `year_built` and `year_source`. A host context without a `bbox` (a test, say) measures the forms at the latitude of the middle of the buildings' own extent. A scene built from a synthetic source reports every observed and estimated value as synthetic, evidence included.
 
 Check the result with the counts that the build stores next to `fabric_families` (`metrics.buildings.fabric_rules` and `fabric_evidence`, `fabric_facts` when a facts file is in use, and `fabric_reviewed_skipped` when [reviewed contexts](#guard-reviewed-places) refused a rule) or with the review command.
 

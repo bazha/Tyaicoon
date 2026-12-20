@@ -40,8 +40,9 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
   const {rings, faces, faceSamples, ends, rise, axis, aboveEave, surfaceNormal, interior, clearance} = fabricRoof(shape, roof, height, {minGrid: roofGrid, detail: roofGrid ? '' : roofDetail});
   const finish = feature.properties.finish ?? {};
   const plan = feature.properties.roof_plan;
+  // `fabric.roof_finish` is the city's default for the family (harness/ordinary_defaults.py); a mapped material or a roof plan wins.
   const roofFinish = plan?.finish ?? (finish.roof_material === 'roof_tiles' ? 'tile' : finish.roof_material ? 'metal'
-    : flat ? 'felt' : (family === 'academic-court' || ['plaster', 'brick', 'shopfront'].includes(family) && (seed >>> 12) % 6) ? 'tile' : 'metal');
+    : fabric.roof_finish ?? (flat ? 'felt' : (family === 'academic-court' || ['plaster', 'brick', 'shopfront'].includes(family) && (seed >>> 12) % 6) ? 'tile' : 'metal'));
   const palette = roofFinish === 'felt' ? felt : roofFinish === 'tile' ? tile : sheet;
   const roofColor = new THREE.Color(mappedColor(finish.roof_color) ?? plan?.color ?? palette[(seed >>> 8) % palette.length]);
   // A rendered block's parapet and eave band are a near-neutral cap tone and its plinth a muted grey-brown, both
@@ -60,12 +61,14 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
   const white = new THREE.Color(dormantFacadeTint(feature.properties));
   const cap = Math.min(rendered ? 0.3 : 0.25, height * 0.06);
   const plant = !plan && flat && clearance > 3 && height > 7 && ['office', 'panel', 'hall', 'rendered'].includes(family);
-  const stack = !flat && clearance > 1.4 && height > 4 && ['plaster', 'brick', 'timber', 'shopfront'].includes(family);
+  // A city that builds without chimneys says so in its defaults (`fabric.chimney: false`).
+  const stack = !flat && clearance > 1.4 && height > 4 && fabric.chimney !== false && ['plaster', 'brick', 'timber', 'shopfront'].includes(family);
   const relief = Math.max(plant ? .8 : 0, ...(plan?.runs ?? []).map(run => run.rise_m));
   const eave = base + height - rise - relief;
   const sill = base + Math.min(height * 0.08, 0.48);
   const wallTop = eave - cap;
-  const levels = Math.max(1, floors || Math.round((wallTop - sill - (shop ? .8 : 0)) / (family === 'hall' ? 6.5 : 3.25)));
+  // Storeys of a building with no mapped count: the city's metres per storey (`fabric.storey_m`), else 3.25 m (a hall 6.5 m).
+  const levels = Math.max(1, floors || Math.round((wallTop - sill - (shop ? .8 : 0)) / (family === 'hall' ? 6.5 : fabric.storey_m ?? 3.25)));
   // A shop floor is a little taller than the storeys above it, which keep at least 2.7 m.
   const storey = (wallTop - sill) / levels;
   const ground = shop && levels > 1 ? Math.max(storey, Math.min(storey * 1.25, 4.2, wallTop - sill - 2.7 * (levels - 1))) : wallTop - sill;

@@ -93,10 +93,135 @@ What the viewer does with trip updates:
 - **A predicted trip without a vehicle** runs at its delay, and its inspection says "Predicted by the operator (no vehicle position)".
 - **A cancelled trip is not drawn.** On the stop board it reads `00:30 cancelled`, as a departure at a skipped stop does.
 
+## The late bus and the cars around it
+
+With the car bubble (`carBubble` + `transitFollow`, the default where the scene ships lane sequences), the street sends the delays of the reported trips to the lane simulation (`traffic.setLiveDelays`, whole seconds, only when they change). The bubble's transit runs each such trip at its live time (`liveShiftedIndex` in `transit-follow.js`), so:
+
+- the drawn bus, the follow camera and the stop board agree: the vehicle is read from the simulation at its shown time, and the board and the camera use the same delay;
+- cars queue behind the bus where it is drawn, and move off when it leaves;
+- a scheduled layover does not hold a trip running late: it drives to the end of its shape;
+- a first report for a trip already drawn on its timetable eases in at half a second per second, however large the delay, so a bus on screen slows down instead of going back through the cars behind it; a trip that first appears with its report takes the delay at once;
+- the follow panel gives the arrival on the clock (the plan's next stop plus the live delay) beside the scheduled one;
+- when the feed expires the delays are cleared: the bus catches up with its timetable at the follower's step, and the cars of the street are kept (no re-seed).
+
+Without the bubble (the older lane simulation), a delayed live vehicle is still drawn from its plan, and cars yield to its scheduled position.
+
 ## Limits
 
-- The lane simulation keeps running scheduled trips at their timetable time. A delayed live vehicle is drawn from its plan, not from the simulation. Cars therefore yield to its scheduled position, not its drawn one. The simulation takes the timetable once and rebuilds every driver when it changes, so a trip cannot leave it for as long as it is live without resetting the street. This is why the feed is off unless asked for (`?live=1`) or turned on per area (`onByDefault`).
+- Without the car bubble, see above. The feed is off unless asked for (`?live=1`) or turned on per area (`onByDefault`).
+- The next trip of a late bus's block keeps its timetable: for a minute or two the block can show the late vehicle and its next departure at the same time.
 - Between reports a vehicle moves on its plan. It may dwell or move a little differently from the real one until the next report.
 - A trip outside the scene's service day cannot be drawn: a trip added on the day, or a timetable from another day type with only route matching. The viewer draws the vehicles it can match and says nothing about the rest.
 
-Checks: `node --test game/tests/transit-live.test.js game/tests/live-vehicles-feed.test.js` (fictional line and feed).
+Checks: `node --test game/tests/transit-live.test.js game/tests/live-vehicles-feed.test.js game/tests/live-late-bus.test.js` (fictional line and feed).
+
+## Dated service and the first lane frame
+
+A host can supply a timetable with the actual preceding service day included. Set
+`previousServiceDate`, `serviceTimeZone` (IANA), `serviceDayStart` and `serviceDayEnd`
+on both the scene reference and the timetable. The last two values are Unix seconds
+for consecutive GTFS origins, each local noon minus twelve elapsed hours. This keeps
+stop predictions on the civil clock during daylight saving transitions.
+
+Include overnight trips and any preceding layover needed for a waiting block. Prefix
+their trip and block IDs with `previous-day:`, remap patterns and subtract the difference
+between service origins from each previous call. The viewer skips its synthetic previous
+day when this metadata is present. Legacy replay tables retain their repeating service.
+
+A city may install `citySettings.clockReady({clock, sceneUrl, surveyMode})` to refresh
+an explicitly selected current scene at civil midnight. Disable it for captures and
+historical scenes. Dated live matches stop applying once the local date changes.
+Individual observation times bound the lifetime of matches even in a mixed-age feed.
+In lane bubbles the first request has a two-second budget so offsets can reach the
+simulation before the first seek. Requests then run at the configured interval.
+An unavailable feed leaves the scheduled fleet playable.
+
+Hosts can optionally provide `citySettings.openScene(url, readManifest)` to check a dated
+manifest and read a fallback in the same asset directory. Use `citySettings.transitFetch(feed)`
+to supply a fetch-compatible local reader for a push feed. Return undefined for normal
+HTTP. The reader receives the regular scoped URL and an AbortSignal and returns a Response.
+Its optional stop() method releases the transport. Keep the existing observation timestamps
+when serving a cached packet. The usual live opt-in and repeatable capture rules still apply.
+
+When a shifted trip occupies a block, omit the unreported scheduled duplicate in
+both the street roster and the lane index. Keep separate reported runs and
+previous-day blocks distinct. This does not invent a departure prediction for
+the following trip. The vehicle card can show the observation time in the
+service zone. An expired report discards any eased delay before the next handover.
+
+## Platform identity and clearance checks
+
+An optional timetable field `platformStops` maps a geography point feature ID to a stop ID in the same service. The host builds the map from its sources. In an indexed service, a missing entry leaves the departure board unavailable. The route card selects only a loaded feature bound to the exact stop. Hosts without the map retain the earlier name and distance search. A missing link in the detailed lane network is a separate issue. The builder reports explicit links, conservative name and distance estimates, missing coverage and rejected lane positions in `platform_evidence`. Estimated anchors retain the normal lane, direction, standing position and stop order checks.
+
+The lane follower checks simultaneous sweeps of the bus sections, including terminal connections. A long layover leaves room for other departures at the same stop. The viewer uses axle positions at each detail level. A whole lane is assigned to the simulation covering its midpoint, so a long road can cross the camera boundary without receiving a second estimated stream. A late worker snapshot can displace an estimated slot. The estimated queue records corrections on the same road. Review jumps, braking and queue discharge at these handovers.
+
+Run `node game/scripts/check-transit-clearance.mjs SCENE_DIRECTORY START_SECONDS DURATION_SECONDS` on a local scheduled scene with v2 lane sequences. The command samples at 4 Hz in service time and returns a failing status on an empty sample, a duplicated block or more than 0.1 m of planar penetration. It counts a pair of articulated vehicles once per sample. Inspect the event times and pair IDs. This high-sensitivity screen ignores elevation, private cars and live updates. Compare results with actual browser geometry and the same camera, hardware profile and clock window. Pay particular attention to interpolation across changes of trip or layover state. A clear integer tick does not establish a clear transition.
+
+### Terminal transfers
+
+With v2 lane paths, keep both the inbound position and the assigned stand clear during the last tick of an arrival. Earlier departures have priority when choosing a stand. If all legal positions share a departure corridor, prefer a physically free stand to overlapping a parked vehicle. A delayed arrival must finish the street approach before entering a surveyed loop. At a block change, vehicles at the same first stop yield to the one closest to the exit. A new trip starts at or just beyond its first stop and may wait up to the configured following budget.
+
+The clearance check samples each vehicle on its own curved path at the same instant, including the rear of a turning articulated vehicle. A full terminal or a long transfer can still exceed the hold budget and cause a discontinuity when the block changes trip. Compare displacement, movements, dwell and block counts with the baseline. Inspect fractional samples before and after the planned departure and through the end of the hold budget. A shorter diagnostic can miss a conflict deferred to a later tick.
+
+For a direct change with no intervening stand, check the departure lane and
+the first 12 metres of a same-direction merge before switching trips. While
+the exit is blocked, retain the arriving vehicle on its last lane and keep
+its final state available beyond the timetable cutoff. The ordinary hold
+budget still applies. A delayed live trip retains its own timing. Check both
+the number of visible vehicles and forward progress after a handover.
+Counting overlaps alone can miss a hidden vehicle or a stationary queue.
+
+### Checking progress across a change of trip
+
+Pass a fourth argument to the clearance script to track block changes due
+between the start and that service second, inclusive. For example,
+`node game/scripts/check-transit-clearance.mjs SCENE_DIRECTORY 48600 240 48780`
+checks four minutes of geometry and allows the last scheduled change at
+least a minute to clear. The vehicle can remain visible on its previous
+trip while waiting. The check fails for a missing sample before release,
+a return to the previous trip or an empty cohort. Require both a timetable
+position over 10 m beyond the first call and over 10 m of displacement
+from the first displayed departure position. Allow enough time for dwell.
+With or without a cohort the check also rejects a change of trip within
+one block that moves farther between consecutive samples than the full
+one-second movement cap (16 m by default). This is a discontinuity alarm.
+It does not prove continuity or legal speed over the full route.
+
+Until the change, reserve the actual incoming vehicle sections. A new
+assignment to a short model must not release an articulated rear section
+early. For a transfer on the link between stops, reserve one second
+of terminal travel ahead of the nose (6 m at the default speed). This is
+an estimated planning buffer for the turn. It does not change model
+dimensions, the collision threshold or the diagnostic. Estimated cars seeded downstream at a short path boundary retain
+their accepted positions while the nominal slots catch up. Clear history
+on seeks and invalidate reservations displaced by a lane vehicle.
+
+
+### Late transfers and private queues
+
+On a v2 lane scene an overdue change with a distant successor keeps the
+incoming trip and model visible while it finishes the approach or transfer
+path and catches the successor. Compare the rendered sections at matching
+fractions of the tick. A simultaneous transfer keeps its old footprint until
+its sweep is known. A forward reservation can already touch a standing bus,
+so check the original sections separately. When the wait budget expires,
+admit one departure at a time into a shared occupied boarding position.
+Keep a bus that has passed its assigned stand on its approach instead of
+reversing through the queue.
+
+The link between disconnected endpoints and passing offsets up to 6 m are
+estimates. The local search checks transit bodies, including articulated
+sections, but cannot certify pavement, turn legality, stops served or
+clearance from every private car. Check the actual departure time as well
+as the scheduled time. Repeat after a seek and inspect the slowest transfers.
+Replay can produce a different queue when the warm-up starts inside a hold.
+
+For private traffic, review the actual half-second movement separately from
+the braking forecast. Short merges need receiving space, and an approach
+with two queues must keep its own lateral position until the merge. At a join
+between estimated paths give the occupied continuation priority and retain
+leader order on each path. A late snapshot can force a new seed back farther
+than the normal 40 m search. Test a full queue with the lead obstruction present
+and after it clears. Compare moving samples, longest stop, population and
+contact counts at fractional times on the same demand and camera. Include a
+slow worker start and both device profiles in the browser review.
