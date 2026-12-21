@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from shapely.geometry import shape
 
 from . import opening_board, scene_tiles
+from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 from .opening import part_top
 
 CAMERA = dict(bearing=164, distance=3.7, eye=0.36, aim=0.46, title_y=0.35, greeting_y=0.73, offset=0)
@@ -60,6 +61,13 @@ def link(value):
     return value
 
 
+def reach_m(geometry, lon, lat):
+    """Metres from a point to the farthest corner of a footprint."""
+    kx, ky = metres_per_degree_lon(lat), METRES_PER_DEGREE_LAT
+    corners = shape(geometry).convex_hull.exterior.coords
+    return max(math.hypot((x - lon) * kx, (y - lat) * ky) for x, y, *_ in corners)
+
+
 def candidates(scene):
     if scene.get("version") != 1:
         raise ValueError("Use the original district scene before tiling")
@@ -82,6 +90,7 @@ def candidates(scene):
                     height_m=height,
                     lon=lon,
                     lat=lat,
+                    radius_m=round(reach_m(f["geometry"], lon, lat), 1),
                 )
             )
     return sorted(rows, key=lambda row: (not row["modeled"], -row["height_m"], row["target"]))
@@ -125,6 +134,7 @@ def intro_board(scene, config):
             height_m=height,
             visible_height_m=height,
             ground_m=ground,
+            radius_m=subject["radius_m"],
         )
         subjects.append(dict(id=key, assessment="proposed", landmark=landmark))
         camera = {k: shot.get(k, v) for k, v in CAMERA.items()}

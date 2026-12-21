@@ -42,7 +42,7 @@ For distribution, stop the preview and run `./city package orchard-tiles --engin
 
 ![The opening title appears behind the real tower geometry in the fictional harbor](harbor-opening.jpg)
 
-Start with a built version 1 scene. The list ranks custom models first, then building height, with a stable ID for ties. Omitting `--target` proposes the first building. A ranking cannot tell you whether a neighbouring roof blocks the view. Review the shot before publishing.
+Start with a built version 1 scene. The list ranks custom models first, then building height, with a stable ID for ties. Omitting `--target` proposes the first building. A ranking cannot tell you whether a neighbouring roof blocks the view. Review the shot before publishing. A landmark wider than it is tall stands whole from the first frame. The builder measures its footprint.
 
 The [intro profile](../examples/harbor/intro.json) contains a title, local greetings and one to eight camera shots. A clock with a date and time zone is required. The most recent greeting carries into the next interval, including across midnight. Use the local language when appropriate.
 

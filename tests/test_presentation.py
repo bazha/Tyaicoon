@@ -45,6 +45,8 @@ class Presentation(CityCommands):
         data = manifest["presentation"]
         opening = data["intro"]["opening"]
         self.assertAlmostEqual(opening["shots"][0]["landmark"]["height_m"], 9.6)
+        # A wide landmark is kept whole in the opening: its reach comes from its own footprint.
+        self.assertGreater(opening["shots"][0]["landmark"]["radius_m"], 3)
         self.assertEqual(opening["greetings"][1]["text"], "Good evening")
         self.assertEqual(data["credits"]["cards"][0], ["Research", "Library"])
         self.assertEqual(data["credits"]["author"], "Example team")

@@ -1,13 +1,17 @@
 import * as T from 'three';
 import {SCAN_GLSL, SCAN_EDGE_GLSL} from './building-scan.js';
 
+// A landmark wider than it is tall (a palace, a castle) stands whole from the first frame: `radius` is the reach of its
+// own footprint (harness/presentation.py). A board without it keeps the circle of a tower.
+export const keepRadius = ({height_m, radius_m = 0}) => Math.max(14, .62*height_m, radius_m ? radius_m + 2 : 0);
+
 // The game draws its own terrain, landmark and buildings. Distance only schedules
 // the usual half-second facade scan. Nothing is drawn between the buildings.
-function revealBuildings(center, height, night) {
+function revealBuildings(center, keep, night) {
   const materials=new Map(), changed=[];
   const clock={value:-1};
   const uniforms={openingTime:clock,openingNight:{value:night?1:0},
-    openingCentre:{value:center},openingKeep:{value:Math.max(14,.62*height)}};
+    openingCentre:{value:center},openingKeep:{value:keep}};
   function variant(source) {
     if (materials.has(source)) return materials.get(source);
     const m=source.clone();
@@ -99,7 +103,7 @@ export function postcard(state,world,streaming,datum,hour) {
 
   const greeting=planes[1],nearDistance=eye.distanceTo(greeting.position);
   let titleScale=1;
-  const reveal=revealBuildings(new T.Vector2(x,z),lm.height_m,night);
+  const reveal=revealBuildings(new T.Vector2(x,z),keepRadius(lm),night);
   let backdrop=null;
   const homePosition=new T.Vector3(),homeRotation=new T.Quaternion(),direction=new T.Vector3();
   const target=new T.Vector3(x,y+lm.height_m*.42,z);

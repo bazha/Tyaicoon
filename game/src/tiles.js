@@ -784,7 +784,7 @@ export function createTileManager(options) {
     return transferable ? {render: null, bytes: buffer} : {render: JSON.parse(textDecoder.decode(buffer)), bytes: null};
   }
 
-  // Only rank leaves already in the opening view. Do not expand its memory budget.
+  // The leaves of the opening shot: selected at any distance while it plays, and loaded first.
   let openingKeys = [];
   let leafHold = null;
   async function load(record) {
@@ -1318,7 +1318,11 @@ export function createTileManager(options) {
     }).map(node => node.key);
     const inspectionBox = records.get(inspectionLeaf)?.box;
     const keepInspection = inspectionBox && inspectionBox.distanceToPoint(camera.position) <= loadRadius && frustum.intersectsBox(inspectionBox);
-    for (const key of keepInspection ? [...required,inspectionLeaf] : required) {
+    // The opening shot starts on its landmark's own leaf. On short viewports the home view shows that leaf's parent,
+    // which carries no building ids, so the leaf is held until the shot ends (prioritizeOpening([])).
+    const held = [...required, ...openingKeys];
+    if (keepInspection) held.push(inspectionLeaf);
+    for (const key of held) {
       if (!tree.has(key)) continue;
       const chain = [];
       for (let node = tree.get(key); node; node = node.parent && tree.get(node.parent)) chain.push(node.key);
@@ -1332,7 +1336,7 @@ export function createTileManager(options) {
       nodes.push(key);
     }
     // Leaves wanted for nothing but their reach (not a required or inspected one).
-    reachKeys = new Set(nodes.filter(key => reachOnly.has(key) && !required.includes(key) && key !== inspectionLeaf));
+    reachKeys = new Set(nodes.filter(key => reachOnly.has(key) && !required.includes(key) && !openingKeys.includes(key) && key !== inspectionLeaf));
     // Nearest first.
     return nodes.sort((a, b) => records.get(a).box.distanceToPoint(camera.position) - records.get(b).box.distanceToPoint(camera.position));
   }

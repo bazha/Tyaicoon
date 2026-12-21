@@ -3020,7 +3020,6 @@ async function openTiles(data, baseUrl, scene, primeView = () => null, onStreami
   }
   loadStep('Loading the tiles of the opening view');
   await streaming.prime(aspect(), view, {near: Boolean(standIn), firstTiles});
-  if (card) streaming.manager.prioritizeOpening([]);
   return streaming;
 }
 
