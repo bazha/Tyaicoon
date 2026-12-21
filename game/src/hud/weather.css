@@ -1,0 +1,63 @@
+/* The weather button and panel (weather-panel.js). The button is one more bare icon in the right-hand column, under
+   the graphics icon, with the temperature beneath it. The panel opens beside the column, in the look of the graphics
+   dialog (graphics.css), and leaves the map visible so a manual change shows at once. */
+.game-view .hud .hud-weather { position: absolute; right: 12px; top: 162px; z-index: 7; height: auto; min-height: 44px; padding: 4px 0 2px; grid-auto-flow: row; gap: 1px; }
+.game-view .hud .hud-weather .weather-icon { display: grid; place-items: center; }
+.game-view .hud .hud-weather .weather-temperature { font-size: 15px; font-weight: 600; line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.game-view .hud .hud-weather[data-temperature="false"] .weather-temperature { display: none; }
+/* A manual setting is lit in the lamps' amber, like the names button when it is on. */
+.game-view .hud .hud-weather[data-manual="true"] { color: var(--ui-accent); }
+.game-view .hud .hud-weather[aria-expanded="true"] { color: var(--ui-accent); }
+
+.game-view .hud .weather-dialog {
+  position: absolute; inset: 12px 64px auto auto; margin: 0; padding: 16px 18px 18px; z-index: 8;
+  width: min(340px, calc(100% - 88px)); max-height: calc(100% - 140px); overflow: auto; overscroll-behavior: contain;
+  background: #15212bf2; border: 1px solid #ffffff24; border-radius: 18px; color: var(--ui-ink);
+  box-shadow: 0 16px 70px #0007; font: 500 16px/1.3 var(--ui-font); text-shadow: none; -webkit-text-stroke: 0;
+}
+.game-view .hud .weather-dialog:not([open]) { display: none; }
+.weather-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.weather-dialog h2 { font: 600 28px/1 var(--ui-font); margin: 0; }
+.weather-dialog h2:focus { outline: none; }
+.game-view .hud .weather-dialog .weather-close { display: grid; place-items: center; width: 40px; height: 40px; margin: -6px -10px -6px 0; cursor: pointer; }
+.game-view .hud .weather-dialog .weather-close .icon { width: 22px; height: 22px; filter: none; }
+.weather-dialog .weather-close:hover { color: var(--ui-accent); }
+.weather-dialog .weather-mode { margin: 8px 0 12px; color: var(--ui-ink-soft); font-size: 15px; }
+.weather-dialog .weather-mode strong { display: block; color: var(--ui-accent); font-size: 13px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; }
+.weather-dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 12px; align-items: baseline; }
+.weather-dialog dl[hidden], .weather-dialog ul[hidden] { display: none; }
+.weather-dialog dt { color: var(--ui-ink-soft); font-size: 15px; }
+.weather-dialog dd { margin: 0; font-size: 18px; font-weight: 600; }
+.weather-dialog sup { margin-left: 2px; color: var(--ui-accent); font-size: 11px; }
+.weather-dialog .weather-sources { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; color: var(--ui-ink-soft); font-size: 14px; }
+.weather-dialog .weather-sources sup { margin: 0 4px 0 0; }
+.weather-dialog a { color: var(--ui-ink-soft); text-decoration-color: #ffffff55; }
+.weather-dialog a:hover { color: var(--ui-accent); }
+.weather-dialog .weather-drawn { margin: 0 0 14px; color: var(--ui-ink-faint); font-size: 14px; }
+.weather-dialog .weather-manual { border-top: 1px solid #ffffff1c; padding-top: 12px; display: grid; gap: 10px; }
+.weather-dialog h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--ui-ink-soft); }
+.weather-dialog fieldset { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; border: 0; min-width: 0; }
+.weather-dialog legend { padding: 0; margin-bottom: 6px; font-size: 15px; color: var(--ui-ink-soft); }
+.weather-dialog fieldset label { position: relative; cursor: pointer; }
+.weather-dialog fieldset input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.weather-dialog fieldset span { display: inline-block; min-height: 36px; padding: 8px 11px; border: 1px solid #ffffff24; border-radius: 999px; background: #ffffff08; font-size: 15px; line-height: 18px; }
+.weather-dialog fieldset label:hover span { background: #ffffff12; }
+.weather-dialog fieldset input:checked + span { border-color: var(--ui-accent); background: #e9c88a1c; color: var(--ui-accent); }
+.weather-dialog fieldset input:focus-visible + span, .weather-dialog button:focus-visible, .weather-dialog input[type=range]:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.weather-dialog .weather-snow { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; font-size: 15px; color: var(--ui-ink-soft); }
+.weather-dialog .weather-snow input { grid-column: 1 / -1; grid-row: 2; width: 100%; accent-color: var(--ui-accent); margin: 0; min-height: 28px; }
+.weather-dialog .weather-snow output { color: var(--ui-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.game-view .hud .weather-dialog .weather-back { justify-self: start; min-height: 44px; padding: 10px 16px; border-radius: 8px; background: var(--ui-accent); color: #15212b; font-weight: 600; cursor: pointer; }
+.game-view .hud .weather-dialog .weather-back[hidden] { display: none; }
+
+@media (max-width: 620px) {
+  .game-view .hud .hud-weather { right: 8px; top: 158px; }
+  .game-view .hud:has(.time[data-open="true"]) .hud-weather { opacity: 0; pointer-events: none; }
+  /* The phone: under the search line, clear of the right-hand column and the time line. */
+  .game-view .hud .weather-dialog { inset: 58px 60px auto 8px; width: auto; max-height: calc(100% - 180px); padding: 14px 14px 16px; }
+}
+@media (max-height: 500px) {
+  .game-view .hud .hud-weather { right: 112px; top: 58px; }
+  .game-view .hud .weather-dialog { inset: 8px 168px auto auto; max-height: calc(100% - 16px); }
+}
+.weather-dialog dd small { display: block; margin-top: 1px; color: var(--ui-ink-soft); font-size: 13px; font-weight: 500; }

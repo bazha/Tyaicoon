@@ -127,7 +127,7 @@ Conifers stay as they are. Each tree keeps its own turn and colour at every visi
 
 A host can import `setWeather` from [weather.js](src/weather.js) and call `setWeather({snow: 0.25})` for thin cover. The value is clamped to 0–1 and stays in effect until the next update or season change, even with the clock paused. `clearWeather()` returns to the calendar, and `weatherReport()` tells whether a report is shown.
 
-A city with a [live snow provider](../docs/WEATHER.md) shows the snow on the ground today. A reading from a nearby weather station or a weather model replaces the calendar's cover while it is valid and the clock is live. `?weather=calendar` keeps the calendar.
+A city with a [live snow provider](../docs/WEATHER.md) shows the snow on the ground today. A city with a weather report also gets a [weather button](../docs/WEATHER.md#the-weather-button) on the right: the current conditions and temperature, and a panel with the sources, a manual season and snow cover, and **Use live weather**. `setManualWeather({snow})` from weather.js sets the same manual cover and `setManualWeather(null)` ends it. A reading from a nearby weather station or a weather model replaces the calendar's cover while it is valid and the clock is live. `?weather=calendar` keeps the calendar.
 
 At 0.25, snow covers roughly a quarter of level ground in soft-edged white patches. Roofs follow the sun: the side turned from it whitens first and thaws last, and steep roofs shed sooner. Raise the cover and the same patches grow. Zoom out and unresolved patches blend into the average cover. Cleared roads stay clear and ice forms evenly on water.
 

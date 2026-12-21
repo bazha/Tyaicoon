@@ -221,8 +221,9 @@ def scene_footprints(tiles_dir):
     from shapely.geometry import shape
 
     buildings, decks, landmarks = {}, {}, set()
-    for path in sorted(Path(tiles_dir).glob("tile-*.json")):
-        tile = json.loads(path.read_text())
+    from .tile_packs import render_files
+
+    for tile in render_files(tiles_dir):
         landmarks.update(a["target"] for a in tile.get("architecture", []) if a.get("target"))
         for feature in tile.get("buildings", []):
             if feature["id"] not in buildings:

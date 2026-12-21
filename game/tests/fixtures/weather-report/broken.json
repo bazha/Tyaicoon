@@ -1,0 +1,12 @@
+{"version": 1,
+ "sources": {"w": {"provider": "worker", "modelled": false, "station": "fictional-ams",
+   "fields": ["temperature", "conditions", "precipitation", "wind", "cloud", "snow"],
+   "source": "https://example.org/weather", "attribution": "Synthetic station"},
+   "x": {"modelled": true, "fields": ["visibility"]}},
+ "temperature":   {"value": "2.3", "time": 1768917600, "from": "w"},
+ "conditions":    {"value": "drizzly", "time": 1768917600, "from": "w"},
+ "precipitation": {"rate": 0, "type": "rain", "intensity": "light", "period": 3600, "time": 1768917600, "from": "w"},
+ "visibility":    {"value": 800, "time": 1768917600, "from": "x"},
+ "wind":          {"speed": 0, "direction": 127, "gust": 1.2, "period": 3600, "time": 1768917600, "from": "w"},
+ "cloud":         {"cover": 88, "time": 1768917600, "from": "w"},
+ "snow":          {"depth": 3, "cover": 0.6, "state": "snow", "from": "w"}}

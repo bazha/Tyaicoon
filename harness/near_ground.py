@@ -18,6 +18,7 @@ Inputs are all inside the bundle (tiles, base vectors, the derived orthophoto We
 is offline and a rebuild from the same bundle is byte-identical.
 """
 
+from .tile_packs import Reader
 from . import city_defaults as defaults
 import hashlib
 import json
@@ -904,7 +905,7 @@ def build_near_ground(bundle, bbox=None, keys=None, area=None, log=print, imager
             w, south, e, n = item["bbox"]
             (x0, z0), (x1, z1) = frame.project([[w, n], [e, south]])
             districts.append((x0, z0, x1, z1))
-    occluder_cache = {}
+    occluder_cache, reader = {}, Reader(bundle)
 
     def occluders_of(column, row):
         """Buildings and trees of a leaf (parsed once per run), for shadows cast across tile edges."""
@@ -914,12 +915,12 @@ def build_near_ground(bundle, bbox=None, keys=None, area=None, log=print, imager
             if entry is None:
                 occluder_cache[key] = ([], [])
             else:
-                t = json.loads((bundle / entry["file"]).read_text())
+                t = reader.json(entry)
                 occluder_cache[key] = (t.get("buildings") or [], t.get("vegetation") or [])
         return occluder_cache[key]
 
     for tile_entry in selected:
-        tile = json.loads((bundle / tile_entry["file"]).read_text())
+        tile = reader.json(tile_entry)
         c, r = tile_entry["column"], tile_entry["row"]
         occluder_cache[(c, r)] = (tile.get("buildings") or [], tile.get("vegetation") or [])
         buildings, trees = [], []

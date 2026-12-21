@@ -91,23 +91,38 @@ export function fixedView(params) {
 }
 
 // Feed the opening frame and subsequent changes of city date through the same calendar.
-// An explicit season pins a typical day.
+// An explicit season pins a typical day. The returned function also has `choose(name)`: a season chosen in the weather
+// panel shows a typical day of it (null goes back), without ending a live report, which only a change of the season
+// itself ends; and `chosen()`.
 export function followSeasons(params, starts = defaults) {
-  const chosen = params.get('season'), date = params.get('date');
-  const forced = SEASONS.includes(chosen) ? chosen : fixedView(params) && !validDate(date) ? 'summer' : null;
+  const pinned = params.get('season'), date = params.get('date');
+  const forced = SEASONS.includes(pinned) ? pinned : fixedView(params) && !validDate(date) ? 'summer' : null;
   const input = params.get('snow')?.trim();
   const override = input && Number.isFinite(Number(input)) ? Number(input) : null;
-  let previous, lastSeason;
-  return cityDate => {
+  let previous, lastSeason, chosen = null, lastDate;
+  function show(cityDate) {
+    lastDate = cityDate;
     const day = cityDate ?? (validDate(date) ? date : civilParts(Date.now(), clockFormatter()).date);
-    const shown = forced ? seasonDay(forced, day, starts) : day;
-    if (shown === previous) return;
+    const season = chosen ?? forced;
+    const shown = season ? seasonDay(season, day, starts) : day;
+    // A host's report stays until the season of the city's own day changes, also while the panel pins another
+    // season (the day shown does not change then): the change ends the report it finds, and a reading after it
+    // stands when the pin is lifted. URL cover stays pinned.
+    const own = forced ?? seasonOf(day, starts);
+    const turned = lastSeason !== own;
+    lastSeason = own;
+    if (shown === previous && !turned) return;
+    const replaceReport = turned || (override !== null && shown !== previous);
     previous = shown;
     const degrees = degreesOn(shown, starts);
-    const {season} = degrees;
     setFoliage(degrees);
-    // A host's report stays until the season changes. URL cover stays pinned.
-    setDefaultWeather({snow: override ?? degrees.snow}, {replaceReport: override !== null || lastSeason !== season});
-    lastSeason = season;
+    setDefaultWeather({snow: override ?? degrees.snow}, {replaceReport});
+  }
+  show.choose = name => {
+    chosen = SEASONS.includes(name) ? name : null;
+    previous = undefined;
+    show(lastDate);
   };
+  show.chosen = () => chosen;
+  return show;
 }

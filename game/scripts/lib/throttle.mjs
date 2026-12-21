@@ -157,6 +157,7 @@ export function requestGroup(url) {
   const name = decodeURIComponent(new URL(url, 'http://x').pathname).split('/').pop();
   if (name === 'scene.json') return 'manifest';
   if (/^tile-.*\.json$/.test(name)) return 'leaf render';
+  if (/^pack-.*\.json$/.test(name)) return 'tile pack';
   if (/^hlod-.*\.bin$/.test(name)) return 'baked parent';
   if (/^props-.*\.json$/.test(name)) return 'props';
   if (/^graph-.*\.bin$/.test(name)) return 'routing graph';

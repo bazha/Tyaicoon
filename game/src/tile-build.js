@@ -19,6 +19,7 @@ import {releaseAfterUpload, requestFrame} from './gpu-upload.js';
 import {parentInfo} from './hlod.js';
 import {parentOutput, decodeBaked, BAKE_FORMAT} from './hlod-bake.js';
 import {createPrefetcher, workerFetch} from './parent-prefetch.js';
+import {createPackSource, packMember} from './tile-pack.js';
 
 // docs/MUNICIPAL.md, the make part of the tile pipeline. computeTile (geometry.js) turns one tile into
 // typed arrays, in a worker (tile-worker.js) or inline; makeTile turns that into meshes with shared
@@ -762,6 +763,9 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
     warmFetchWorker = null;
     return worker;
   }) : null;
+  // Members of tile packs (tile-pack.js) come from the download worker alone, or from here without workers.
+  const packs = useWorkers ? null : createPackSource();
+  const fetchPacked = (url, signal) => fetchBody ? fetchBody(url, signal) : packs.fetchMember(url, signal);
   const prefetcher = useWorkers ? createPrefetcher({fetch: fetchBody, concurrency: prefetchConcurrency, onReady: () => pump()}) : null;
   const inputsOf = parent => prefetcher && parent && !parent.baked ? parent.urls : null;
   function spawn() {
@@ -804,7 +808,13 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
       if (inputsOf(job.parent)) {
         const buffers = prefetcher.take(job.parent.urls);
         job.claimed = false;
-        slot.worker.postMessage({id: job.id, parent: {...job.parent, buffers}, info: job.info}, buffers.filter(Boolean));
+        const post = () => slot.worker.postMessage({id: job.id, parent: {...job.parent, buffers}, info: job.info}, buffers.filter(Boolean));
+        // The worker fetches an input that failed to arrive again itself, but not a pack member: only the download
+        // worker holds packs, so the second try is made there before the job is posted.
+        const missing = job.parent.urls.flatMap((url, i) => !buffers[i] && packMember(url) ? [i] : []);
+        if (!missing.length) post();
+        else Promise.all(missing.map(async i => { buffers[i] = await fetchPacked(job.parent.urls[i], job.signal); }))
+          .then(() => { if (slot.job === job) post(); }, error => { if (slot.job === job) finish(slot, {id: job.id, error: error.message}); });
         continue;
       }
       slot.worker.postMessage(job.parent ? {id: job.id, parent: job.parent, info: job.info}
@@ -974,7 +984,8 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
       }
     }
     if (!output) {
-      const children = await Promise.all(parent.urls.map(url => fetch(url).then(response => response.json())));
+      const children = await Promise.all(parent.urls.map(async url => packMember(url)
+        ? JSON.parse(new TextDecoder().decode(await fetchPacked(url, signal))) : (await fetch(url)).json()));
       if (signal?.aborted) throw abortError();
       output = parentOutput(children, parent, info);
     }
@@ -994,6 +1005,8 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
   return {
     build,
     acceptsLeafBytes: useWorkers,
+    // The bytes of a tile pack member (an ArrayBuffer of its own), from one shared download of its pack.
+    fetchPacked,
     cameraMoved,
     buildParent,
     prefetch,
@@ -1022,6 +1035,7 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
       clearTimeout(resumeTimer);
       prefetcher?.clear();
       fetchBody?.dispose();
+      packs?.dispose();
       for (const job of queue.splice(0)) job.reject(abortError());
       for (const slot of pool.splice(0)) {
         clearTimeout(slot.idle);

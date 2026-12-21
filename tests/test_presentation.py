@@ -83,6 +83,32 @@ class Presentation(CityCommands):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 credit_reel(scene, config | bad)
 
+    def test_grouped_credits(self):
+        scene = dict(title="Alder")
+        groups = dict(
+            people=[["Designed the station", "A. Example", "https://example.org/artist"]],
+            tools=[["City engine", "Example Engine"]],
+            data=[["Street geometry", "Example Survey"]],
+            thanks=[["Early feedback", "Example Group"]],
+        )
+        config = dict(version=1, author="Crew", role="Design", groups=groups)
+        reel = credit_reel(scene, config)
+        self.assertEqual(reel["groups"], groups)
+        self.assertNotIn("cards", reel)
+        longest = dict(people=[["x" * 150, "A"]])
+        self.assertEqual(credit_reel(scene, config | dict(groups=longest))["groups"], longest)
+        for bad in (
+            dict(groups={}),
+            dict(groups={"unknown": [["Role", "Name"]]}),
+            dict(groups={"people": []}),
+            dict(groups={"people": [["Role", "Name", "http://example.org"]]}),
+            dict(groups={"people": [["x" * 151, "Name"]]}),
+            dict(groups={"people": [["Role"]]}),
+            dict(cards=[["Role", "Name"]]),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                credit_reel(scene, config | bad)
+
     def test_invalid_intro(self):
         self.build("harbor")
         scene = json.loads((self.output / "harbor" / "scene.json").read_text())

@@ -80,11 +80,13 @@ def carriageway_gate(bundle, transit=None, limit=LIMIT_M, baseline=None):
                     lines.append(("transit", sid, transform(project, LineString(coords))))
     tree = STRtree([line for _, _, line in lines]) if lines else None
     # Drawn carriageways of the whole bundle: a road owned by one leaf is drawn across its neighbour's square too.
-    surfaces = []
+    from .tile_packs import Reader
+
+    surfaces, reader = [], Reader(bundle)
     for entry in manifest["tiles"]:
-        tile = json.loads((bundle / entry["file"]).read_text())
+        tile = reader.json(entry)
         props = (
-            json.loads((bundle / entry["props"]).read_text()).get("geography", {})
+            reader.json(entry, "props").get("geography", {})
             if entry.get("props")
             else {}
         )

@@ -3,6 +3,7 @@
 // Run with the uncompressed city-tiles directory and a list of [name, longitude, latitude] views.
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {readTile} from './lib/bundle-tiles.mjs';
 import {trafficLanes,trafficClock,localTraffic} from '../src/road-flow.js';
 import {streetDensity} from '../src/street-density.js';
 import {decodeTable} from '../src/far-traffic.js';
@@ -17,7 +18,7 @@ for(const [name,x,y] of JSON.parse(locations)){
  for(const t of scene.tiles){
    const [w,s,e,n]=t.content_bounds??t.bbox;
    if(e<x-.018||w>x+.018||n<y-.011||s>y+.011)continue;
-   roads.push(...read(t.file).geography.filter(f=>f.properties.kind==='signal'||f.properties.motorDirections?.some(Boolean)));
+   roads.push(...readTile(dir, t).geography.filter(f=>f.properties.kind==='signal'||f.properties.motorDirections?.some(Boolean)));
  }
  for(const source of ['clock','table']){
    const paths=trafficLanes(roads,project,profile.behaviour?.ambientDemand,source==='table'?bind:null);

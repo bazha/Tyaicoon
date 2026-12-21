@@ -1958,11 +1958,13 @@ def merged_manifest(sources):
     return result
 
 
-TILE_NAME = re.compile(r"^(tile|props|unplaced)-(-?\d+--?\d+-)?[0-9a-f]{16}\.json$")
+TILE_NAME = re.compile(r"^(tile|props|unplaced|pack)-(-?\d+--?\d+-)?[0-9a-f]{16}\.json$")
 
 
 def prune(directory, manifest):
-    keep = {t["file"] for t in manifest["tiles"]} | {t["props"] for t in manifest["tiles"]}
+    from .tile_packs import pack_names
+
+    keep = {t["file"] for t in manifest["tiles"]} | {t["props"] for t in manifest["tiles"]} | pack_names(manifest)
     if "unplaced" in manifest:
         keep.add(manifest["unplaced"]["file"])
     for path in Path(directory).iterdir():
@@ -1975,12 +1977,13 @@ def prune(directory, manifest):
 
 def load_bundle(directory):
     directory = Path(directory)
+    from .tile_packs import Reader
+
     manifest = json.loads((directory / "scene.json").read_text())
+    reader = Reader(directory)
     tiles = []
     for entry in manifest["tiles"]:
-        render = json.loads((directory / entry["file"]).read_text())
-        props = json.loads((directory / entry["props"]).read_text())
-        tiles.append((entry, render, props))
+        tiles.append((entry, reader.json(entry), reader.json(entry, "props")))
     return manifest, tiles
 
 
@@ -2258,11 +2261,12 @@ def export_path(scene_path, out, city=DEFAULT_CITY, origin_kind=None, cache=None
 
 def scene_geography(directory, manifest):
     """The geography features of every leaf tile of a bundle, once each (context copies left out)."""
+    from .tile_packs import Reader
+
+    reader = Reader(directory)
     seen, features = set(), []
     for entry in manifest["tiles"]:
-        for f in json.loads((Path(directory) / entry["file"]).read_text(encoding="utf-8")).get(
-            "geography", []
-        ):
+        for f in reader.json(entry).get("geography", []):
             if f["id"] not in seen:
                 seen.add(f["id"])
                 features.append(f)

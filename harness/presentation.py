@@ -137,24 +137,39 @@ def intro_board(scene, config):
 def credit_reel(scene, config):
     if not isinstance(config, dict) or config.get("version") != 1:
         raise ValueError("Expected a version 1 credits profile")
-    cards = config.get("cards")
-    if not isinstance(cards, list) or not cards:
-        raise ValueError("Provide at least one credit card")
-    pages = []
-    for row in cards:
-        if not isinstance(row, list) or len(row) not in (2, 3):
-            raise ValueError("Each credit needs a role, display names and an optional profile URL")
-        page = [text(row[0], "Role"), text(row[1], "Display names", 150)]
-        if len(row) == 3:
-            page.append(link(row[2]))
-        pages.append(page)
+
+    def credit_rows(cards):
+        if not isinstance(cards, list) or not cards:
+            raise ValueError("Provide at least one credit card")
+        pages = []
+        for row in cards:
+            if not isinstance(row, list) or len(row) not in (2, 3):
+                raise ValueError("Each credit needs a role, display names and an optional profile URL")
+            page = [text(row[0], "Role", 150), text(row[1], "Display names", 150)]
+            if len(row) == 3:
+                page.append(link(row[2]))
+            pages.append(page)
+        return pages
+
+    if "groups" in config:
+        groups = config["groups"]
+        if (
+            "cards" in config
+            or not isinstance(groups, dict)
+            or not groups
+            or set(groups) - {"people", "tools", "data", "thanks"}
+        ):
+            raise ValueError("Provide groups of people, tools, data or thanks instead of cards")
+        content = dict(groups={key: credit_rows(rows) for key, rows in groups.items()})
+    else:
+        content = dict(cards=credit_rows(config.get("cards")))
     reel = dict(
         city=scene["title"],
         author=text(config["author"], "Author"),
         role=text(config["role"], "Role"),
         harness="Tyaicoon",
         repository=REPO,
-        cards=pages,
+        **content,
     )
     if config.get("authorUrl"):
         reel["authorUrl"] = link(config["authorUrl"])

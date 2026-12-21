@@ -34,12 +34,13 @@ export function createHud({data, params, element, controls, camera, canvas, mode
       const {openCredits} = await import('./credits.js');
       credits.disabled = false;
       credits.focus({preventScroll:true});
-      openCredits({profile,data,scene,reducedMotion});
+      openCredits({profile,data,scene,reducedMotion,title:citySettings.title});
     } catch (error) {
       console.error(error);
       say('Could not open credits. Please try again.');
     } finally { credits.disabled = false; }
   });
+  if (params.get('credits') === '1') credits.click();
   const addresses = addressLoader(sceneUrl, data.origin,
     import.meta.glob('../addresses/*.json',{query:'?url',import:'default',eager:true}));
 
@@ -222,7 +223,7 @@ export function createHud({data, params, element, controls, camera, canvas, mode
   // Rectangles of the interface the labels keep clear of: measured when the layout changes, never per frame.
   function refreshReserved() {
     const origin = canvas.getBoundingClientRect();
-    const rects = ['place-search', 'share-button', 'names-button', 'graphics-button', 'time-now', 'time-toggle', 'time-line', 'colophon', 'ride-button', 'control-goals', 'time-arc', 'details']
+    const rects = ['place-search', 'share-button', 'names-button', 'graphics-button', 'weather-button', 'weather-panel', 'time-now', 'time-toggle', 'time-line', 'colophon', 'ride-button', 'control-goals', 'time-arc', 'details']
       .map(id => element(id)).filter(node => node && !node.hidden && node.dataset.open !== 'false')
       .map(node => node.getBoundingClientRect())
       .concat([...document.querySelectorAll('.map-tools')].map(node => node.getBoundingClientRect()))

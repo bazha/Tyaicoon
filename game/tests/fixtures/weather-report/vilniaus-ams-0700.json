@@ -1,0 +1,11 @@
+{"version": 1,
+ "sources": {"lt": {"provider": "meteo-lt", "modelled": false, "station": "vilniaus-ams",
+   "fields": ["temperature", "conditions", "precipitation", "wind", "cloud", "snow"],
+   "source": "https://api.meteo.lt/v1/stations/vilniaus-ams/observations/latest",
+   "attribution": "Lietuvos hidrometeorologijos tarnyba (Meteo LT), CC BY-SA 4.0"}},
+ "temperature":   {"value": 4.4, "time": 1797836400, "from": "lt"},
+ "conditions":    {"value": "rain", "raw": "meteo-lt:rain", "time": 1797836400, "from": "lt"},
+ "precipitation": {"rate": 0, "period": 3600, "time": 1797836400, "from": "lt"},
+ "wind":          {"speed": 5, "direction": 144, "gust": 8.2, "period": 3600, "time": 1797836400, "from": "lt"},
+ "cloud":         {"cover": 1, "time": 1797836400, "from": "lt"},
+ "snow":          {"depth": 0, "cover": 0, "state": "clear", "time": 1797836400, "from": "lt"}}

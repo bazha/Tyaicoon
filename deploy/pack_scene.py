@@ -61,7 +61,9 @@ def scene_manifest(source, *, transit_crossings=None, transit_bays=None, transit
 def pack_scene(source, target, *, transit_crossings=None, transit_bays=None, transit_joins=None):
     scene, manifest = scene_manifest(source, transit_crossings=transit_crossings,
                                      transit_bays=transit_bays, transit_joins=transit_joins)
-    names = {tile[key] for tile in scene["tiles"] for key in ("file", "props")}
+    # A packed leaf (harness/tile_packs.py) travels inside its pack, which is named by its hash like the rest.
+    names = {tile[key] for tile in scene["tiles"] if not tile.get("pack") for key in ("file", "props")}
+    names |= {tile["pack"][key][0] for tile in scene["tiles"] if tile.get("pack") for key in ("file", "props")}
     flight_ref = flight_day_reference(scene)
     flight_data = read_flight_day(source, scene)
     if flight_ref:

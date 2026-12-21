@@ -15,7 +15,9 @@ whether it was derived or configured, and how.
       "default_hour": "HH:MM", "default_hour_source": "...",
       "seasons": {"spring": "MM-DD", "summer": "MM-DD", "autumn": "MM-DD", "winter": "MM-DD"},  # optional
       "weather": {"snow": {"provider": "synop" | "open-meteo", "url", "stations": ["WMO id", ...], "lat", "lon",
-                           "hours", "interval", "attribution", "source"}},  # optional
+                           "hours", "interval", "attribution", "source"},  # optional
+                  "report": {"provider": "report" | "open-meteo", "url", "station", "lat", "lon",
+                             "hours": h | {"snow": h, "other": h, ...}, "interval", "attribution", "source"}},  # optional
       "places": [{"id", "kind": "landmark" | "district", "name", "lon", "lat", "distance_m", "heading_deg",
                   "tilt_deg", "view"}],             # optional: what the game lists and searches, in order
       "origin": {"home": "derived" | "configured", ...}
@@ -396,12 +398,66 @@ SNOW_PROVIDERS = {
 }
 
 
+REPORT_PROVIDERS = {
+    # Any service answering the weather report as JSON, such as a city's own Worker; the station is any identifier.
+    "report": {"url", "station"},
+    # Modelled values for one point, asked by the browser (default point: the scene centre).
+    "open-meteo": {"url", "lat", "lon"},
+}
+REPORT_FIELDS = {"temperature", "conditions", "precipitation", "visibility", "wind", "cloud", "snow", "other"}
+
+
+def _number(value, low, high):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+
+
+def validate_report(report):
+    """A live weather report provider (game/src/weather-report.js, docs/WEATHER.md). "report" (the default) names the
+    address of a service answering the report, relative to the site or absolute, and may name a station; "open-meteo"
+    may name a point. `hours` is one number for every field, snow included, or an object per field with "other" for
+    the rest."""
+    if not isinstance(report, dict):
+        raise ValueError("experience.weather.report must be an object")
+    provider = report.get("provider", "report")
+    if provider not in REPORT_PROVIDERS:
+        raise ValueError("experience.weather.report.provider must be one of " + ", ".join(sorted(REPORT_PROVIDERS)))
+    if "url" in report or provider == "report":
+        if not isinstance(report.get("url"), str) or not report["url"]:
+            raise ValueError("experience.weather.report needs a url")
+    if "station" in report and not (
+        isinstance(report["station"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", report["station"])
+    ):
+        raise ValueError("experience.weather.report.station must be a station identifier such as 00101 or vilniaus-ams")
+    for key, low, high in (("lat", -90, 90), ("lon", -180, 180), ("interval", 300, 86400)):
+        if report.get(key) is not None and not _number(report[key], low, high):
+            raise ValueError(f"experience.weather.report.{key} must be a number from {low} to {high}")
+    if ("lat" in report) != ("lon" in report):
+        raise ValueError("experience.weather.report needs both lat and lon, or neither")
+    hours = report.get("hours")
+    if hours is not None:
+        values = hours.values() if isinstance(hours, dict) else [hours]
+        if isinstance(hours, dict) and (not hours or set(hours) - REPORT_FIELDS):
+            raise ValueError("experience.weather.report.hours may only name " + ", ".join(sorted(REPORT_FIELDS)))
+        if not all(_number(value, 0.25, 72) for value in values):
+            raise ValueError("experience.weather.report.hours must be from 0.25 to 72 hours")
+    for key in ("attribution", "source"):
+        if key in report and not isinstance(report[key], str):
+            raise ValueError(f"experience.weather.report.{key} must be text")
+    allowed = REPORT_PROVIDERS[provider] | {"provider", "hours", "interval", "attribution", "source"}
+    unknown = set(report) - allowed
+    if unknown:
+        raise ValueError(f"experience.weather.report ({provider}): unknown " + ", ".join(sorted(unknown)))
+
+
 def validate_weather(weather):
-    """A live snow provider (game/src/snow-report.js, docs/WEATHER.md). "synop" (the default) names the address of
-    the edge adapter and the stations in the order they are tried; "open-meteo" may name a point. Both may set the
-    hours a reading stays valid after its time and the polling interval."""
-    if not isinstance(weather, dict) or set(weather) - {"snow"}:
-        raise ValueError("experience.weather may only hold snow")
+    """A live snow provider (game/src/snow-report.js, docs/WEATHER.md) and a live weather report (weather-report.js).
+    For snow, "synop" (the default) names the address of the edge adapter and the stations in the order they are
+    tried; "open-meteo" may name a point. Both may set the hours a reading stays valid after its time and the polling
+    interval. Where both are set, the snow block gives the snow."""
+    if not isinstance(weather, dict) or set(weather) - {"snow", "report"}:
+        raise ValueError("experience.weather may only hold snow and report")
+    if "report" in weather:
+        validate_report(weather["report"])
     snow = weather.get("snow")
     if snow is None:
         return

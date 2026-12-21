@@ -478,8 +478,11 @@ def build(config, scene_path, tiles, city, sources, cache):
 
     def footprints():
         if scene.get("version") == 3:
+            from .tile_packs import Reader
+
+            reader = Reader(Path(scene_path).parent)
             for entry in scene["tiles"]:
-                tile = json.loads((Path(scene_path).parent / entry["file"]).read_bytes())
+                tile = reader.json(entry)
                 check_pins(tile, unmatched, metric)
                 terrain = tile.get("terrain")
                 if terrain and None in terrain.get("elevations", []):

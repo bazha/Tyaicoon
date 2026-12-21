@@ -34,3 +34,15 @@ Inspect the preview and compare scene hashes across the repeated harbor builds. 
 Keep real downloads and caches outside Git. Only contribute code and examples you have the right to distribute under the [project license](LICENSE).
 
 For browser or scene changes, follow the [engine checks](game/README.md#check-a-change). Verify the normal game camera and the selected object as well as file integrity. For source adapters, exercise the [offline city study](docs/MUNICIPAL.md#try-the-city-tools-offline) and add a small fictional fixture. Keep provider-specific assumptions in a profile.
+
+## Your game credit
+
+After a public PR merges into main, games can credit your public GitHub handle and profile once they use that version. Optional lines in the PR description let you choose a public credit. Use one line per field and describe only the work in this PR.
+
+```text
+Credit name: A. Example
+Credit link: https://example.org/artist
+Credit role: Station roofs and platforms
+```
+
+Omit any line to keep earlier preferences. Use a public HTTPS page without credentials or tracking parameters. Never include contact details. Put `Credit: hide` on its own line to opt out across your merged work, or ask a maintainer to suppress your entry. Automated accounts should use `Credit: tool`. Reviewers check the description against the change and record agreed exceptions and aliases in [the public credit policy](configs/contributors.json). List tools, models and acknowledgements separately.

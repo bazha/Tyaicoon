@@ -68,3 +68,42 @@ class WeatherTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown stations"):
             snow = {"provider": "open-meteo", "stations": ["00101"]}
             experience.validate(experience.derive(self.scene, {"weather": {"snow": snow}}), self.scene)
+
+    def test_report_alone_with_a_relative_url_a_station_id_and_hours_for_every_field(self):
+        for report in (
+            {"url": "/api/weather", "station": "vilniaus-ams", "hours": 2, "attribution": "Synthetic"},
+            {"provider": "report", "url": "https://example.org/weather", "station": "00101",
+             "hours": {"snow": 2, "other": 2}, "interval": 600, "source": "https://example.org/"},
+            {"provider": "open-meteo", "lat": 50.0, "lon": 20.0, "hours": {"wind": 1}},
+            {"provider": "open-meteo"},
+        ):
+            with self.subTest(report=report):
+                block = experience.derive(self.scene, {"weather": {"report": report}})
+                experience.validate(block, self.scene)
+                self.assertEqual(block["weather"], {"report": report})
+        both = {"snow": self.snow, "report": {"provider": "open-meteo"}}
+        experience.validate(experience.derive(self.scene, {"weather": both}), self.scene)
+
+    def test_invalid_report(self):
+        report = {"url": "/api/weather", "station": "vilniaus-ams"}
+        invalid = [{"report": None}, {"report": {}}, {"report": {"provider": "open-meteo", "stations": ["00101"]}}]
+        for change in (
+            {"url": ""},
+            {"station": ""},
+            {"station": "vilniaus ams"},
+            {"station": 26730},
+            {"provider": "radar"},
+            {"hours": 0},
+            {"hours": "2"},
+            {"hours": {}},
+            {"hours": {"fog": 2}},
+            {"hours": {"snow": 100}},
+            {"interval": 60},
+            {"lat": 52.0},
+            {"attribution": 1},
+            {"colour": "grey"},
+        ):
+            invalid.append({"report": dict(report, **change)})
+        for weather in invalid:
+            with self.subTest(weather=weather), self.assertRaisesRegex(ValueError, "experience.weather"):
+                experience.validate(experience.derive(self.scene, {"weather": weather}), self.scene)

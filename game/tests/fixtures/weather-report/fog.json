@@ -1,0 +1,6 @@
+{"version": 1,
+ "sources": {"w": {"provider": "report", "modelled": false, "station": "00101",
+   "fields": ["temperature", "conditions", "cloud"], "source": "https://example.org/weather", "attribution": "Synthetic"}},
+ "temperature": {"value": 1.5, "time": 1768921200, "from": "w"},
+ "conditions":  {"value": "fog", "raw": "synthetic:fog", "time": 1768921200, "from": "w"},
+ "cloud":       {"cover": 1, "time": 1768921200, "from": "w"}}

@@ -1,0 +1,11 @@
+{"version": 1,
+ "sources": {"s": {"provider": "synop", "modelled": false, "station": "00101",
+   "fields": ["temperature", "conditions", "precipitation", "visibility", "wind", "cloud", "snow"],
+   "source": "https://example.org/synop/", "attribution": "Synthetic SYNOP"}},
+ "temperature":   {"value": 1.2, "time": 1768932000, "from": "s"},
+ "conditions":    {"value": "sleet", "raw": "synop-ww:68", "time": 1768932000, "from": "s"},
+ "precipitation": {"rate": 0.67, "type": "sleet", "intensity": "light", "period": 21600, "time": 1768932000, "from": "s"},
+ "visibility":    {"value": 10000, "time": 1768932000, "from": "s"},
+ "wind":          {"speed": 3, "direction": 320, "gust": 9, "period": 600, "time": 1768932000, "from": "s"},
+ "cloud":         {"cover": 1, "time": 1768932000, "from": "s"},
+ "snow":          {"depth": 0, "cover": 0, "state": "clear", "time": 1768888800, "from": "s"}}

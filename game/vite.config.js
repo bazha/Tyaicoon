@@ -1,3 +1,4 @@
+import {buildCredits} from './scripts/lib/credit-build.mjs';
 import {execFileSync,execSync} from 'node:child_process';
 import {createReadStream, mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -139,7 +140,7 @@ function demoSite() {
   };
 }
 
-export default defineConfig(({command,mode}) => {
+export default defineConfig(async ({command,mode}) => {
   const build = command === 'build' ? buildId() : null;
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const scene = process.env.VITE_DEFAULT_SCENE || '/generated/harbor-tiles/scene.json';
@@ -166,7 +167,8 @@ export default defineConfig(({command,mode}) => {
     // Workers are classic scripts, which cannot be split into chunks: the roof simplifier that the tile worker loads
     // with import() (geometry-optimize.js) is bundled into it. `worker.format: 'es'` would keep it a lazy chunk.
     worker: {rollupOptions: {output: {inlineDynamicImports: true}}},
-    define: build ? {__TILE_GENERATOR__: JSON.stringify(generatorHash()), __BUILD__: JSON.stringify(build)} : {},
+    define: {__CREDIT_PEOPLE__:JSON.stringify(await buildCredits(root)),
+      ...(build ? {__TILE_GENERATOR__: JSON.stringify(generatorHash()), __BUILD__: JSON.stringify(build)} : {})},
     plugins: [demoSite(),startPageScript(opening, initialClock),
       process.env.VITE_CITY_TRAVEL==='1' && {name:'city-travel',
         transformIndexHtml:()=>[{tag:'meta',attrs:{name:'tyaicoon-city',content:'1'},injectTo:'head'}]},

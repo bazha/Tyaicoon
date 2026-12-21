@@ -277,12 +277,14 @@ export function noteHousing(features, {radius = 100, share = .5, min = 3} = {}) 
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(site);
   }
-  const kx = 111320 * Math.cos(54.7 * Math.PI / 180), ky = 110540, reach = Math.ceil(radius / (cell * ky));
+  const ky = 111132, rows = Math.ceil(radius / (cell * ky));
   for (const site of points) {
     if (site.profile !== 'unknown' || site.f.properties?.buildingLight?.hours) continue;
     let known = 0, homes = 0;
+    // A degree of longitude shortens towards the poles, so its metres and the columns to search follow the latitude.
+    const kx = 111320 * Math.cos(site.y * Math.PI / 180), columns = Math.ceil(radius / (cell * kx));
     const cx = Math.floor(site.x / cell), cy = Math.floor(site.y / cell);
-    for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) {
+    for (let i = -columns; i <= columns; i++) for (let j = -rows; j <= rows; j++) {
       for (const other of grid.get((cx + i) + ',' + (cy + j)) ?? []) {
         if (other === site || !other.profile || other.profile === 'unknown' || other.profile === 'dark') continue;
         if (Math.hypot((other.x - site.x) * kx, (other.y - site.y) * ky) > radius) continue;

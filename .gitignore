@@ -5,6 +5,7 @@ output/
 configs/*.json
 !configs/near-ground.json
 !configs/openings.json
+!configs/contributors.json
 game/src/addresses/*.json
 *.geojson
 *.osm.xml

@@ -26,6 +26,7 @@ import {buildQuadtree, parentInfo} from '../src/hlod.js';
 import {tileInfo} from '../src/tile-build.js';
 import {MeshoptEncoder} from 'meshoptimizer';
 import {parentOutput, encodeBaked, decodeBaked, firstDifference, BAKE_FORMAT} from '../src/hlod-bake.js';
+import {readTile} from './lib/bundle-tiles.mjs';
 import {generatorHash} from './lib/generator-hash.mjs';
 
 const BAKED = /^hlod-l\d+-(-?\d+)-(-?\d+)-[0-9a-f]{16}\.bin$/;
@@ -80,7 +81,7 @@ async function encodeChecked(value, generator, key, fast) {
 }
 
 async function bakeOne(dir, job, manifest, generator, fast) {
-  const children = job.files.map(name => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')));
+  const children = job.files.map(name => readTile(dir, manifest.__leaves.get(name)));
   const info = parentInfo(tileInfo(manifest), {level: job.level, leaves: job.files.map((file, i) => manifest.__leaves.get(file))});
   const started = performance.now();
   const output = parentOutput(children, job, info);
@@ -133,7 +134,7 @@ if (!isMainThread) {
     throw new Error('--max-level must be an integer at least as large as --min-level');
   }
   const planned = parentJobs(manifest, generator, {minLevel, maxLevel, fast});
-  const jobs = availableOnly ? planned.filter(job => job.files.every(file => fs.existsSync(path.join(dir, file)))) : planned;
+  const jobs = availableOnly ? planned.filter(job => job.files.every(file => fs.existsSync(path.join(dir, manifest.__leaves.get(file).pack?.file[0] ?? file)))) : planned;
   const install = args.includes('--write-manifest');
   if (install && !jobs.length) throw new Error('No matching parents. Leaving scene.json unchanged.');
   const todo = jobs.filter(job => !reusable(path.join(dir, job.file), manifest.hlod?.parents?.[job.key]))

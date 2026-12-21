@@ -11,10 +11,12 @@ const MIN_INTERVAL = 300;
 
 // A provider turns the city's settings into a request and the answer into a reading
 // {time, depth, cover, state, source, ...}, or null when the answer says nothing about snow on the ground.
-// `settings` checks and completes the profile's block, returning null when the provider cannot be used.
+// `settings` checks and completes the profile's block, returning null when the provider cannot be used. `fields` is
+// what the provider fills in the shared weather report (weather-report.js): snow on the ground only.
 export const providers = {
   // Station observations through the edge adapter deploy/live-snow.js (or any service answering its JSON).
   synop: {
+    fields: ['snow'],
     settings(snow) {
       if (!snow.url || !Array.isArray(snow.stations) || !snow.stations.length) return null;
       return {url: snow.url, stations: snow.stations.map(String), attribution: snow.attribution ?? '',
@@ -35,6 +37,7 @@ export const providers = {
   // Open-Meteo's current snow depth for one point (https://open-meteo.com/en/docs): model data, asked by the browser
   // directly. Free for non-commercial use under CC BY 4.0, with a link to Open-Meteo where the data is shown.
   'open-meteo': {
+    fields: ['snow'],
     settings(snow, centre) {
       const lat = snow.lat ?? centre?.lat, lon = snow.lon ?? centre?.lon;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
@@ -117,7 +120,7 @@ export function followSnowReports({settings, params, clock = null, fetch = globa
     const current = reading();
     const usable = clock?.live !== false ? current : null;
     if (usable) {
-      setWeather({snow: usable.cover}, {live: true, ...usable});
+      setWeather({snow: usable.cover}, {live: true, provider: settings.provider, ...usable});
       shown = true;
     } else if (shown) {
       clearWeather();

@@ -14,6 +14,7 @@
 
 import * as THREE from 'three';
 import {measureStream} from './perf.js';
+import {createPackSource, packMember, tileFileUrl} from './tile-pack.js';
 import {createSharedResources, createTileBuilder, wrapV1} from './tile-build.js';
 export {warmTileDownloads} from './tile-build.js';
 import {createTileLighting} from './tile-lighting.js';
@@ -330,7 +331,10 @@ const FAILED_TRIES = 6;  // a weak connection drops the same tile more than once
 export function createTileManager(options) {
   const {manifest, builder, parent, onChange = () => {}} = options;
   const frame = options.frame ?? sceneFrame(manifest);
-  const fetchJson = options.fetchJson ?? defaultFetchJson;
+  // A member of a tile pack comes from the builder's download worker, which holds each pack once (tile-pack.js).
+  const fetchPacked = builder.fetchPacked ?? createPackSource().fetchMember;
+  const fetchJson = options.fetchJson ?? (async (url, signal) => packMember(url)
+    ? JSON.parse(textDecoder.decode(await fetchPacked(url, signal))) : defaultFetchJson(url, signal));
   const maxFetches = options.maxFetches ?? 6;
   // Phones (device profile): parents above maxParentLevel are never selected, and at most maxParentBuilds
   // parents load at once (a parent build merges several leaves' render files in a worker: two at a time held
@@ -459,6 +463,8 @@ export function createTileManager(options) {
   const idleUnloadMs = options.idleUnloadMs ?? Infinity;
   let nextReleaseAt = Infinity;
   const resolve = file => new URL(file, new URL(options.baseUrl ?? '.', globalThis.location?.href ?? 'http://localhost/')).href;
+  // A leaf's render file; for a packed leaf, its slice of the pack (tile-pack.js).
+  const leafUrl = entry => tileFileUrl(entry, 'file', resolve);
   const records = new Map();
   for (const entry of manifest.tiles ?? []) {
     const [x0, z0, x1, z1] = tileSquare(frame, entry);
@@ -726,7 +732,7 @@ export function createTileManager(options) {
   // A parent's inputs: its leaves' render files, or the file baked at build time (docs/MUNICIPAL.md).
   function parentInputs(record) {
     const baked = manifest.hlod?.parents?.[record.key];
-    return {urls: record.entry.leaves.map(entry => resolve(entry.file)),
+    return {urls: record.entry.leaves.map(leafUrl),
       baked: baked ? resolve(baked.file) : null, inputs: baked?.inputs};
   }
 
@@ -766,9 +772,12 @@ export function createTileManager(options) {
     if (!buffer) {
       if (signal.aborted) throw abortError();
       if (!transferable && (!rawCacheBytes || options.fetchJson)) return {render: await fetchJson(url, signal)};
-      const response = await fetch(url, {signal});
-      if (!response.ok) throw new Error(`Tile request failed (${response.status}): ${url}`);
-      buffer = await response.arrayBuffer();
+      if (packMember(url)) buffer = await fetchPacked(url, signal);
+      else {
+        const response = await fetch(url, {signal});
+        if (!response.ok) throw new Error(`Tile request failed (${response.status}): ${url}`);
+        buffer = await response.arrayBuffer();
+      }
     }
     if (signal.aborted) throw abortError();
     keepRaw(url, buffer);
@@ -792,7 +801,7 @@ export function createTileManager(options) {
       if (leafHold && !openingKeys.includes(record.key) && !record.entry.parent && !record.entry.render) await leafHold;
       const {render, bytes} = record.entry.parent || record.entry.render
         ? {render: record.entry.render ?? null}
-        : await fetchLeaf(resolve(record.entry.file), controller.signal);
+        : await fetchLeaf(leafUrl(record.entry), controller.signal);
       stats.fetched++;
       inFlight--;
       fetching = false;
@@ -1250,7 +1259,7 @@ export function createTileManager(options) {
       const wantedRecords = keys.map(key => records.get(key));
       builder.prefetch(wantedRecords.filter(record => record.entry.parent && record.state !== 'built' && prefetchable(record)).map(parentInputs),
         {keep: wantedRecords.filter(record => !record.entry.parent && (record.state === 'idle' || record.state === 'fetching') && record.entry.file)
-          .map(record => resolve(record.entry.file))});
+          .map(record => leafUrl(record.entry))});
     }
     evict();
     checkReady();
@@ -1269,7 +1278,7 @@ export function createTileManager(options) {
     const leaves = wantedRecords.filter(record => !record.entry.parent && record.entry.file && !record.entry.render);
     const focus = focusOpening ? leaves.filter(record => openingKeys.includes(record.key)) : [];
     builder.prefetch(wantedRecords.filter(record => record.entry.parent && prefetchable(record)).map(parentInputs),
-      {lead: (focus.length ? focus : leaves).map(record => resolve(record.entry.file))});
+      {lead: (focus.length ? focus : leaves).map(record => leafUrl(record.entry))});
     return keys;
   }
 
@@ -1461,7 +1470,7 @@ export function createTileManager(options) {
     const file = record.entry.props;
     if (!file) return null;
     if (!propsCache.has(file)) {
-      const promise = fetchJson(resolve(file)).then(value => {
+      const promise = fetchJson(tileFileUrl(record.entry, 'props', resolve)).then(value => {
         if (propsCache.get(file) === promise) {
           const bytes = record.entry.props_bytes ?? JSON.stringify(value).length;
           propsLoaded.set(file,{value,bytes});

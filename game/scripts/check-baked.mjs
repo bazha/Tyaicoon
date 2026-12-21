@@ -8,6 +8,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
+import {readTile} from './lib/bundle-tiles.mjs';
 import {launch, parseArgs} from './lib/browser.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +31,9 @@ try {
   page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   await page.route('**/bundle/**', async route => {
     const name = new URL(route.request().url()).pathname.split('/bundle/')[1];
-    route.fulfill({body: await readFile(join(bundle, name)), contentType: 'application/octet-stream'});
+    const packed = manifest.tiles.find(entry => entry.pack && entry.file === name);
+    route.fulfill({body: packed ? JSON.stringify(readTile(bundle, packed)) : await readFile(join(bundle, name)),
+      contentType: 'application/octet-stream'});
   });
   await page.route('**/check-baked.html', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8">'}));
   await page.goto(new URL('check-baked.html', base).href);

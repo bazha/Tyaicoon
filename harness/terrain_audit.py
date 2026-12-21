@@ -13,6 +13,7 @@ from shapely.geometry import Point, box
 
 from .base_layer import undelta_rows
 from .scene_tiles import Frame, elevation
+from .tile_packs import Reader
 from .geo import METRES_PER_DEGREE_LAT
 
 
@@ -72,9 +73,9 @@ def audit(bundle, spacing=20.0):
     manifest = json.loads((bundle / "scene.json").read_text())
     frame = Frame(manifest["origin"], manifest.get("tile_size_m", 500))
     size = manifest.get("tile_size_m", 500)
-    grids = {}
+    grids, reader = {}, Reader(bundle)
     for entry in manifest["tiles"]:
-        tile = json.loads((bundle / entry["file"]).read_text())
+        tile = reader.json(entry)
         terrain = tile.get("terrain")
         if (
             not terrain

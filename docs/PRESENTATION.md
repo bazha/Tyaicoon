@@ -58,13 +58,33 @@ Use `?intro=3` to replay or `?intro=0` to bypass it. Tap, scroll or press a key 
 
 ## Credit people and sources
 
-![Credits over the scene with previous, pause and next controls](harbor-credits.jpg)
+The [original profile](../examples/harbor/credits.json) still supports ordered `cards`. For separate sections use `groups` in place of `cards`. Each nonempty group contains rows with a role, a display name and an optional public HTTPS link. Omit unused groups.
 
-The [credits profile](../examples/harbor/credits.json) supplies the opening name, role and ordered pairs of roles and display names. Use short cards. With permission, add an HTTPS profile URL as a third field, for example `["Transport", "A. Example", "https://example.org/profile"]`. The name links to the profile in the reel and in the Contributors section under Data & licences. The generator includes the shared engine credit. Add `authorUrl` only when a public profile was approved. Optional `year`, `cityLicense` and `cityLicenseUrl` describe original city artwork. Set the two licence fields together. No artwork licence is inferred from the engine. Explain changes to the source material in `adaptation`.
+```json
+{
+  "version": 1,
+  "author": "A. Example",
+  "role": "District design",
+  "groups": {
+    "people": [["Station roofs", "B. Example", "https://example.org/studio"]],
+    "tools": [["Survey processing", "Example tool"]],
+    "data": [["Street geometry", "Example Survey"]],
+    "thanks": [["Early feedback", "The harbour community"]]
+  }
+}
+```
 
-For a public city repository, pass `--city-repository URL` to `./city credits` or set `cityRepository` in the profile. Use an HTTPS URL without credentials. The link stays beside **Data & licences** throughout the reel. Omit it for private projects. The Tyaicoon link still points to the shared engine.
+Set `authorUrl` only with permission. Keep `cityRepository` public or omit it. Optional `year`, `cityLicense` and `cityLicenseUrl` describe original city artwork. Set both licence fields together. Explain edits in `adaptation`. Source terms and software notices remain in **Data & licences**. Without a reel the game opens this register directly.
 
-Check pause, previous, next, keyboard navigation and **Back to map**. **Data & licences** includes scene sources, facts, software and font notices. Check source coverage independently. When no reel is configured, **Map credits** opens the register directly. Record approvals, unknowns and preview evidence in the [work log](TRACKING.md).
+### Automatic public credits
+
+Vite supplies the display rows to the lazy credits module. Normal builds work offline with [reviewed defaults](../configs/contributors.json) and any matching snapshot under `generated/public-credits/`. Run `CREDITS_REFRESH=1 npm --prefix game run build` to refresh it. Main CI does this during packaging. The build reads public merged PRs targeting main from GitHub without authentication and verifies each engine merge against the engine revision. Full checkouts use local ancestry. Shallow checkouts use paginated public commit history for the exact revision. An unavailable source retains verified rows. Release hosts can set `CREDITS_REQUIRE_SNAPSHOT=1` during refresh to stop publication if no compatible saved snapshot is available.
+
+A host with `tyaicoon.lock` and `.tyaicoon` imports `buildCredits(root)` from the linked engine's `game/scripts/lib/credit-build.mjs` in its async Vite config. Define `__CREDIT_PEOPLE__` as the JSON-encoded result. The host's `configs/contributors.json` supplies the public city repository as `repository` (owner/repo) and an optional `policy`. Public city credits follow that project's accepted work. Never use private Git logs. Keep private contributions out unless a person has approved a public entry in the local profile.
+
+[PR preferences](../CONTRIBUTING.md#your-game-credit) are optional. The policy maps GitHub logins to approved names, HTTPS links, roles, aliases and exclusions (`hidden`). Agreed names and links take precedence. An explicit role in a later PR can update the role. Repeat submissions without new fields retain the latest supplied values by PR number. Hidden entries suppress all aliases. Review exceptions when changing the engine pin.
+
+Open `?intro=0&credits=1` or **Who made it?**. Scroll, tab through the names, use the arrows to skip sections or choose **Play credits**. Playback ends at the last section. Focus, touch or wheel input pauses it. Reduced motion keeps the manual reader. Check **Back to map**, Escape and the last licence on a narrow phone. Record approvals and omissions in the [work log](TRACKING.md).
 
 ## Repeat the browser check
 

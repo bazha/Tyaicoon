@@ -280,9 +280,11 @@ def skadi_grid(context, bbox, xs, zs, frame):
 def tile_grids(bundle, manifest, frame):
     """Terrain grid of every tile ({key, rect, square, ground, columns, rows, values}), metric rectangles. `ground`
     is the part of the tile square the tile's own ground covers (its terrain extent within the square)."""
-    grids = []
+    from .tile_packs import Reader
+
+    grids, reader = [], Reader(bundle)
     for entry in manifest["tiles"]:
-        terrain = json.loads((bundle / entry["file"]).read_text()).get("terrain")
+        terrain = reader.json(entry).get("terrain")
         square = frame.square(entry["column"], entry["row"])
         if (
             not terrain

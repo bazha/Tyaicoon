@@ -1,0 +1,6 @@
+{"version": 1,
+ "sources": {"w": {"provider": "report", "modelled": false, "station": "00101",
+   "fields": ["conditions", "precipitation", "cloud"], "source": "https://example.org/weather", "attribution": "Synthetic"}},
+ "conditions":    {"value": "clear", "raw": "synthetic:clear", "time": 1768921200, "from": "w"},
+ "precipitation": {"rate": 1.4, "type": "rain", "intensity": "light", "period": 3600, "time": 1768921200, "from": "w"},
+ "cloud":         {"cover": 0.1, "time": 1768921200, "from": "w"}}

@@ -433,6 +433,8 @@ def geometry_only(out, old, src, atlas, dest, manifest, block, logs):
 
 
 def update_tiles(out, src, dest, manifest, frame, changes, models, additions, owners, before_counts, cleared):
+    if any(t.get("pack") for t in manifest["tiles"]):
+        raise ValueError("Unpack the tile packs first: python -m harness.tile_packs unpack <bundle>")
     removed = set()
     touched, seen_hosts, seen_models = [],set(),set()
     def cell(f):

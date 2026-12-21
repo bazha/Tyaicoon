@@ -9,6 +9,7 @@ from pathlib import Path
 from shapely.geometry import shape
 
 from .scene_tiles import FEATURE_SECTIONS, ROW_LAYERS, merge_tile
+from .tile_packs import Reader, is_packed, verify as verify_packs
 
 
 def validate_scene(scene, *, check_json=True):
@@ -114,6 +115,7 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
     rows = {}
     architecture = {}
     cells = set()
+    packs = Reader(directory)
     for tile in data["tiles"]:
         cell = tile["column"], tile["row"]
         if cell in cells:
@@ -121,10 +123,13 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
         cells.add(cell)
         if receipts and (tile["file"], tile["props"]) in receipts.checked:
             continue
-        render = checked_file(directory, tile["file"])
-        props = checked_file(directory, tile["props"])
+        # A packed leaf (harness/tile_packs.py) is checked by the hash of its slice of the pack.
+        render = packs.json(tile) if tile.get("pack") else checked_file(directory, tile["file"])
+        props = packs.json(tile, "props") if tile.get("pack") else checked_file(directory, tile["props"])
         if original is not None:
             merge_tile(render, props, sections, architecture, rows)
+    if is_packed(data):
+        verify_packs(directory, data)
     if original is not None:
         for name in ROW_LAYERS:                   # the far set of an airfield is in the manifest, not in a tile
             for row in (data.get(name) or {}).get("far") or []:

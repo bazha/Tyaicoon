@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The weather button and panel (docs/WEATHER.md): one compact button on the right shows the live conditions and the
+// temperature; it opens a panel with what the report says, where it comes from and how old it is, and with manual
+// controls (season and snow cover) and a way back to live weather. The map draws only the snow on the ground, and the
+// panel says so. Only a city with experience.weather.report gets the button (main.js).
+import {SEASONS} from '../season.js';
+import {liveWeather, manualWeather, onWeatherState, setManualWeather, weather, weatherMode} from '../weather.js';
+import {iconSvg, weatherView} from './weather-view.js';
+import {say} from './weather-text.js';
+import './weather.css';
+
+// Builds the button and the panel into the HUD. `seasons` is season.js's follower (with choose), `pinned` whether
+// the view keeps the calendar (live weather off), `isNight(now)` whether the sun is down at the city.
+export function installWeatherPanel({hud, seasons = null, pinned = false, isNight = () => false,
+  now = () => Date.now() / 1000, timers = globalThis, onLayout = () => {}}) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'weather-button';
+  button.className = 'hud-icon hud-weather';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-controls', 'weather-panel');
+  button.innerHTML = '<span class="weather-icon"></span><span class="weather-temperature" aria-hidden="true"></span>';
+  hud.append(button);
+
+  const panel = document.createElement('dialog');
+  panel.id = 'weather-panel';
+  panel.className = 'weather-dialog';
+  panel.setAttribute('aria-labelledby', 'weather-title');
+  panel.innerHTML = `<header><h2 id="weather-title" tabindex="-1"></h2><button type="button" class="weather-close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <p class="weather-mode" role="status"><strong></strong> <span></span></p>
+    <dl class="weather-rows"></dl>
+    <ul class="weather-sources"></ul>
+    <p class="weather-drawn"></p>
+    <section class="weather-manual" aria-labelledby="weather-manual-heading">
+      <h3 id="weather-manual-heading"></h3>
+      <fieldset class="weather-seasons"><legend></legend></fieldset>
+      <label class="weather-snow"><span></span><input type="range" min="0" max="100" step="5"><output></output></label>
+      <button type="button" class="weather-back"></button>
+    </section>`;
+  hud.append(panel);
+  const $ = selector => panel.querySelector(selector);
+  const close = $('.weather-close'), back = $('.weather-back'), range = $('.weather-snow input');
+  $('#weather-title').textContent = say('title');
+  close.setAttribute('aria-label', say('close'));
+  close.title = say('close');
+  $('.weather-drawn').textContent = say('drawn');
+  $('#weather-manual-heading').textContent = say('manualHeading');
+  $('.weather-seasons legend').textContent = say('season');
+  $('.weather-snow span').textContent = say('snowAmount');
+  const seasonInputs = ['calendar', ...SEASONS].map(name => {
+    const label = document.createElement('label');
+    label.innerHTML = `<input type="radio" name="weather-season" value="${name}"><span>${say(name)}</span>`;
+    $('.weather-seasons').append(label);
+    return label.querySelector('input');
+  });
+
+  function render() {
+    const manual = manualWeather();
+    const view = weatherView({live: liveWeather(), mode: weatherMode(), manual, pinned, now: now(), night: isNight(now()),
+      snow: weather.snow});
+    button.querySelector('.weather-icon').innerHTML = iconSvg(view.icon, view.night);
+    button.querySelector('.weather-temperature').textContent = view.temperature ?? '';
+    button.dataset.manual = String(view.manual);
+    button.dataset.temperature = String(view.temperature !== null);
+    button.setAttribute('aria-label', view.label);
+    button.title = view.label.replace(/\. .*$/, '');
+    $('.weather-mode strong').textContent = view.mode;
+    $('.weather-mode span').textContent = view.why ?? '';
+    $('.weather-rows').replaceChildren(...view.rows.flatMap(row => {
+      const term = document.createElement('dt'), value = document.createElement('dd');
+      term.textContent = row.label;
+      value.textContent = row.value + (row.detail ? `, ${row.detail}` : '');
+      if (row.age) value.append(Object.assign(document.createElement('small'), {textContent: row.age}));
+      if (row.mark) value.append(Object.assign(document.createElement('sup'), {textContent: String(row.mark)}));
+      return [term, value];
+    }));
+    $('.weather-sources').replaceChildren(...view.sources.map(source => {
+      const item = document.createElement('li');
+      if (source.mark) item.append(Object.assign(document.createElement('sup'), {textContent: String(source.mark)}));
+      item.append(`${source.name} · ${source.kind} · ${source.age}`);
+      if (source.attribution) {
+        const credit = /^https?:\/\//.test(source.url) ? Object.assign(document.createElement('a'),
+          {href: source.url, target: '_blank', rel: 'noopener noreferrer'}) : document.createElement('span');
+        credit.textContent = source.attribution;
+        item.append(document.createElement('br'), credit);
+      }
+      return item;
+    }));
+    $('.weather-sources').hidden = !view.sources.length;
+    $('.weather-rows').hidden = !view.rows.length;
+    const chosen = seasons?.chosen?.() ?? null;
+    for (const input of seasonInputs) input.checked = input.value === (chosen ?? 'calendar');
+    if (document.activeElement !== range) range.value = String(manual?.snow != null ? Math.round(manual.snow * 100) : view.snow);
+    $('.weather-snow output').textContent = `${range.value}%`;
+    back.textContent = view.backLabel;
+    back.hidden = !view.manual;
+  }
+
+  function open() {
+    panel.show();
+    button.setAttribute('aria-expanded', 'true');
+    render();
+    onLayout();
+    $('#weather-title').focus({preventScroll: true});
+  }
+  function shut({focus = true} = {}) {
+    if (!panel.open) return;
+    panel.close();
+    button.setAttribute('aria-expanded', 'false');
+    onLayout();
+    if (focus) button.focus({preventScroll: true});
+  }
+  button.addEventListener('click', () => panel.open ? shut() : open());
+  close.addEventListener('click', () => shut());
+  panel.addEventListener('keydown', event => {
+    event.stopPropagation();   // the map's keys (N, +, −) stay with the map
+    if (event.key === 'Escape') { event.preventDefault(); shut(); }
+  });
+  for (const input of seasonInputs) {
+    input.addEventListener('change', () => {
+      const season = input.value === 'calendar' ? null : input.value;
+      seasons?.choose?.(season);
+      const manual = manualWeather();
+      setManualWeather({snow: manual?.snow ?? null, season});
+    });
+  }
+  range.addEventListener('input', () => {
+    setManualWeather({snow: Number(range.value) / 100, season: manualWeather()?.season ?? null});
+  });
+  back.addEventListener('click', () => {
+    seasons?.choose?.(null);
+    setManualWeather(null);
+    $('#weather-title').focus({preventScroll: true});
+  });
+  const unsubscribe = onWeatherState(render);
+  // Ages move on by themselves.
+  const ticker = timers.setInterval?.(render, 60000);
+  render();
+  return {
+    button, panel, open, close: shut, render,
+    stop() { unsubscribe(); timers.clearInterval?.(ticker); button.remove(); panel.remove(); },
+  };
+}

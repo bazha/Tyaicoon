@@ -11,7 +11,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from . import build_cache, experience, research, scene_tiles, stages
+from . import build_cache, experience, research, scene_tiles, stages, tile_packs
 from .area_pipeline import AREA, scene_of
 from .bundle_io import store
 from .context import (
@@ -224,6 +224,14 @@ def _build_locked(args, config, directory):
         bundle = directory.with_name(directory.name + "-tiles")
         # Normalize tuples and mapping keys exactly as a standalone export does.
         primary = json.loads(path.read_bytes())
+        # Packed leaves (harness/tile_packs.py) go back to single files first, so the export, its receipts and
+        # every check below read the bundle as always; packing is the last step.
+        packing = tile_packs.settings(config.get("tile_packs"))
+        try:
+            tile_packs.unpack(bundle)
+        except (OSError, ValueError) as error:
+            # The export below writes every tile it cannot reuse, and drops the damaged packs.
+            print(f"Tile packs of the previous build not reused: {error}")
         with build_cache.TileWriter(bundle, root, shared) as writer:
             manifest = scene_tiles.export_path(path, bundle, args.config, primary=primary, writer=writer)
             if config.get("facts") or config.get("stories_file"):
@@ -238,6 +246,12 @@ def _build_locked(args, config, directory):
                 receipts=writer,
             )
         print(scene_tiles.summary(manifest, bundle))
+        if packing:
+            # The packed bundle is checked like any other before its manifest replaces the unpacked one.
+            report = tile_packs.pack(
+                bundle, packing, check=lambda packed: verify_manifest(bundle, packed, validated=True)
+            )
+            print(tile_packs.summary(report))
         print(f"Verified {bundle / 'scene.json'}")
     if args.preview:
         preview(path)

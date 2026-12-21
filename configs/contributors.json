@@ -1,0 +1,50 @@
+{
+  "repository": "shalenchanka/Tyaicoon",
+  "baseline": [
+    {
+      "number": 1,
+      "sha": "f703751cca67f999c609b8d581bd2ca8eaa7328e",
+      "login": "shalenchanka"
+    },
+    {
+      "number": 10,
+      "sha": "4a18c20b0bd05d83e1bfb747124387ccf6e737e2",
+      "login": "Yashelly"
+    },
+    {
+      "number": 24,
+      "sha": "62ce8d7be625b127cb88121032cac490f75e89ee",
+      "login": "bazhanau"
+    },
+    {
+      "number": 29,
+      "sha": "dd5880ac43ecb34804e27928b3e853d46ddf9ad6",
+      "login": "jasisz"
+    }
+  ],
+  "policy": {
+    "shalenchanka": {
+      "name": "Viktoryia Shalenchanka",
+      "url": "https://lt.linkedin.com/in/viktoryia-shalenchanka",
+      "role": "Tyaicoon creator · City construction and game engine"
+    },
+    "yashelly": {
+      "name": "Yashelly",
+      "url": "https://github.com/Yashelly",
+      "role": "Traffic animation, graphics settings and city streaming. Smoother camera turns."
+    },
+    "bazhanau": {
+      "aliases": [
+        "bazha"
+      ],
+      "name": "Arthur Bazhanau",
+      "url": "https://github.com/bazha",
+      "role": "Engine contributions · Live transit, lane continuity and heritage windows"
+    },
+    "jasisz": {
+      "name": "Szymon Teżewski",
+      "url": "https://jasisz.github.io/",
+      "role": "Engine contributions · Photo camera, seasons, shorelines and build caching"
+    }
+  }
+}

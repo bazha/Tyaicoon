@@ -58,7 +58,15 @@ jobs:
       - run: .venv/bin/python -m pip install -r requirements.txt
       - run: npm --prefix game ci
       - run: npm --prefix game test
+      - name: Restore verified public credit records
+        uses: actions/cache@v4
+        with:
+          path: generated/public-credits
+          key: public-credits-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: public-credits-v1-
       - name: Check both offline districts and compile the browser engine
+        env:
+          CREDITS_REFRESH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '0' }}
         run: |
           ./city build orchard --tiles
           ./city build harbor --tiles --preview

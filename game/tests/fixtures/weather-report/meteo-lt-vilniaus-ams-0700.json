@@ -1,0 +1,4 @@
+{"station": {"code": "vilniaus-ams", "name": "Vilniaus AMS", "coordinates": {"latitude": 54.625992, "longitude": 25.107064}},
+ "observations": [{"observationTimeUtc": "2026-12-21 07:00:00", "airTemperature": 4.4, "feelsLikeTemperature": 0.6,
+   "windSpeed": 5, "windGust": 8.2, "windDirection": 144, "cloudCover": 100, "seaLevelPressure": 1007.1,
+   "relativeHumidity": 89, "precipitation": 0, "snowDepth": 0, "conditionCode": "rain"}]}

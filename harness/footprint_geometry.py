@@ -21,16 +21,13 @@ def _as_polygon(geometry):
     try:
         repaired = make_valid(geometry)
     except GEOSException:
-        # GEOS can refuse to repair a geometry that holds collapsed rings (an overlay can leave zero-area slivers
-        # beside real pieces). Only polygonal parts with an area matter here, so repair those alone.
-        polygons = [part for part in _polygon_parts(geometry) if part.area > 0]
-        if not polygons:
+        # GEOS can refuse a multipolygon with a ring collapsed to a point beside a real one ("Overlay input is
+        # mixed-dimension"). Such a ring has no polygon to keep, so repair the others alone. Counting its vertices
+        # rather than its area keeps a self-crossing ring, whose signed area can cancel to zero.
+        solid = [part for part in _polygon_parts(geometry) if len(set(part.exterior.coords)) > 2]
+        if not solid:
             return None
-        shape = polygons[0] if len(polygons) == 1 else MultiPolygon(polygons)
-        try:
-            repaired = make_valid(shape)
-        except GEOSException:
-            repaired = shape.buffer(0)
+        repaired = make_valid(MultiPolygon(solid))
     parts = _polygon_parts(repaired)
     if not parts:
         return None

@@ -102,7 +102,7 @@ function median(values) {
 // file or baked parent, from the page or a worker) was requested, in ms after the page's time origin.
 function startOrder(requests, origin) {
   const manifest = requests.find(r => requestGroup(r.url) === 'manifest' && r.end);
-  const starts = requests.filter(r => ['leaf render', 'baked parent'].includes(requestGroup(r.url))).map(r => r.start);
+  const starts = requests.filter(r => ['leaf render', 'tile pack', 'baked parent'].includes(requestGroup(r.url))).map(r => r.start);
   const scene = manifest ? Math.round(manifest.end - origin) : null;
   const tile = starts.length ? Math.round(Math.min(...starts) - origin) : null;
   return {scene_received_ms: scene, first_tile_request_ms: tile,

@@ -427,6 +427,10 @@ def scene_digest(path):
     built from does not make them stale. Exclude a post-build flight reference as well."""
     scene = json.loads(Path(path).read_bytes())
     scene.pop("facts", None)
+    # Packing the plain leaves (harness/tile_packs.py) moves files, not content: the digest is the unpacked one.
+    if scene.pop("tile_packs", None) is not None:
+        for tile in scene.get("tiles", ()):
+            tile.pop("pack", None)
     # A timetable attached after the build changes no selectable city feature.
     # Preserve the fingerprint of any network originally built with the city.
     flights = scene.get("flight_day")
@@ -454,9 +458,11 @@ class Scene:
         self.bbox = manifest.get("bbox")
         self.buildings, self.platforms, self.monuments, self.roads = [], [], [], defaultdict(dict)
         if self.version == 3:
+            from .tile_packs import Reader
+
+            reader = Reader(path.parent)
             for entry in manifest["tiles"]:
-                render = json.loads((path.parent / entry["file"]).read_text())
-                props = json.loads((path.parent / entry["props"]).read_text())
+                render, props = reader.json(entry), reader.json(entry, "props")
                 self._add((entry["column"], entry["row"]), render, props)
         else:
             self._add(

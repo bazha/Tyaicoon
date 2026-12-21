@@ -21,9 +21,14 @@
 // concurrency: downloads started at once. Above the browser's six connections per host on purpose: the next
 // download starts from a main-thread callback, which waits while the main thread is busy at start-up, so a
 // deeper queue keeps the link busy (with 6 the link idled between downloads).
+// Members of a tile pack (tile-pack.js) share one download: together they take one place among the `concurrency`,
+// and every wanted member starts with the first, so the pack can be released once they all have their bytes.
+import {packMember} from './tile-pack.js';
+
 export function createPrefetcher({fetch: fetchBody = defaultFetch, concurrency = 16, onReady = () => {}} = {}) {
   const entries = new Map();  // url -> {state: queued|loading|done|failed|taken, buffer, controller, claims, rank}
   let loading = 0;
+  const packs = new Map();  // pack URL -> its members being loaded
   let bytes = 0;
   let wantedUrls = new Set();
   const leadPending = new Set();
@@ -37,6 +42,24 @@ export function createPrefetcher({fetch: fetchBody = defaultFetch, concurrency =
     queueMicrotask(() => { startScheduled = false; start(); });
   }
 
+  function began(url) {
+    const pack = packMember(url)?.pack, members = packs.get(pack) ?? 0;
+    if (pack) packs.set(pack, members + 1);
+    if (!members) loading++;
+  }
+
+  function ended(url) {
+    const pack = packMember(url)?.pack, members = (packs.get(pack) ?? 1) - 1;
+    if (members) return packs.set(pack, members);
+    packs.delete(pack);
+    loading--;
+  }
+
+  // The queued members of the packs being downloaded: they cost no request of their own.
+  function joinPacks() {
+    if (packs.size) for (const [url, entry] of entries) if (entry.state === 'queued' && packs.has(packMember(url)?.pack)) load(url);
+  }
+
   function drop(url) {
     const entry = entries.get(url);
     if (!entry) return;
@@ -44,7 +67,7 @@ export function createPrefetcher({fetch: fetchBody = defaultFetch, concurrency =
     if (leadPending.delete(url)) scheduleStart();
     if (entry.state === 'loading') {
       entry.controller.abort();
-      loading--;
+      ended(url);
     }
     if (entry.buffer) bytes -= entry.buffer.byteLength;
     entry.buffer = null;
@@ -57,35 +80,43 @@ export function createPrefetcher({fetch: fetchBody = defaultFetch, concurrency =
       gateWaiters = [];
       for (const resolve of waiters) resolve();
     }
+    joinPacks();
     if (loading >= concurrency) return;
     // Lead downloads alone while any lead or hold is pending; then inputs of queued builds first, then the wanted
     // order.
     const queued = [...entries.entries()].filter(([url, entry]) => entry.state === 'queued' && (!gated || leadPending.has(url)))
-      .sort(([, a], [, b]) => (b.claims > 0) - (a.claims > 0) || a.rank - b.rank);
-    for (const [url, entry] of queued) {
+      .sort(([, a], [, b]) => (b.claims > 0) - (a.claims > 0) || a.rank - b.rank).map(([url]) => url);
+    for (const url of queued) {
       if (loading >= concurrency) break;
-      entry.state = 'loading';
-      entry.controller = new AbortController();
-      loading++;
-      entry.promise = fetchBody(url, entry.controller.signal);
-      entry.promise.catch(() => {});
-      entry.promise.then(buffer => {
-        if (entries.get(url) !== entry || entry.state !== 'loading') return;
-        entry.state = 'done';
-        entry.buffer = buffer;
-        bytes += buffer.byteLength;
-      }, () => {
-        if (entries.get(url) !== entry || entry.state !== 'loading') return;
-        entry.state = 'failed';
-      }).then(() => {
-        if (entry.controller?.signal.aborted) return;
-        entry.controller = null;
-        loading--;
-        leadPending.delete(url);
-        start();
-        onReady();
-      });
+      if (entries.get(url).state !== 'queued') continue;  // started with another member of its pack
+      load(url);
+      if (packMember(url)) joinPacks();
     }
+  }
+
+  function load(url) {
+    const entry = entries.get(url);
+    entry.state = 'loading';
+    entry.controller = new AbortController();
+    began(url);
+    entry.promise = fetchBody(url, entry.controller.signal);
+    entry.promise.catch(() => {});
+    entry.promise.then(buffer => {
+      if (entries.get(url) !== entry || entry.state !== 'loading') return;
+      entry.state = 'done';
+      entry.buffer = buffer;
+      bytes += buffer.byteLength;
+    }, () => {
+      if (entries.get(url) !== entry || entry.state !== 'loading') return;
+      entry.state = 'failed';
+    }).then(() => {
+      if (entry.controller?.signal.aborted) return;
+      entry.controller = null;
+      ended(url);
+      leadPending.delete(url);
+      start();
+      onReady();
+    });
   }
 
   function ensure(url, rank) {

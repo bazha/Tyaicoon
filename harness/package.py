@@ -14,11 +14,14 @@ from deploy.scene_assets import flight_day_reference, read_flight_day
 from .geography_osm import OSM_SOURCE
 from .preview import draw
 from .scene_tiles import TILE_NAME, reassemble
+from .tile_packs import pack_names
 from .validation import validate_scene, verify
 
 
 def runtime_files(manifest):
-    names = {tile[key] for tile in manifest["tiles"] for key in ("file", "props")}
+    # A packed leaf (harness/tile_packs.py) travels inside its pack, not as its own files.
+    names = {tile[key] for tile in manifest["tiles"] if not tile.get("pack") for key in ("file", "props")}
+    names |= pack_names(manifest)
     if ref := manifest.get("unplaced"):
         names.add(ref["file"])
     if any(not TILE_NAME.fullmatch(name) for name in names):

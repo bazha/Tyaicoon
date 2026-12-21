@@ -790,13 +790,15 @@ def _ring(poly, frame):
 
 def _tile_features(bundle, scene, bbox):
     """Roads and buildings of the bundle's tiles that meet bbox (lon/lat)."""
-    roads, buildings = [], []
+    from .tile_packs import Reader
+
+    roads, buildings, reader = [], [], Reader(bundle)
     x0, y0, x1, y1 = bbox
     for tile in scene["tiles"]:
         tx0, ty0, tx1, ty1 = tile["bbox"]
         if tx1 < x0 or tx0 > x1 or ty1 < y0 or ty0 > y1:
             continue
-        data = json.loads((bundle / tile["file"]).read_text())
+        data = reader.json(tile)
         for f in data.get("geography", []):
             if (
                 f["properties"].get("kind") == "road"
@@ -1391,12 +1393,13 @@ def carriageway_area(bundle, scene, frame, ways, nodes_xy, rules, decks=None, ex
             bands.append((band, _width_evidence(p)))
     # landmark decks: the carriageway the landmark draws (configured width about the deck axis, inside the outline)
     for deck in decks or []:
-        tiles = [t for t in scene["tiles"]]
-        for t in tiles:
+        from .tile_packs import Reader
+
+        for t in scene["tiles"]:
             tx0, ty0, tx1, ty1 = t["bbox"]
             if tx1 < bbox[0] or tx0 > bbox[2] or ty1 < bbox[1] or ty0 > bbox[3]:
                 continue
-            for f in json.loads((bundle / t["file"]).read_text()).get("geography", []):
+            for f in Reader(bundle).json(t).get("geography", []):
                 if f.get("id") == deck["outline"] and f["geometry"]["type"] == "Polygon":
                     outline = Polygon([frame.to(c) for c in f["geometry"]["coordinates"][0]])
                     axis = LineString([frame.to(c) for c in f["properties"]["deck_axis"]])

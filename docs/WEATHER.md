@@ -1,6 +1,6 @@
 # Live weather
 
-The [calendar](../game/README.md#seasons) gives each day its typical snow. A city can also show the snow that is really on the ground today. The browser asks the city's snow provider for a reading, and the reading replaces the calendar's snow while it is valid. A city without a provider, a stale or missing reading and an unreachable provider all leave the calendar in place. Only snow on the ground is read for now: snow falling, rain and fog are not.
+The [calendar](../game/README.md#seasons) gives each day its typical snow. A city can also show the snow that is really on the ground today. The browser asks the city's snow provider for a reading, and the reading replaces the calendar's snow while it is valid. A city without a provider, a stale or missing reading and an unreachable provider all leave the calendar in place. The viewer draws only snow on the ground for now. A city may also follow a [whole weather report](#the-weather-report), whose other fields are kept for the weather button and drawn in later steps.
 
 ## Providers
 
@@ -111,6 +111,81 @@ Pick stations near the city with the SYNOP station list ([WMO OSCAR/Surface](htt
 ```
 
 `lat` and `lon` choose the point and default to the centre of the scene. `url` defaults to `https://api.open-meteo.com/v1/forecast`. `attribution` and `source` default to Open-Meteo's. `hours` and `interval` work as above. The model's current value is always recent, so a short window such as 3 hours drops an old answer quickly.
+
+## The weather report
+
+Besides snow on the ground, a city can follow a whole weather report: temperature, the current conditions, precipitation, visibility, wind and cloud. [`weather-report.js`](../game/src/weather-report.js) defines its shape, shared by every provider. The viewer keeps the fields that are valid (`liveWeather()` in [weather.js](../game/src/weather.js)) for the [weather button](#the-weather-button). For now it draws only the snow. The snow in `liveWeather()` is always the snow on the map, with its source: the snow block's reading where a city has one, and none while the calendar shows.
+
+### Shape
+
+Every field is optional. Each carries its own `time` (Unix seconds: the observation time, or the time a model value is valid for) and `from`, a key into `sources`. A source names its `provider`, whether it is `modelled`, the `fields` it fills, `station` (any identifier, such as `00101` or `vilniaus-ams`) or `lat`/`lon`, `source` and `attribution`. A field may set `modelled` itself where one source mixes both. Units are fixed, so the answer carries no unit strings.
+
+A synthetic example from placeholder station 00101:
+
+```json
+{"version": 1,
+ "sources": {"s": {"provider": "report", "modelled": false, "station": "00101",
+   "fields": ["temperature", "conditions", "precipitation", "wind", "cloud", "snow"],
+   "source": "https://example.org/weather", "attribution": "Synthetic"}},
+ "temperature":   {"value": 1.2, "time": 1768932000, "from": "s"},
+ "conditions":    {"value": "rain", "raw": "synthetic:rain", "time": 1768932000, "from": "s"},
+ "precipitation": {"rate": 0, "period": 3600, "time": 1768932000, "from": "s"},
+ "wind":          {"speed": 3, "direction": 320, "gust": 9, "period": 3600, "time": 1768932000, "from": "s"},
+ "cloud":         {"cover": 1, "time": 1768932000, "from": "s"},
+ "snow":          {"depth": 0, "cover": 0, "state": "clear", "time": 1768888800, "from": "s"}}
+```
+
+| Field | Members | Units |
+|---|---|---|
+| `temperature` | `value` | °C at 2 m |
+| `conditions` | `value`, `raw`, `type`, `intensity`, `shower` | one of `clear`, `partly-cloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `sleet`, `snow`, `hail` and `thunderstorm`, the most significant now; `raw` is the source's own code, e.g. `wmo:61` or `meteo-lt:rain`. With a precipitation word, `type`, `intensity` and `shower` may say exactly what is falling now, e.g. `freezing-rain` for WMO 66 or `hail` for 99. `type` must belong under the word |
+| `precipitation` | `rate`, `type`, `intensity`, `shower`, `period` | mm/h of liquid water: the total over the preceding `period` seconds divided by its length; `type` is one of `rain`, `drizzle`, `snow`, `sleet`, `freezing-rain`, `freezing-drizzle` and `hail`; `intensity` is `light`, `moderate` or `heavy` |
+| `visibility` | `value` | m |
+| `wind` | `speed`, `direction`, `gust`, `period` | m/s at 10 m; degrees the wind blows from (0 north, 90 east), left out when calm or variable; `gust` is the maximum over `period` |
+| `cloud` | `cover` | 0–1 |
+| `snow` | `depth`, `cover`, `state` | snow lying on the ground, as in the snow reading: cm, 0–1, `snow` or `clear`. Falling snow is only in `conditions` and `precipitation` |
+
+### Rules
+
+- **Absent is unknown, zero is a reading.** A field that is absent leaves the calendar in place for it. `snow: {depth: 0, cover: 0, state: "clear"}` clears the snow, `wind: {speed: 0}` is calm and `cloud: {cover: 0}` is a clear sky. `precipitation: {rate: 0}` says nothing fell over its `period`. It does **not** mean that nothing is falling now. See the next rule.
+- **What is falling now** is decided by `fallingNow(report)`. The total is an average over the preceding interval: it can be 0 just after rain has started, and above 0 after the sky has cleared. So the `conditions` word, which describes the moment of its `time`, decides whenever there is one. A precipitation word (`drizzle`, `rain`, `sleet`, `snow`, `hail`, `thunderstorm`) means falling and any other word means not falling, whatever the total. The kind comes from the word's own `type`, `intensity` and `shower`, also when the interval's total is 0. Without them, the precipitation's `type` refines the kind when there was a total of the same family, such as `freezing-rain` under `rain`. Only without `conditions` does a positive `rate` count as falling. For example, Vilniaus AMS reported `conditionCode: "rain"` with a zero hourly `precipitation` at 07:00 UTC on 21 December 2026, so rain was falling.
+- **Each field is checked on its own.** A field is dropped if a value has the wrong type, is out of range or is an unknown word, if its `time` or `from` is missing, or if its source does not list it in `fields`. The rest of the report stays. `conditions: fog` needs no `visibility`. A source that does not measure distance leaves `visibility` out of its `fields`.
+- **Each field expires on its own**, `hours` after its `time`. By default that is 24 hours for snow and 3 for the rest. A field from more than an hour ahead is dropped. The viewer sets a timer for the earliest expiry, so every field drops on time, also between polls and without a city clock.
+
+### Providers
+
+| Provider | What it gives | Needs |
+|---|---|---|
+| `report` (default) | any service answering this JSON, such as a city's own Worker | `url`, relative to the site or absolute; optional `station`, sent as `?station=` |
+| `open-meteo` | every field, modelled, for one point in one request (`current=temperature_2m,…,snow_depth&wind_speed_unit=ms`). The rate is the 15-minute amount × 4. `weather_code` gives `conditions` with its type, intensity and showers. Where the code says none, the type of a nonzero amount comes from `rain`/`showers`/`snowfall` | nothing; `lat`/`lon` default to the scene's centre. Same terms as the snow provider |
+
+The snow providers declare `fields: ["snow"]`, and `fromSnowReading` turns their reading into a report with only `snow`. A city with only `experience.weather.snow` works as before. A city with only `experience.weather.report` takes its snow from the report. Where both are set, the snow block gives the snow, so a city can pair observed snow with modelled everything else.
+
+```json
+"experience": {
+  "weather": {"report": {"url": "/api/weather", "station": "vilniaus-ams", "hours": 2, "interval": 900,
+    "attribution": "Lietuvos hidrometeorologijos tarnyba (Meteo LT), CC BY-SA 4.0",
+    "source": "https://api.meteo.lt/"}}
+}
+```
+
+`hours` is one number for every field, snow included, or an object such as `{"snow": 24, "other": 3}`. `interval` is the polling period, 1800 s by default and at least 300. `attribution` and `source` go into the credits. The harness (`harness/experience.py`) checks the block. No edge adapter in this repository produces the report from SYNOP yet: the SYNOP adapter gives snow only.
+
+Relative report URLs resolve against the viewer's location by default.
+
+## The weather button
+
+A city with `experience.weather.report` gets one more icon in the right-hand column of the game view, under the graphics icon. It shows the current conditions word as an icon (moon instead of sun at night) and the rounded temperature. An unknown temperature is left out, and without any live field the icon is a plain cloud. A city without a report gets no button, and its snow follows the snow block or the calendar as before.
+
+The button opens a panel beside the column. The map stays visible and responds at once.
+
+- **Mode:** *Live weather*, *Seasonal calendar* (with the reason: no live report, or a view pinned to the calendar) or *Manual setting*. While the map's snow follows the calendar but other fields are live, the panel says so.
+- **What the report gives:** the weather now in one word, the temperature and the snow on the ground as the map shows it. The word comes from `weatherNow` in weather-report.js, which decides as [`fallingNow`](#rules) does. It uses the conditions word when there is one. Otherwise it uses what falls by the precipitation field, and when nothing is known to fall it uses the sky from the cloud cover. It adds *light*, *heavy* and *in showers* where known. The icon, the accessible label and the row all use that one decision, and the row carries the source and time of the field that decided. Fields the report does not give are left out, never shown as zero.
+- **Sources:** each source's station or provider, whether it is observed or modelled, how long ago its newest field was valid and its attribution, linked to its `source`. With two sources (observed snow beside modelled weather), each row carries the number of its source.
+- **A line saying that the map draws only the snow on the ground.** Rain, fog and wind are not drawn yet.
+- **Manual controls:** the season (*Calendar* or one of the four: a typical day of it, as with `?season=`) and the snow cover (0–100%). A manual setting lights the button amber and stands until **Use live weather** (or **Back to the calendar** in a pinned view) ends it. Live readings keep arriving underneath and show at once when it ends. A season chosen here does not end the live report: only a change of the city's own season does.
+
+The panel is a non-modal dialog. **Esc** or the close button returns focus to the weather button, and the map's own keys stay with the map while the panel has focus. The texts are in [`hud/weather-text.js`](../game/src/hud/weather-text.js), in one table. A host in another language replaces them before the viewer starts, with `Object.assign(weatherText, {...})`.
 
 ## What the viewer does
 
