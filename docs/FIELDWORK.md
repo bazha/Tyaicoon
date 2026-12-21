@@ -85,7 +85,10 @@ For citywide work use `--map ../study/region.osm.pbf --boundary ../study/city.ge
 - **Schools and campuses.** Compare mapped sites with education registers. Keep kindergartens, schools and higher education distinct. Reconcile sites with teaching buildings, retain wings, annexes, sports courts and internal courtyards, then inspect one representative per family.
 - **Fuel and shops.** Inventory every network present. Verify typical canopy, columns, pump islands, sign, shopfront colours and roof from a representative exterior. Reuse shared profiles across confirmed locations. Check recognition at the normal camera without reading the lettering. Record unknown networks and ambiguous tenants separately.
 - **Airports.** Inventory every aerodrome, heliport and hospital pad in or near the area, including a field outside the built area, which stays a gateway (listed from OurAirports, with its OSM objects where they are mapped). Read the codes (ICAO is the key, IATA the public one) from the map first, then from OurAirports, and check them against the operator or the civil aviation authority. For each runway compare the mapped designators, headings, lengths, surfaces and lighting with the register, and read the report's disagreements before choosing a side. Find what the open map lacks: numbered stands, gates, jet bridges, holding positions, taxiway names, PAPI, approach and runway lights, tower, windsocks and fence. Ask the operator for a stand chart and the national AIP for lighting and approach systems. Each source needs its own terms, so enter values by hand with the page cited instead of copying a chart. Run `./city municipal airports AREA --ourairports DIR`, keep the report in the study and record which fallback rules stand in for each missing item. Never present an estimated item as observed. See the [airport guide](AIRPORTS.md).
+- **Flight planning.** Verify timetable licence, local clock, model sources, runway ends, hold and exit nodes, and stand availability. Review [the service day](FLIGHT-DAY.md) against hourly counts and preserve each estimate separately.
+- **Aircraft.** Which operators and types appear in the dated seasonal timetable? Record the operating airline’s ICAO code separately from the marketing carrier. Check coverage with `node game/scripts/missing-liveries.mjs --file timetable.json`. Compare the [gallery](AIRCRAFT.md) with manufacturer drawings and dated public photographs. Keep schedules in the study and contribute only reusable dimensions and paint descriptions.
 - **Fountains.** Reconcile points inside basins, drinking fountains, indoor and private installations, former sites and recent changes. Preserve source IDs. Check the footprint, dry basin, materials, jet layout and operating season against local records. Mark modelled jets and operating assumptions explicitly. Set `fountains_file` to the reviewed `fountains.json`. Inspect both seasons.
+- **Snow on the ground.** Which weather stations near the city report lying snow? Look up the nearest SYNOP stations. Check in the feed that they report and that their 06 UTC reports include the snow groups. Record the order to try them in and any days a report was missing. Set up the [live snow feed](WEATHER.md#enable-it).
 
 ## 4. Reconstruct streets and public space
 
@@ -96,6 +99,14 @@ For citywide work use `--map ../study/region.osm.pbf --boundary ../study/city.ge
 5. Find operator lists of illuminated structures, façade floodlights, crown lights and signs. Check business premises, vacancies, entrances, illuminated windows, advertising and stop shelters. Tie the fixture to its support. Keep promotional artwork separate from reusable geometry.
 
 ## 5. Research the vehicles
+
+- **Intercity travel.** Does the publisher want to receive players from other cities? Confirm the public game address, permission to list it, the ICAO codes and WGS84 positions of playable airports and the mapped runway lengths and widths. Check rail stations, intercity bus stations and passenger ports independently. A city may have only one mode. Select a clear terminal view and confirm the local greeting for each airport. Keep unconfirmed links out of the [city card](CITY-CARD.md).
+- **Flight history.** Which dates, hours and runway ends have low-level coverage? Record the season, time zone, movement totals and gaps. Compare [a typical week](FLIGHTS.md) to independent hourly counts and the airport’s published statistics. Keep scheduled facts separate from track observations. For a dated airport
+  board, keep the authorised adapter and snapshots in the private study.
+  Refresh a rolling seven-day window and, when needed, current-day statuses
+  every 20 minutes. Preserve completed dates, seasonal samples and explicit
+  date overrides. Replay reviewed files through `--table` with `--from` and
+  `--to`, then run `check-flights`. See [the collection guide](FLIGHTS.md#collect-a-dated-board-in-a-private-study).
 
 Start with the streets the user knows. Record a local bus passing a stop, ordinary cars on a residential road and a service vehicle near the centre as three separate research questions.
 

@@ -6,6 +6,7 @@ import {indexOutput, transferables} from '../src/geometry.js';
 import {parentInfo} from '../src/hlod.js';
 import {parentOutput, encodeBaked, decodeBaked, firstDifference} from '../src/hlod-bake.js';
 import {tileInfo} from '../src/tile-build.js';
+import {lampAt, lampPosition} from '../src/lamp-transfer.js';
 
 // Fictional data only. A parent's output (built from its leaves' render files, or decoded from a baked file) is
 // triangle soup; indexOutput turns it into the leaves' indexed form after the fact (geometry.js).
@@ -186,6 +187,30 @@ function parentInWorker(parent, info) {
     worker.postMessage({id: 1, parent, info});
   });
 }
+
+test('runtime and baked coarse parents transfer exact heights and retain light and inspection data', async () => {
+  const [child] = children();
+  const lamp = {id: 'test-light', geometry: {type: 'Point', coordinates: lonLat(1122, 711)},
+    order: 4, properties: {height: 8, style: 'bowl', streetBearing: 45, heads: [{bearing: 30, kelvin: 3000}]}};
+  child.street_lighting.push(lamp);
+  const spec = {level: 2, column: 0, row: 0};
+  const info = parentInfo(tileInfo(manifest), {...spec, leaves: [child]});
+  const output = parentOutput([child], spec, info);
+  const bytes = encodeBaked(output, {generator: 'gen', key: 'inputs', codecs: ['runs']});
+  const buffers = [new TextEncoder().encode(JSON.stringify(child)).buffer];
+  const built = await parentInWorker({urls: ['unused'], buffers, ...spec}, info);
+  const url = 'data:application/octet-stream;base64,' + Buffer.from(bytes).toString('base64');
+  const baked = await parentInWorker({urls: [], ...spec, baked: {url, generator: 'gen', key: 'inputs'}}, info);
+  for (const {result, slim} of [built, baked]) {
+    const heights = slim.terrainMosaic[0].terrain.elevations;
+    assert.ok(heights instanceof Float64Array);
+    assert.deepEqual([...heights], child.terrain.elevations);
+    assert.deepEqual(result.lightField.pixels, output.result.lightField.pixels);
+    assert.equal(typeof slim.street_lighting.rows[0], 'string');
+    assert.deepEqual(lampPosition(slim.street_lighting, 0), lamp.geometry.coordinates);
+    assert.deepEqual(lampAt(slim.street_lighting, 0), {...lamp, inspectionLeaf: '2,1'});
+  }
+});
 
 test('the tile worker answers with an indexed parent, built at runtime or decoded from a baked file', async () => {
   const encoder = new TextEncoder();

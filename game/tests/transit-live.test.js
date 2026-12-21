@@ -228,7 +228,7 @@ test('night line: the stop board shows the predicted time beside the scheduled o
   assert.equal(first.time,'00:10');
   assert.equal(first.expected,'00:12');
   const {departureTime}=await import('../src/hud/transit-lookup.js');
-  assert.equal(departureTime(first),'00:12 (sched. 00:10)');
+  assert.equal(departureTime(first),'00:12 (live, sched. 00:10)');
   assert.equal(departureTime(board.next[1]),'00:40','the next trip has no report: scheduled only');
   // Without live delays the late bus has left the board.
   assert.equal(createTransitLookup(data).atStop(name,lon,lat,660,4,'n9-c').next[0].time,'00:40');

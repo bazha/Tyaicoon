@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {releaseAfterUpload, releasedAfterUpload, textureUploader, uploadSliced} from '../src/gpu-upload.js';
+import {releaseAfterUpload, releasedAfterUpload, textureUploader, uploadMaterialArray, uploadSliced} from '../src/gpu-upload.js';
 
 // The base ground map (4096 px RGBA, 64 MB) goes to the GPU in strips of a few MB over several slices before the first
 // draw (base-layer.js). These tests run the real uploader against a recording fake of the GL calls.
 
 function fakeRenderer() {
   const calls = [], store = new Map();
-  const gl = {TEXTURE_2D: 3553, RGBA: 6408, RG: 33319, RED: 6403, UNSIGNED_BYTE: 5121, NONE: 0,
+  const gl = {TEXTURE_2D: 3553, TEXTURE_2D_ARRAY: 35866, RGBA: 6408, RG: 33319, RED: 6403, UNSIGNED_BYTE: 5121, NONE: 0,
     UNPACK_FLIP_Y_WEBGL: 1, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 2, UNPACK_ALIGNMENT: 3, UNPACK_COLORSPACE_CONVERSION_WEBGL: 4,
     pixelStorei: (name, value) => calls.push(['pixelStorei', name, value]),
     texSubImage2D: (...args) => calls.push(['texSubImage2D', ...args]),
+    texSubImage3D: (...args) => calls.push(['texSubImage3D', ...args]),
     generateMipmap: target => calls.push(['generateMipmap', target])};
   const renderer = {
     calls,
@@ -35,6 +36,50 @@ const mapOf = (size, release = false) => {
   if (release) releaseAfterUpload(texture);
   return {texture, data};
 };
+
+test('facade arrays upload consecutive layer ranges and notify the material after the final mipmap', () => {
+  const renderer = fakeRenderer();
+  const data = new Uint8Array(8 * 4 * 4 * 5);
+  const texture = new THREE.DataArrayTexture(data, 8, 4, 5);
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  texture.onUpdate = t => { if (t.source.dataReady) renderer.calls.push(['ready']); };
+  const step = textureUploader(renderer, texture, 256);
+  assert.equal(step(), false);
+  assert.equal(step(), false);
+  assert.equal(renderer.calls.some(([op]) => op === 'ready' || op === 'generateMipmap'), false);
+  assert.equal(step(), true);
+  assert.equal(step(), true);
+  const ranges = renderer.calls.filter(([op]) => op === 'texSubImage3D');
+  assert.deepEqual(ranges.map(call => [call[5], call[8], call[12]]), [[0, 2, 0], [2, 2, 256], [4, 1, 512]]);
+  for (const call of ranges) assert.equal(call[11], data);
+  assert.deepEqual(renderer.calls.slice(-2), [['generateMipmap', 35866], ['ready']]);
+});
+
+test('a growing material array requests one foreground slot per batch, including the first', async () => {
+  const renderer = fakeRenderer();
+  const texture = new THREE.DataArrayTexture(new Uint8Array(1024 * 512 * 4 * 3), 1024, 512, 3);
+  texture.needsUpdate = true;
+  const slots = [];
+  await uploadMaterialArray(renderer, texture, async (last, live, rank) => {
+    slots.push([last, live(), rank(), renderer.calls.filter(([op]) => op === 'texSubImage3D').length]);
+    return 17 * slots.length;
+  });
+  assert.deepEqual(slots, [[null, true, -1, 0], [17, true, -1, 1]]);
+});
+
+test('non-RGBA array uploads keep Three layer updates and stop when disposed', () => {
+  const renderer = fakeRenderer();
+  const texture = new THREE.DataArrayTexture(new Uint8Array(48), 4, 4, 3);
+  texture.format = THREE.RedFormat;
+  texture.needsUpdate = true;
+  const step = textureUploader(renderer, texture, 16);
+  assert.equal(step(), false);
+  assert.deepEqual([...texture.layerUpdates], [0]);
+  renderer.properties.get(texture).__webglTexture = null;
+  assert.equal(step(), true);
+  assert.ok(!renderer.calls.some(([op]) => op === 'texSubImage3D'));
+});
 
 test('strips cover every row once, in order, with the mipmaps made once after the last strip', () => {
   const renderer = fakeRenderer(), {texture, data} = mapOf(1024);   // 4 MB, strips of 1 MB: 256 rows each

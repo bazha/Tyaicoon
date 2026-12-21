@@ -95,7 +95,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     preset = get('stop-light');
   get('clock-panel').hidden = false;
   select.value = String(speed);
-  let midnight, shownDate, eventsLabel, serviceOrigin;
+  let midnight, shownDate, eventsLabel, serviceOrigin, localOffset;
   let live = start.live && !saved;
   const illuminate=scene?makeLighting():null;
   function makeLighting(){
@@ -145,6 +145,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
   }
   function paint(){
     const local=civilParts(instant,formatter);
+    // Wall-clock schedule minutes, including after a daylight-saving transition.
+    localOffset=(Number(local.time.slice(0,2))*60+Number(local.time.slice(3)))*60-Math.floor(instant/60000)*60;
     if (shownDate !== local.date) {
       shownDate = local.date;
       onDate?.(shownDate);
@@ -234,6 +236,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     },
     get paused() { return speed === 0; },
     seconds:()=> (instant-serviceOrigin)/1000,
+    serviceDate:()=>shownDate,
+    localSeconds:()=>instant/1000+localOffset,
     get speed(){return speed;},
     save, saveForNavigation,
     tick(now) {

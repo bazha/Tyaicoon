@@ -178,7 +178,7 @@ class RunwayPaintTest(SceneHelpers):
         self.assertTrue(out["airfield-way-10-designators"][1].within(out["airfield-way-10"][1].buffer(.01)))
 
     def test_every_character_is_a_valid_shape_in_its_box(self):
-        areas = {}
+        shapes = {}
         for char in GLYPHS:
             shape = _glyph(char, 3.6, 9.0, 1.0)
             self.assertTrue(shape.is_valid and shape.area > 3, char)
@@ -186,9 +186,10 @@ class RunwayPaintTest(SceneHelpers):
             self.assertGreaterEqual(shape.bounds[1], -.001)
             self.assertLessEqual(shape.bounds[2], 3.6 + .001)
             self.assertLessEqual(shape.bounds[3], 9.0 + .001)
-            areas[char] = round(shape.area, 2)
-        self.assertEqual(set(GLYPHS), set("0123456789LCR"))
-        self.assertEqual(len(set(areas.values())), len(areas) - 1, areas)   # only 6 and 9 are the same shape turned over
+            shapes[char] = shape
+        self.assertEqual(set(GLYPHS), set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"))      # the runway characters and the stand font
+        same = [(a, b) for a in shapes for b in shapes if a < b and sym_diff(shapes[a], shapes[b]) < .01]
+        self.assertEqual(same, [])                                        # no two characters are one shape (6 and 9 differ in place)
         self.assertLess(sym_diff(_glyph("9", 3.6, 9, 1), rotate(_glyph("6", 3.6, 9, 1), 180, origin=(1.8, 4.5))), .01)
 
     def test_aiming_point_and_touchdown_zone_follow_the_table(self):

@@ -325,8 +325,8 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
     if(dt===0 && prior){
       current.set(lane.key,prior);
       previous.delete(lane.key); // keep this queue out of the recycle pool
-      for(const [slot,c] of prior)if(!c.gone && c.m<=lane.length)
-        emit(lane,lane.key+':'+slot,c.m,c.speed,c.body?.length??4.6,c.braking,null,view);
+      for(const c of prior.values())if(!c.gone && c.m<=lane.length)
+        emit(lane,c.id,c.m,c.speed,c.body?.length??4.6,c.braking,null,view);
       const waiting=guestsBefore?.get(lane.key);
       if(waiting){
         guests.set(lane.key,waiting);
@@ -375,10 +375,13 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
       const slot=Math.min(fromPrior,fromRange);
       if(fromPrior===slot)p++;
       if(fromRange===slot)next++;
-      const last=prior?.get(slot), digits=String(slot);
+      const last=prior?.get(slot);
       // A slot given up for a merged car (credits), or whose car merged into another path, stays in the queue, empty,
       // until it is past seeding.
       if(last?.gone){if(travelled<last.until)queue.set(slot,last);continue;}
+      // The slot and its model stay fixed for the life of a car. Avoid rebuilding
+      // the same string (and its hash for the selection maps) every road tick.
+      const digits=last?.body ? null : String(slot);
       if(!last && hashEnd(hashFrom(h.id,digits))>crowd)continue;
       const body=last?.body??(profile?.models?.length?trafficBodyFromDraw(profile,hashEnd(hashFrom(h.body,digits))):null);
       const length=body?.length??4.6;
@@ -424,7 +427,7 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
       if(m<0)continue;
       // A dropped lane: its first car may merge into the neighbour lane (mergeCar).
       if(lane.merge && last && history && leaderM!==leaderM && m>lane.length-mergeLead &&
-        mergeCar(lane,paths,m,speed,length,factor,digits,merging)){
+        mergeCar(lane,paths,m,speed,length,factor,last.id,merging)){
         // Its slot stays in the queue, empty, until it is past seeding: on a dropped lane shorter than mergeLead a car
         // merges at the lane's start, and the slot was seeded again under the same id.
         queue.set(slot,{gone:true,m:-Infinity,speed:0,body:null,until:departure+30/factor});
@@ -434,11 +437,11 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
       if(m>lane.length)continue;
       const braking=speed<.25 || Boolean(last && dt>0 && speed<last.speed-.8*dt);
       // The previous frame's entry is reused: its map is dropped after this call.
-      const entry=last??{body,factor,arrival};entry.m=m;entry.speed=speed;entry.braking=braking;
+      const entry=last??{body,factor,arrival,id:lane.key+':'+digits};entry.m=m;entry.speed=speed;entry.braking=braking;
       queue.set(slot,entry);
       const pose=pathPose(lane,m,scratch),dist=(pose.x-x)**2+(pose.z-z)**2;
       if(dist>radiusSquared)continue;
-      const id=lane.key+':'+digits;
+      const id=entry.id;
       if(!include || include(pose.x,pose.z,id,pose.dx,pose.dz))
         result.push({id,x:pose.x,z:pose.z,dx:pose.dx,dz:pose.dz,deck:pose.deck,m,lane:lane.key,dist,speed,length,braking});
     }
@@ -544,11 +547,11 @@ function emit(lane,id,m,speed,length,braking,guest,view){
 // it has pulled ahead, and it waits for one just ahead of it, still beside the lane (the lateral step closes as it
 // moves on). It never stands in its own lane for a gap: a dense queue at the junction does not leave one, and at a
 // peak that queued the dropped lanes without end. Whether the car merged (its own lane then drops it).
-function mergeCar(lane,paths,m,speed,length,factor,digits,{previous,guestsBefore,guests,credits,skip,view}){
+function mergeCar(lane,paths,m,speed,length,factor,id,{previous,guestsBefore,guests,credits,skip,view}){
   const host=pathIndex(paths).get(lane.merge.host), at=lane.merge.at+m-lane.length;
   if(!host || at<0 || skip?.(host))return false;
   if(m<=lane.length-Math.min(mergeWait,lane.merge.at) && !roomAt(previous?.get(host.key),guestsBefore?.get(host.key),guests.get(host.key),at,length))return false;
-  handOver(host,{id:lane.key+':'+digits,length,factor,m:at,m0:at,speed,lateral:0},pathPose(lane,m),
+  handOver(host,{id,length,factor,m:at,m0:at,speed,lateral:0},pathPose(lane,m),
     {guests,credits,view});
   return true;
 }
@@ -594,7 +597,7 @@ export function trafficBody(profile,id) {
 // simulation. Reserve the actual footprints in the local view, including the
 // last accepted positions of moving cars until their next step is clear.
 // Write the stop back to the queue so normal acceleration resumes from it.
-export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,history,time){
+export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,history,time,bodyFor=id=>trafficBody(profile,id)){
   const lanes=pathIndex(paths), grid=collisionIndex(), flow=[];
   const dt=time-(history?.crossingTime??-Infinity);
   const previous=dt>=0 && dt<=1 ? history.crossings : null;
@@ -610,7 +613,7 @@ export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,hist
         y:car.y,dx:car.dx,dz:car.dz,width:car.width,length:car.length+lead,ahead:2});
       continue;
     }
-    const spec=trafficBody(profile,car.id);
+    const spec=bodyFor(car.id);
     car.width=spec.width;
     car.length=spec.length;
     flow.push(car);

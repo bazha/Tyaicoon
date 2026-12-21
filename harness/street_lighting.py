@@ -444,6 +444,13 @@ def lighting_data(context):
     context.records.update(receipts)
     clock = dict(clock, **sun_site(context, json.loads(path.read_text())["id"]))
     features, gaps = crop(db, context.bbox)
+    airfield = context.config.get("airfield")
+    if airfield:
+        from .airfield_features import mast_positions
+        from .airfield_objects import objects_enabled, without_mast_lamps
+
+        if objects_enabled(airfield):
+            features = without_mast_lamps(features, mast_positions(context))
     return features, gaps, refs, clock
 
 

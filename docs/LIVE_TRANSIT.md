@@ -41,7 +41,7 @@ A scene with a GTFS timetable can also show where the buses and trams really are
 - The viewer asks only for the box around the camera target within the vehicle draw distance (`?bbox=`, rounded outward to 0.01°). Phones (the low and minimal profiles) poll at most every 30 s (`liveTransitMinInterval`).
 - A new report does not move a vehicle at once. The drawn delay eases toward the new one at half a second per second, and a change of more than two minutes is applied at once.
 - Inspecting a vehicle shows the reported vehicle, the source and its delay ("2 min late", "matched by route", "delay reported by the operator" or "estimated from the position").
-- The stop board shows predicted times apart from scheduled ones: `00:12 (sched. 00:10)`, or `00:10 (live)` for a reported trip on time. A bus whose scheduled time has passed stays on the board while its predicted time is to come. Departures without a report are scheduled times, as before.
+- A selected vehicle shows `(live)` beside its next arrival while a report informs that time. The stop board marks each prediction separately, for example `00:12 (live, sched. 00:10)`, or `00:10 (live)` for a reported trip on time. A bus whose scheduled time has passed stays on the board while its predicted time is to come. Departures without a report are scheduled times, as before.
 
 An offline example is `game/tests/fixtures/live-night-line.json`: a fictional night line whose 23:50 trip runs past midnight, reported at 00:05 with the operator's delay and the trip's start.
 

@@ -93,36 +93,68 @@ export async function uploadSliced(step, pause, {sliceMs = 6, pauseFirst = false
   }
 }
 
-// A texture array: storage first, then whole layers through three's layer updates (each step regenerates
-// the mipmaps, which the GPU does quickly).
+// Three uploads each dirty layer separately and regenerates the entire mip
+// chain after each batch. New facade and roof arrays are not sampled until
+// complete, so upload contiguous RGBA layers and build the mip chain once.
 function arrayUploader(renderer, texture, maxBytes) {
-  const {depth} = texture.image;
-  const layerBytes = texture.image.data.byteLength / depth;
+  const {width, height, depth, data} = texture.image;
+  const layerBytes = data.byteLength / depth;
   const layers = Math.max(1, Math.floor(maxBytes / layerBytes));
+  const rgba = texture.format === THREE.RGBAFormat && texture.type === THREE.UnsignedByteType &&
+    data instanceof Uint8Array && layerBytes === width * height * 4 &&
+    !texture.flipY && !texture.premultiplyAlpha && (width * 4) % texture.unpackAlignment === 0;
   texture.source.dataReady = false;
   texture.clearLayerUpdates();
-  renderer.initTexture(texture);
-  texture.source.dataReady = true;
+  try { renderer.initTexture(texture); } finally { texture.source.dataReady = true; }
   let z = 0;
   return () => {
     if (z >= depth) return true;
-    if (!renderer.properties.get(texture).__webglTexture) return true;
-    for (const end = Math.min(depth, z + layers); z < end; z++) texture.addLayerUpdate(z);
-    texture.needsUpdate = true;
-    renderer.initTexture(texture);
+    const handle = renderer.properties.get(texture).__webglTexture;
+    if (!handle) return true;
+    const end = Math.min(depth, z + layers);
+    if (!rgba) {
+      for (; z < end; z++) texture.addLayerUpdate(z);
+      texture.needsUpdate = true;
+      renderer.initTexture(texture);
+      return z >= depth;
+    }
+    const gl = renderer.getContext();
+    renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, handle);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, texture.unpackAlignment);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, z, width, height, end - z,
+      gl.RGBA, gl.UNSIGNED_BYTE, data, z * layerBytes);
+    z = end;
+    if (z === depth) {
+      if (texture.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      texture.onUpdate?.(texture);
+    }
     return z >= depth;
   };
 }
 
 // The viewer's renderer, for modules that pre-upload shared textures (fabric-materials.js); null in tests
 // and tools without one.
-let current = null;
-export function setUploadRenderer(renderer) {
+let current = null, currentUploads = null;
+export function setUploadRenderer(renderer, uploads = null) {
   current = renderer;
+  currentUploads = uploads;
   warmStandIns(renderer);
 }
 export const uploadRenderer = () => current;
 export const nextFrame = () => new Promise(resolve => requestFrame(() => resolve()));
+
+// All tiles waiting for new facade or roof layers share this upload. Give it
+// a foreground slot in the tile queue instead of starting another upload
+// loop alongside the terrain on an already late frame.
+export async function uploadMaterialArray(renderer, texture, uploads = currentUploads) {
+  const grant = uploads ? last => uploads(last, () => true, () => -1) : nextFrame;
+  let last = uploads ? await grant(null) : null;
+  const step = textureUploader(renderer, texture);
+  while (!step()) last = await grant(last);
+}
 
 // requestAnimationFrame for loading work (docs/MUNICIPAL.md, R6). A hidden page runs no animation
 // frames, so uploads paced by frames stopped and a page opened in the background did not load until shown
@@ -286,16 +318,54 @@ export function geometryUploader(renderer, root, maxBytes = SLICE_BYTES / 2) {
   };
 }
 
+// Assembly and uploads already have independent queues. During a camera move
+// give them a shared turn so a completed worker and an upload cannot both
+// consume the last few milliseconds of a paint. A late frame can be skipped
+// only once, even if every subsequent frame is late.
+export function motionFrames(schedule = requestFrame, clock = () => performance.now()) {
+  const queue = [];
+  let until = -Infinity, deferredAt = null;
+  const moving = () => clock() < until && !pageHidden();
+  function run(time) {
+    if (!moving()) {
+      const previous = deferredAt;
+      deferredAt = null;
+      for (const callback of queue.splice(0)) callback(time, previous);
+      return;
+    }
+    // Leave room for one assembly slice plus the browser's own work.
+    if (deferredAt === null && clock() - time > 1000 / 60 - 4) {
+      deferredAt = time;
+      schedule(run);
+      return;
+    }
+    const next = queue.shift(), previous = deferredAt;
+    deferredAt = queue.length ? time : null;
+    if (queue.length) schedule(run);
+    next(time, previous);
+  }
+  return {
+    cameraMoved(time) { until = time + 100; },
+    request(callback) {
+      if (!moving() && !queue.length) return schedule(callback);
+      queue.push(callback);
+      if (queue.length === 1) schedule(run);
+    },
+  };
+}
+
 // Share the frame's upload slots across tiles. A burst of completed workers
 // must not give every tile a full upload allowance in the very same frame.
 // Order ready slices by the live camera priority, promoting long waits.
 export function sharedUploads(schedule = requestFrame, clock = () => performance.now()) {
   let queue = [], previous = null, singleSlots = 0;
-  function frame(now) {
+  function frame(now, deferredAt = null) {
     const ready = [], waiting = [];
     const start = clock(), late = start - now >= 9;
     for (const item of queue) {
-      const last = item.last ?? previous;
+      // An intentionally skipped upload slot is not a slow display frame.
+      // Use the last actual animation frame when checking the GPU backlog.
+      const last = deferredAt ?? item.last ?? previous;
       const calm = last !== null && now - last < 34;
       item.last = now;
       item.age++;

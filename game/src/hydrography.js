@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {subdivideTriangle} from './roofs.js';
 import {weather} from './weather.js';
+import {TERRAIN_WATER_LIFT, bankMaterial} from './shoreline.js';
+import {bankSections} from './city-ranges.js';
 
 export function pointInRings(x, y, rings) {
   let inside = false;
@@ -135,14 +137,14 @@ function catamaran() {
 
 // The water of a hydrography layer, built step by step: yields between pieces of work, returns the installed water.
 // `ground(x, z)`: terrain heights the banks and surfaces are built on (the viewer's model at the time of the call).
-function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, provisional) {
+function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground) {
   if (layer?.version !== 1) return null;
   // Surface heights read `ground` while the water is built and the live model afterwards (boats, heightAt).
   let building = true;
   const terrain = (x, z) => building ? ground(x, z) : model.elevation(x, z);
   const records = layer.features.filter(f => !f.properties.underground);
   const surfaces = [], pickable = [], time = {value:0}, materials = new Map(), boats = [];
-  const banks = [];
+  const banks = [], sections = bankSections();
   const channels = records.filter(f => f.properties.role === 'channel').map(f => ({
     f, edges: segments(f.geometry.coordinates.map(model.project)),
   }));
@@ -172,38 +174,11 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, pro
         const edge = nearestProfile(x, z);
         return THREE.MathUtils.lerp(edge.a[2], edge.b[2], fractionAlong(x, z, edge));
       }
-      if (!planeOrigin) return terrain(x, z) + .22;
+      if (!planeOrigin) return terrain(x, z) + TERRAIN_WATER_LIFT;
       const [ox, oz] = planeOrigin;
       return level.elevation - datum + (x-ox)*level.east - (z-oz)*level.north;
     };
-    surfaces.push({rings, bounds: surfaceBounds(rings), height, bankApron: profile.length > 0});
-    // Close the vertical face between the locally horizontal water and the shoreline cut in the terrain.
-    for (const ring of rings) for (const edge of segments(ring)) {
-      // A clipped river may meet lower terrain beyond the detailed surface.
-      // Continue the existing vertical face beneath long, axis-aligned cuts
-      // so a low camera cannot see the background under the water.
-      const cut = f.properties.waterType === 'river' && edge.length > 18 &&
-        (Math.abs(edge.dx) < .001 || Math.abs(edge.dz) < .001);
-      const depth = cut ? 10 : .75;
-      const steps=Math.ceil(edge.length/3);
-      yield;
-      // The two wall triangles and the next step share the same vertical edge.
-      // Sample its water profile and terrain once, including at a clipped bank.
-      const bankAt = i => {
-        const x = edge.a[0] + edge.dx*i/steps, z = edge.a[1] + edge.dz*i/steps;
-        const water = height(x, z), land = ground(x, z);
-        // Tile skirts close high shores. While the base loads, a remote height can belong
-        // to an unrelated hill. Keep the temporary lip just above the water surface.
-        return {x, z, bottom: Math.min(water, land)-depth, top: (provisional ? water : Math.max(water, land))+.10};
-      };
-      let a = bankAt(0);
-      for (let i=1;i<=steps;i++) {
-        const b = bankAt(i);
-        banks.push(a.x,a.bottom,a.z, a.x,a.top,a.z, b.x,b.bottom,b.z,
-          b.x,b.bottom,b.z, a.x,a.top,a.z, b.x,b.top,b.z);
-        a = b;
-      }
-    }
+    surfaces.push({rings, bounds: surfaceBounds(rings), height});
     const axes = channels.filter(({f:c}) => f.properties.channelIds?.includes(c.properties.hydroId));
     const shape = new THREE.Shape(rings[0].map(([x,z]) => new THREE.Vector2(x,-z)));
     shape.holes = rings.slice(1).map(r => new THREE.Path(r.map(([x,z])=>new THREE.Vector2(x,-z))));
@@ -212,13 +187,25 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, pro
     const nearestCurrent = nearestSegment(edges);
     // Keep a single sample for every shared corner and subdivision midpoint.
     // Emit the same unindexed triangles so normals and picking stay unchanged.
+    // A plane survives coarse triangulation. A profiled reach needs samples around bends.
+    const maxEdge = profile.length ? 12 : edges.length ? 55 : Infinity;
     const corners = new Array(pos.count);
     const corner = i => corners[i] ??= new THREE.Vector2().fromBufferAttribute(pos,i);
+    // The edges of the triangulation used by one triangle only: the shore, islands included, as actually drawn.
+    // Each is divided as subdivideTriangle divides it, so the bank meets the surface's own vertices.
+    const boundary = new Map();
     for (let i=0;i<flat.index.count;i+=3) {
       yield;
-      const tri = [0,1,2].map(j=>corner(flat.index.getX(i+j)));
-      // A plane survives coarse triangulation. A profiled reach needs samples around bends.
-      subdivideTriangle(...tri, profile.length ? 12 : edges.length ? 55 : Infinity, (...points)=>{
+      const indices = [0, 1, 2].map(j => flat.index.getX(i + j));
+      const tri = indices.map(corner);
+      const longest = Math.max(...tri.map((p, j) => p.distanceTo(tri[(j + 1) % 3])));
+      const steps = 2 ** Math.max(0, Math.ceil(Math.log2(longest / maxEdge)));
+      for (let j = 0; j < 3; j++) {
+        const k = (j + 1) % 3, from = indices[j], to = indices[k];
+        const key = Math.min(from, to) * pos.count + Math.max(from, to);
+        if (!boundary.delete(key)) boundary.set(key, {from, to, a: tri[j], b: tri[k], steps});
+      }
+      subdivideTriangle(...tri, maxEdge, (...points)=>{
         for (const point of points) {
           const {x, y, waterIndex} = point;
           if (waterIndex !== undefined) {
@@ -232,13 +219,61 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, pro
         }
       });
     }
+    // Close the bank below the water only: from the surface's edge down past the terrain under it. Where the ground
+    // stands higher, the tile's own ground is cut along the shore and closes it (shoreline.js), so the bank follows
+    // the detailed terrain of each tile, including tiles loaded after this water was built.
+    // The triangles wind consistently, so the boundary edges chain into rings: walk them in order so each section
+    // of the bank index (city-ranges.js bankSections) covers one stretch of shore.
+    const leaving = new Map();
+    for (const edge of boundary.values()) {
+      if (!leaving.has(edge.from)) leaving.set(edge.from, []);
+      leaving.get(edge.from).push(edge);
+    }
+    for (const first of boundary.values()) {
+      let edge = first, newRing = true;
+      while (edge && !edge.done) {
+        edge.done = true;
+        yield;
+        const {a, b, steps} = edge;
+        // A clipped river may meet lower terrain beyond the detailed surface.
+        // Continue the vertical face deeper beneath long, axis-aligned cuts
+        // so a low camera cannot see the background under the water.
+        const cut = f.properties.waterType === 'river' && a.distanceTo(b) > 18 &&
+          (Math.abs(a.x - b.x) < .001 || Math.abs(a.y - b.y) < .001);
+        const depth = cut ? 10 : .75;
+        const bankAt = i => {
+          const x = THREE.MathUtils.lerp(a.x, b.x, i / steps), z = -THREE.MathUtils.lerp(a.y, b.y, i / steps);
+          return {x, z, top: height(x, z), land: ground(x, z)};
+        };
+        // A long straight edge can cross a hollow between its two corners.
+        // Keep terrain samples close together without bending the top edge.
+        const samples = Math.ceil(a.distanceTo(b) / steps / 3);
+        let p = bankAt(0);
+        for (let i = 1; i <= steps; i++) {
+          const q = bankAt(i);
+          let low = Math.min(p.land, q.land, p.top, q.top);
+          for (let j = 1; j < samples; j++) {
+            const t = j / samples;
+            low = Math.min(low, ground(THREE.MathUtils.lerp(p.x, q.x, t), THREE.MathUtils.lerp(p.z, q.z, t)));
+          }
+          const bottom = low - depth;
+          sections.segment(banks.length / 3, {x: p.x, z: p.z, bottom, top: p.top}, {x: q.x, z: q.z, bottom, top: q.top}, newRing);
+          newRing = false;
+          banks.push(p.x,bottom,p.z, p.x,p.top,p.z, q.x,bottom,q.z,
+            q.x,bottom,q.z, p.x,p.top,p.z, q.x,q.top,q.z);
+          p = q;
+        }
+        edge = leaving.get(edge.to)?.find(next => !next.done);
+      }
+    }
     flat.dispose(); makeSurface(f,coords,currents);
   }
   if (banks.length) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(banks,3));
     geometry.computeVertexNormals();
-    const bank = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:'#726c54',side:THREE.DoubleSide}));
+    const bank = new THREE.Mesh(geometry, bankMaterial());
+    sections.install(bank);
     bank.receiveShadow=true; scene.add(bank);
   }
   // Channel samples are only metres apart, but the surfaces span the whole city.
@@ -339,8 +374,8 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, pro
 }
 
 // Installs the water at once (the generator run to the end).
-export function installWater(layer, model, scene, datum, summer, fixedFrame = false, {provisional = false} = {}) {
-  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, (x, z) => model.elevation(x, z), provisional);
+export function installWater(layer, model, scene, datum, summer, fixedFrame = false) {
+  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, (x, z) => model.elevation(x, z));
   for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }
 
@@ -348,8 +383,8 @@ export function installWater(layer, model, scene, datum, summer, fixedFrame = fa
 // building it costs no long task (docs/MUNICIPAL.md R8). `ground` should not change while it runs (the viewer
 // passes a snapshot of the terrain loaded when it starts), so the result is the one installWater would build.
 export async function installWaterSliced(layer, model, scene, datum, summer, fixedFrame = false,
-  {ground = (x, z) => model.elevation(x, z), provisional = false, pause = () => new Promise(resolve => setTimeout(resolve, 0)), sliceMs = 8} = {}) {
-  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, provisional);
+  {ground = (x, z) => model.elevation(x, z), pause = () => new Promise(resolve => setTimeout(resolve, 0)), sliceMs = 8} = {}) {
+  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, ground);
   let slice = performance.now();
   for (;;) {
     const step = steps.next();
@@ -359,87 +394,4 @@ export async function installWaterSliced(layer, model, scene, datum, summer, fix
       slice = performance.now();
     }
   }
-}
-
-// A tile's own bank (REPORT.md section 35): the water and its bank walls follow the terrain loaded when the water was
-// built, while a detailed tile's ground (municipal LiDAR) can stand several metres above that water inside and along
-// the river (7–9 m on the example river). The tile's ground over the water is cut away (land-cover.js, submerged),
-// so the camera looked through the cut, under the far bank's lip, at the sky: a white band along the bank. Where
-// the tile's ground stands above the water at a shoreline, a wet-bank wall from just under the water up to the
-// tile's ground closes it. Built from the tile's own heights and kept in the tile's group, so it goes with the tile.
-export const WET_BANK_COLOR = '#5b5646';
-const SKIRT_STEP_M = 3, SKIRT_MIN_RISE_M = 0.05;
-const BANK_APRON_M = 1;
-const bankOffsets = new WeakMap();
-
-// The raster shore cut can extend by a texel beyond the vector shoreline. Join the wall
-// to the sampled ground across that strip. Miter the offset at shoreline corners.
-function apronOffsets(ring, hole) {
-  if (bankOffsets.has(ring)) return bankOffsets.get(ring);
-  const edges = segments(ring);
-  if (edges.length !== ring.length - 1) return null;
-  const [ox, oz] = ring[0];
-  const area = edges.reduce((sum, {a, b}) =>
-    sum + (a[0] - ox)*(b[1] - oz) - (b[0] - ox)*(a[1] - oz), 0);
-  const shore = Math.sign(area) * (hole ? -1 : 1);
-  const normals = edges.map(({dx, dz, length}) => new THREE.Vector2(dz, -dx).multiplyScalar(shore / length));
-  const offsets = normals.map((normal, index) => {
-    const miter = normal.clone().add(normals[(index + normals.length - 1) % normals.length]).normalize();
-    return miter.multiplyScalar(BANK_APRON_M / Math.max(.5, miter.dot(normal)));
-  });
-  offsets.push(offsets[0]);
-  bankOffsets.set(ring, offsets);
-  return offsets;
-}
-
-let skirtMaterial = null;
-export function tileBankSkirt(surfaces, square, elevation, origin = [0, 0]) {
-  if (!surfaces?.length || !elevation) return null;
-  const [x0, z0, x1, z1] = square;
-  const inside = (x, z) => x >= x0 && x < x1 && z >= z0 && z < z1;
-  const positions = [];
-  for (const {rings, bounds, height, bankApron} of surfaces) {
-    if (bounds && (bounds[2] < x0 || bounds[3] < z0 || bounds[0] > x1 || bounds[1] > z1)) continue;
-    for (const [ringIndex, ring] of rings.entries()) {
-      const offsets = bankApron && ring.length >= 4 ? apronOffsets(ring, ringIndex > 0) : null;
-      for (let i = 1; i < ring.length; i++) {
-        const a = ring[i - 1], b = ring[i];
-        if (Math.max(a[0], b[0]) < x0 || Math.min(a[0], b[0]) > x1 || Math.max(a[1], b[1]) < z0 || Math.min(a[1], b[1]) > z1) continue;
-        const dx = b[0] - a[0], dz = b[1] - a[1], steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / SKIRT_STEP_M));
-        for (let k = 0; k < steps; k++) {
-          const p = [a[0] + dx * k / steps, a[1] + dz * k / steps], q = [a[0] + dx * (k + 1) / steps, a[1] + dz * (k + 1) / steps];
-          if (!inside((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)) continue;
-          const gp = elevation(...p), gq = elevation(...q), wp = height(...p), wq = height(...q);
-          if (!(Number.isFinite(gp) && Number.isFinite(gq) && Number.isFinite(wp) && Number.isFinite(wq))) continue;
-          if (!offsets && Math.max(gp - wp, gq - wq) < SKIRT_MIN_RISE_M) continue;
-          const bottom = (x, z, w) => [x - origin[0], w - 0.75, z - origin[1]];
-          const top = (x, z, g, w) => [x - origin[0], Math.max(g, w) + 0.05, z - origin[1]];
-          const ap = bottom(p[0], p[1], wp), bq = bottom(q[0], q[1], wq), tp = top(p[0], p[1], gp, wp), tq = top(q[0], q[1], gq, wq);
-          positions.push(...ap, ...tp, ...bq, ...bq, ...tp, ...tq);
-          if (offsets) {
-            const offset = (point, fraction) => {
-              const {x, y} = offsets[i - 1].clone().lerp(offsets[i], fraction);
-              return [point[0] + x, point[1] + y];
-            };
-            const outerP = offset(p, k / steps), outerQ = offset(q, (k + 1) / steps);
-            const gOuterP = elevation(...outerP), gOuterQ = elevation(...outerQ);
-            if (!(Number.isFinite(gOuterP) && Number.isFinite(gOuterQ))) continue;
-            // Some terrain samples sit on the bed. Extend below ground past
-            // the mask edge here too, or the sky shows through at low banks.
-            const land = (point, groundHeight) => [point[0] - origin[0], groundHeight + .05, point[1] - origin[1]];
-            positions.push(...tp, ...land(outerP, gOuterP), ...tq, ...land(outerP, gOuterP), ...land(outerQ, gOuterQ), ...tq);
-          }
-        }
-      }
-    }
-  }
-  if (!positions.length) return null;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.computeVertexNormals();
-  skirtMaterial ??= new THREE.MeshStandardMaterial({color: WET_BANK_COLOR, roughness: 0.92, side: THREE.DoubleSide});
-  const mesh = new THREE.Mesh(geometry, skirtMaterial);
-  mesh.name = 'Tile bank';
-  mesh.receiveShadow = true;
-  return mesh;
 }

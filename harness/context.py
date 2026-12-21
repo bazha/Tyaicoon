@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Area configuration and an external, content-checked acquisition cache."""
 
-from . import city_defaults as defaults
 import contextlib
 import difflib
 import fcntl
@@ -15,6 +14,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from . import city_defaults as defaults
 
 ROOT = Path(__file__).absolute().parents[1]
 if defaults.CACHE is not None:
@@ -122,7 +123,7 @@ def unread_profile_keys(profile, reads):
     """
     if WHOLE_PROFILE in reads:
         return []
-    derived = {"monuments", "road_views"}
+    derived = {"monuments", "road_views", "travel"}
     unread = []
     for key in profile:
         if key.startswith("_") or key in derived or key in reads:

@@ -166,8 +166,12 @@ This is part 1. The remaining parts of the issue are not here:
 - Part 3: runway and taxiway lights, approach lights, the PAPI.
 - Part 4: aircraft and liveries.
 - Part 5: stands, turnarounds and ground equipment.
-- Part 6: the schedule and the flights, taxi routes and clearance checks.
+- Part 6 includes [offline typical weeks and hourly comparisons](FLIGHTS.md). Motion, taxi routes and clearance checks remain separate.
 - Part 7: the `airports` block in the scene manifest, the city card and the registry.
 - Part 8: live aircraft.
 
 The X-Plane Scenery Gateway is not read, pending permission. The inventory does not enter the scene or the cache of any build stage, so a build with or without it gives the same scene hash.
+
+### Winter operations
+
+The parcel raster reserves class byte 17 for cleared airfield pavement and 10 for markings. Both still select flat ground detail. This is a simulation of routine winter maintenance. Snow remains on surrounding grass and roofs. The minimal profile allows four apron mast pools in the existing lighting pass. Mast locations and vehicle positions remain estimates where no mapped fixture exists.

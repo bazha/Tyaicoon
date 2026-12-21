@@ -7,8 +7,8 @@ import re
 
 from shapely.geometry import Point, Polygon, shape
 
-from .geography_osm import _coordinates, _tags, area_document
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
+from .geography_osm import _coordinates, _tags, area_document
 
 
 def _number(value):
@@ -97,11 +97,32 @@ def compile_architecture(context, buildings, geography):
     """Resolve recipes against stable geographic IDs before the game loads."""
     if not (context.config.get("architecture_file") or context.config.get("architecture_imports")):
         return []
+    from .city_defaults import DECK_RECIPES, FIT_DECK, LANDMARKS
+    from .landmark_community_pitch import community_football_pitch
+    from .landmark_facades import diagonal_office, panel_hotel
     from .landmark_generic import GENERIC
+    from .landmark_halls import air_dome, clock_office, factory_hall
+    from .landmark_market import market_glazed_hall, market_hall, market_kiosks, market_pyramids
+    from .landmark_perimeter import glazed_highrise, panel_point_block, perimeter_bays
     from .landmark_ribbon import ribbon_block
-
-    from .city_defaults import LANDMARKS, DECK_RECIPES, FIT_DECK
-    recipes = dict(GENERIC, ribbon_block=ribbon_block)
+    from .model_platforms import coach_platform, platform_canopy
+    recipes = dict(GENERIC, ribbon_block=ribbon_block,
+        market_pyramids=market_pyramids,
+        market_glazed_hall=market_glazed_hall,
+        market_hall=market_hall,
+        market_kiosks=market_kiosks,
+        platform_canopy=platform_canopy,
+        coach_platform=coach_platform,
+        community_football_pitch=community_football_pitch,
+        diagonal_office=diagonal_office,
+        panel_hotel=panel_hotel,
+        air_dome=air_dome,
+        factory_hall=factory_hall,
+        clock_office=clock_office,
+        perimeter_bays=perimeter_bays,
+        panel_point_block=panel_point_block,
+        glazed_highrise=glazed_highrise,
+    )
     if LANDMARKS:
         recipes.update(LANDMARKS())
     features = {f["id"]: f for layer in (buildings, geography) for f in layer["features"]}

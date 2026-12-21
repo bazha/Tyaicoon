@@ -199,3 +199,8 @@ def load(context):
     if not isinstance(document, dict) or "defaults" not in document:
         return BUILTIN
     return Defaults(document["defaults"], str(path))
+
+
+def estimated_height(area, defaults=None):
+    """Height and evidence for a footprint without mapped height or storeys."""
+    return (defaults or BUILTIN).guess(area)

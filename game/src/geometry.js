@@ -6,6 +6,7 @@ import { computeStreetSpace } from './street-space.js';
 import { adDimensions } from './outdoor-advertising.js';
 import { computeVegetation, packVegetation } from './vegetation.js';
 import { surface } from './terrain-palette.js';
+import { cutShorelines, shoreFloors } from './shoreline.js';
 import { plazaLayout } from './plaza-material.js';
 import { ordinaryBuilding, appendOrdinaryBuilding, createBuildingBatches } from './building-fabric.js';
 import { weldEntries } from './geometry-optimize.js';
@@ -345,7 +346,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
   const terrain = tile.terrain;
   const localHeightDetail = tile.terrain_detail_height ?? tile.terrainMosaic?.find(w => w.terrain_detail_height)?.terrain_detail_height;
   const datumM = frame.v1 ? null : info.datum_m ?? terrain?.datum_m;
-  const {elevation, hasTerrain} = tile.terrainMosaic
+  const {elevation, hasTerrain, datum = datumM ?? 0} = tile.terrainMosaic
     ? mosaicSampler(tile.terrainMosaic, unproject, datumM, frame.offset, info.leafSize ?? 500)
     : terrainSampler(terrain, unproject, datumM, localHeightDetail);
   // HLOD parents (docs/MUNICIPAL.md): elements narrower than dropBelow metres are left out.
@@ -392,6 +393,17 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
   }
   let landCover = null;
   const plazas = [];
+  // The tile's ground, cut along its water surfaces (shoreline.js), with the bank faces of the cut.
+  function addGround(geometry) {
+    const refined = refineTerrain(geometry, localHeightDetail, project, elevation);
+    // Each piece of shore gets its bank down below the water drawn along it, sloped or on the terrain.
+    const floors = tile.shorelines?.length ? shoreFloors(tile.shorelines, info.waters, {project, datum, elevation, ground: refined}) : [];
+    const {ground, bank} = cutShorelines(refined, tile.shorelines, project, floors);
+    if (ground.attributes.position.count) {
+      out.mesh(ground, use('tile:landcover'), {receiveShadow: true, user: {lightingReceiver: 'ground'}});
+    } else landCover = null;
+    if (bank) out.mesh(bank, use('geo:bank'), {receiveShadow: true});
+  }
   function ground() {
     const g = frame.ground;
     if (!g) return;
@@ -428,7 +440,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     landCover = {bbox: g.bbox, width: g.x1 - g.x0, depth: g.z1 - g.z0};
-    out.mesh(refineTerrain(geometry, localHeightDetail, project, elevation), use('tile:landcover'), {receiveShadow: true, user: {lightingReceiver: 'ground'}});
+    addGround(geometry);
   }
   // The tile's part of the manifest-wide ground (tile-build.js tileInfo): the same grid nodes, diagonals,
   // normals and texels as one scene-wide ground mesh, clipped exactly to the tile square. Cells crossing
@@ -583,7 +595,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(outNormal, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
     landCover = {bbox: grid.bbox, size: grid.raster, crop: [left, top, cropWidth, cropHeight]};
-    out.mesh(refineTerrain(geometry, localHeightDetail, project, elevation), use('tile:landcover'), {receiveShadow: true, user: {lightingReceiver: 'ground'}});
+    addGround(geometry);
   }
   function polygons(geometry) {
     if (geometry?.type === 'Polygon') return [geometry.coordinates];
@@ -1507,7 +1519,8 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
   }
   ground();
   addGeography(geography);
-  const street = computeStreetSpace(geography, project, elevation, roadDecks, {uvOrigin, dropBelow, stripTolerance: info.stripTolerance});
+  const streetOptions = {uvOrigin, dropBelow, stripTolerance: info.stripTolerance, mergeUnpaved: !frame.v1 && info.mergeUnpaved !== false};
+  const street = computeStreetSpace(geography, project, elevation, roadDecks, streetOptions);
   const adPaving = (tile.outdoor_advertising ?? []).flatMap(feature => {
     if (feature.properties.mount !== 'freestanding' || !feature.properties.renderable) return [];
     const [x, z] = project(feature.geometry.coordinates);
@@ -1549,7 +1562,7 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
       originals.set(copy, f);
       return copy;
     });
-    const deckStreet = computeStreetSpace(ways, project, deckHeight, new Map(), {uvOrigin, dropBelow, stripTolerance: info.stripTolerance});
+    const deckStreet = computeStreetSpace(ways, project, deckHeight, new Map(), streetOptions);
     // Reference the originals here; tile-build.js hands picking the same deckWay copies as before.
     for (const batch of [...deckStreet.surfaces, ...deckStreet.furniture]) {
       batch.features = batch.features.map(copy => originals.get(copy) ?? copy);

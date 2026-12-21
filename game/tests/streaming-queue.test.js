@@ -1,8 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sharedUploads} from '../src/gpu-upload.js';
+import {motionFrames, sharedUploads} from '../src/gpu-upload.js';
 import {BAKE_FORMAT} from '../src/hlod-bake.js';
 import {assemblyPause, createTileBuilder} from '../src/tile-build.js';
+
+test('moving assembly and uploads share a turn and cannot starve on slow frames', () => {
+  const frames = [], log = [];
+  let time = 0;
+  const pacing = motionFrames(fn => frames.push(fn), () => time);
+  const step = (stamp, cost) => {
+    time = stamp + cost;
+    pacing.cameraMoved(stamp);
+    assert.equal(frames.length, 1);
+    frames.shift()(stamp);
+  };
+  pacing.cameraMoved(0);
+  pacing.request(() => {
+    log.push('assemble');
+    pacing.request(() => log.push('next'));
+  });
+  pacing.request(() => log.push('upload'));
+  step(16, 15);
+  assert.deepEqual(log, []);
+  step(32, 15);
+  assert.deepEqual(log, ['assemble']);
+  step(48, 15);
+  assert.deepEqual(log, ['assemble', 'upload']);
+  step(64, 5);
+  assert.deepEqual(log, ['assemble', 'upload', 'next']);
+  assert.equal(frames.length, 0);
+});
+
+test('a stopped camera releases both queues and keeps the normal startup cadence', () => {
+  const frames = [], log = [];
+  let now = 0;
+  const pacing = motionFrames(fn => frames.push(fn), () => now);
+  const submit = () => pacing.request(time => log.push(time));
+  submit(); submit();
+  assert.equal(frames.length, 2);
+  for (const fn of frames.splice(0)) fn(0);
+  pacing.cameraMoved(16);
+  submit(); submit();
+  assert.equal(frames.length, 1);
+  now = 200;
+  frames.shift()(200);
+  assert.deepEqual(log, [0, 0, 200, 200]);
+  assert.equal(frames.length, 0);
+});
+
+test('a skipped upload slot at 55 Hz does not impose another wait for a visible tile', async () => {
+  const frames = [];
+  let now = 0;
+  const pacing = motionFrames(fn => frames.push(fn), () => now);
+  const upload = sharedUploads(pacing.request, () => now);
+  pacing.cameraMoved(0);
+  const done = upload(0, () => true, () => 1);
+  now = 33;
+  frames.shift()(18);
+  now = 51;
+  frames.shift()(36);
+  assert.equal(frames.length, 0);
+  assert.equal(await done, 36);
+});
 
 test('moving assembly gives one worker a turn per frame and resumes normal scheduling at rest', async () => {
   const frames = [], order = [];

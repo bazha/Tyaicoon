@@ -33,6 +33,12 @@ def validate_scene(scene, *, check_json=True):
                     or not p["height_method"]
                 ):
                     raise ValueError(f"Missing height evidence for {f['id']}")
+    validate_airfield(scene)
+    if check_json:
+        json.dumps(scene, allow_nan=False)
+
+
+def validate_airfield(scene):
     if lights := scene.get("airfield_lights"):
         ids = set()
         for row in lights["rows"]:
@@ -44,8 +50,22 @@ def validate_scene(scene, *, check_json=True):
                 0 <= fwd < len(lights["colours"]) and 0 <= back < len(lights["colours"])
             ):
                 raise ValueError(f"Invalid airfield light {row[0]}")
-    if check_json:
-        json.dumps(scene, allow_nan=False)
+    if objects := scene.get("airfield_objects"):
+        ids = set()
+        for row in objects["rows"]:
+            if len(row) != len(objects["columns"]) or not row[0] or row[0] in ids:
+                raise ValueError(f"Malformed or duplicate airfield object row: {row[:1]}")
+            ids.add(row[0])
+            lon, lat, kind, heading = row[1:5]
+            status, param_status = row[-2:]
+            if not all(math.isfinite(v) for v in (lon, lat, heading)) or not 0 <= kind < len(objects["kinds"]) or not (
+                0 <= status < len(objects["statuses"]) and 0 <= param_status < len(objects["statuses"])
+            ):
+                raise ValueError(f"Invalid airfield object {row[0]}")
+    if scene.get("airfield_network"):
+        from .airfield_network import validate_block
+
+        validate_block(scene["airfield_network"])
 
 
 def checked_bytes(directory, name, sha=None):

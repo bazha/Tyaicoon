@@ -210,6 +210,15 @@ def _build_locked(args, config, directory):
         kinds = ", ".join(f"{kind} {count}" for kind, count in lights["byKind"].items())
         statuses = ", ".join(f"{count} {status}" for status, count in lights["byStatus"].items())
         print(f"Airfield lights: {lights['count']} ({kinds}); {statuses}")
+    if objects := scene["metrics"].get("airfield_objects"):
+        kinds = ", ".join(f"{kind} {count}" for kind, count in objects["byKind"].items())
+        statuses = ", ".join(f"{count} {status}" for status, count in objects["byStatus"].items())
+        print(f"Airfield objects: {objects['count']} ({kinds}); {statuses}")
+    if network := scene["metrics"].get("airfield_network"):
+        for field in network["airfields"]:
+            stands = field["stands"]
+            print(f"Airfield network {field['id']}: {field['nodes']} nodes, {field['edges']} edges, {field['lengthM']:g} m; "
+                  f"{stands['connected']} of {stands['count']} stands connected; {field['components']['count']} components")
     print(path)
     if args.tiles:
         bundle = directory.with_name(directory.name + "-tiles")
@@ -289,6 +298,7 @@ def main():
     for command, help_text in [
         ("export-tiles", "Tile a version 1 scene and verify the feature round trip."),
         ("water", "Report open and buried water features in a built district or tiled scene."),
+        ("access-exits", "List street lanes whose only movement leads into a driveway or other access road."),
         ("verify", "Check a scene or bundle and its file hashes."),
         ("preview", "Draw a static SVG map of a version 1 scene."),
         ("package", "Stage a local preview site and a verified version 3 bundle for a viewer."),
@@ -308,8 +318,9 @@ def main():
                                  help=f"Require a non-buried {role} of this type. Repeat for more types.")
         if command == "verify":
             sub.add_argument("--against", help="Compare tiles with the original version 1 scene.")
-    from . import quality
+    from . import city_card, quality
 
+    city_card.register(commands)
     quality.register(commands)
     from . import visible_city
 
@@ -318,6 +329,9 @@ def main():
     try:
         if args.command == "refine":
             visible_city.assemble(args.profile, args.base, args.output, args.passes, args.strict, args.report)
+            return
+        if args.command == "city-card":
+            city_card.command(args)
             return
         if args.command == "qa":
             parser.exit(quality.command(args))
@@ -368,6 +382,15 @@ def main():
                           for kind in getattr(args, "expect_" + role)]
                 layer = scene.get("hydrography", {"features": []})
                 print(json.dumps(check_water(layer, checks), indent=2))
+            elif args.command == "access-exits":
+                from .traffic_network import access_only_exits
+
+                ref = json.loads(path.read_text()).get("trafficNetwork")
+                if not ref:
+                    raise ValueError("The scene has no traffic network")
+                traffic = json.loads((path.parent / ref["file"]).read_text())
+                found = access_only_exits(traffic["lanes"], traffic["movements"])
+                print(json.dumps(dict(count=len(found), lanes=found), indent=2))
             elif args.command == "export-tiles":
                 export(path, args.out, args.city)
             elif args.command == "package":

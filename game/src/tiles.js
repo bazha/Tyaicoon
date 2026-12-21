@@ -17,11 +17,13 @@ import {measureStream} from './perf.js';
 import {createSharedResources, createTileBuilder, wrapV1} from './tile-build.js';
 export {warmTileDownloads} from './tile-build.js';
 import {createTileLighting} from './tile-lighting.js';
+import {streetBatches} from './street-batches.js';
 import {installStaticRanges} from './static-ranges.js';
 import {createOutdoorAdvertising} from './outdoor-advertising.js';
 import {createAirfieldLights} from './airfield-lights.js';
+import {createAirfieldObjects} from './airfield-objects.js';
 import {createBusinessSigns, signsMode} from './business-signs.js';
-import {sharedUploads, needsTextureUpload, requestFrame, setUploadRenderer, SLICE_BYTES, textureUploader} from './gpu-upload.js';
+import {motionFrames, sharedUploads, needsTextureUpload, requestFrame, setUploadRenderer, SLICE_BYTES, textureUploader} from './gpu-upload.js';
 import {compileTile, tileGeometryUploader, tileTextures} from './gpu-streaming.js';
 import {buildQuadtree, nodeKey, pixelScale, selectNodes} from './hlod.js';
 import {startScan} from './building-scan.js';
@@ -345,6 +347,15 @@ export function createTileManager(options) {
   const maxHeavyBuilds = options.maxHeavyBuilds ?? Infinity;
   const heavyBuildBytes = options.heavyBuildBytes ?? 16 * 1024 ** 2;
   const startAllowanceBytes = options.startAllowanceBytes ?? 0;
+  // maxReachLeaves: at most this many leaves per view that are wanted only because the box of their mapped content
+  // (a long street) comes within REACH_M of the eye, not because their square is in range. Infinity (the default and
+  // the desktop) with no ceiling keeps every such leaf. Under a finite ceiling or a finite count, reach-only leaves are
+  // a lower class: nearest first, only while the tiles the view needs and holds, plus the leaf, stay under the tile
+  // budget; they start only if they fit under the ceiling at their own cost with every build in flight counted; they
+  // are released before any other tile under pressure and never block the tiles of the squares in view.
+  const maxReachLeaves = options.maxReachLeaves ?? Infinity;
+  let reachKeys = new Set();       // leaves the last selection wanted only for their reach (before the limit)
+  let reachAdmitted = new Set();   // the ones that passed the limit
   // ceilingMode 'mean' (the phone default): a tile being fetched or built counts at the mean cost of a built tile and
   // a tile starts while the load is below the ceiling, as before docs/evidence/ux-mobile/REPORT.md section 13. 'own':
   // it counts at its own predicted cost and starts only if that fits (plus startAllowanceBytes). 'own' kept the phone
@@ -382,6 +393,8 @@ export function createTileManager(options) {
   // called the first time the ceiling holds a wanted leaf back: a held HLOD parent leaves the base map in the
   // distance, which every phone load does, and is not worth a notice.
   const ceilingBytes = options.ceilingBytes ?? Infinity;
+  // options.reachManaged: false switches the whole reach policy off (a comparison with the unlimited selection of #67).
+  const reachManaged = options.reachManaged ?? (maxReachLeaves !== Infinity || ceilingBytes !== Infinity);
   const onLimited = options.onLimited ?? (() => {});
   const clock = options.now ?? (() => performance.now());
   const graceMs = options.graceMs ?? 3000;
@@ -484,8 +497,9 @@ export function createTileManager(options) {
         lastWanted: -Infinity, lastWantedAt: -Infinity, controller: null, result: null, bytes: 0, ids: null});
     }
   }
-  const ids = new Map();              // feature id / architecture target -> record (built tiles only)
-  const featureOwners = new WeakMap();
+  // Keep the inspector index local to each leaf. Growing or pruning one
+  // city-wide table could rehash every loaded feature during a camera move.
+  const indexedLeaves = new Set();
   let detailsBytes = 0;
   const propsCache = new Map();       // props file -> Promise<props>
   const propsLoaded = new Map();      // props file -> props
@@ -607,6 +621,16 @@ export function createTileManager(options) {
   // A tile starts only if it fits under the ceiling with its own predicted cost.
   // A tile starts if, at its own predicted cost, it overshoots the ceiling by no more than startAllowanceBytes:
   // requiring a whole fit (allowance 0) kept the phone well under its limit but made walks visibly slower.
+  // A reach-only leaf starts only if the load, with every build in flight at the larger of the mean and its own cost
+  // and the leaf at its own cost, stays under the ceiling. The test of fits() in 'mean' mode asks only whether the
+  // load so far is under the ceiling, so any leaf may start just below it and end above it by its own size.
+  function reachFits(record) {
+    if (ceilingBytes === Infinity) return true;
+    const load = ceilingLoad();
+    let own = 0;
+    for (const pending of pendingBuilds) own += predictedBytes(pending);
+    return load.total - load.credit + Math.max(load.pending, own) + predictedBytes(record) <= ceilingBytes;
+  }
   function fits(record) {
     if (ceilingBytes === Infinity) return true;
     // An HLOD parent fits at its own predicted cost even in 'mean' mode (ownCostParents): a runtime parent
@@ -638,13 +662,13 @@ export function createTileManager(options) {
   function full() {
     if (ceilingBytes === Infinity) return false;
     if (atCeiling()) return true;
-    const next = wantedKeys.find(key => records.get(key).state === 'idle');
+    const next = wantedKeys.find(key => records.get(key).state === 'idle' && !records.get(key).reachOnly);
     return next !== undefined && !fits(records.get(next));
   }
   function isSettled() {
     // A tile held back by the ceiling counts as settled: it waits for room, not for the network.
     const held = full();
-    return wantedKeys.every(key => done(key) || held && records.get(key).state === 'idle');
+    return wantedKeys.every(key => done(key) || (held || records.get(key).reachOnly) && records.get(key).state === 'idle');
   }
   // The near part of the wanted set (docs/MUNICIPAL.md R8, playable): its leaves. HLOD parents, which stand for
   // farther ground, may still be loading; the base layer is drawn under them meanwhile (base-layer.js).
@@ -670,21 +694,18 @@ export function createTileManager(options) {
   }
 
   function indexIds(record, render) {
-    record.ids = [];
-    if (!render || render.version === 1) return;
+    if (record.entry.parent || !render || render.version === 1) return;
+    const ids = new Set();
     for (const section of FEATURE_SECTIONS) {
       for (const feature of render[section] ?? []) {
-        if (feature.context || feature.id == null) continue;
-        featureOwners.set(feature,record);
-        ids.set(feature.id, record);
-        record.ids.push(feature.id);
+        if (!feature.context && feature.id != null) ids.add(feature.id);
       }
     }
     for (const spec of render.architecture ?? []) {
-      if (spec.target == null) continue;
-      ids.set(spec.target, record);
-      record.ids.push(spec.target);
+      if (spec.target != null) ids.add(spec.target);
     }
+    record.ids = ids;
+    indexedLeaves.add(record);
   }
 
   // ordered: tiles are attached in the order their loads started (nearest first), not in the order the
@@ -808,8 +829,7 @@ export function createTileManager(options) {
         record.builtBox = record.box.clone().union(new THREE.Box3(new THREE.Vector3(record.square[0], record.box.min.y, record.square[1]), new THREE.Vector3(record.square[2], record.box.max.y, record.square[3])));
       }
       record.render = render ?? result.render;
-      if (!record.entry.parent) indexIds(record, record.render);
-      else record.ids = [];
+      indexIds(record, record.render);
       // Include objects attached by listeners before upload releases any
       // CPU buffers. The coarse lighting texture lives in shader uniforms
       // outside the mesh materials and is handed to lighting.add below.
@@ -907,6 +927,7 @@ export function createTileManager(options) {
       if (inFlight >= maxFetches) break;
       const record = records.get(key);
       if (record.state !== 'idle') continue;
+      if (record.reachOnly && !reachFits(record)) continue;
       if (!record.wanted) {
         // Spread the destination over the first part of the flight. Real
         // visibility always bypasses the speculative loading delay.
@@ -947,7 +968,7 @@ export function createTileManager(options) {
   }
 
   function unload(record) {
-    for (const id of record.ids ?? []) if (ids.get(id) === record) ids.delete(id);
+    indexedLeaves.delete(record);
     if (record.entry.props) {
       forgetProps(record.entry.props);
     }
@@ -1038,6 +1059,8 @@ export function createTileManager(options) {
     const recent = record => keepRecentSelections && record.lastWantedAt > now - retention(record);
     const ageKey = record => record.lastWantedAt + (cacheTurns && record.prepared && record.everShown ? graceMs : 0);
     const oldest = (a, b) => (returning ? Number(returning.has(a)) - Number(returning.has(b)) : 0) || ageKey(a) - ageKey(b);
+    // Tiles kept only for the reach of a street go first, whatever their age.
+    const reachFirst = (a, b) => Number(Boolean(b.reachOnly)) - Number(Boolean(a.reachOnly)) || oldest(a, b);
     for (const record of candidates) {
       const far = !returning?.has(record) && record.box.distanceToPoint(lastEye) > unloadDistance;
       if ((far && !(nearTurn(record) && recent(record))) ||
@@ -1048,12 +1071,12 @@ export function createTileManager(options) {
     // grace and the view it returned to would wait for them. The short floor keeps the tiles that a pinch swaps
     // in and out a second later.
     const eligible = (r, cutoff) => r.state === 'built' &&
-      (r.lastWantedAt + Math.min(overviewGrace(r), sideGrace(r, now)) <= now ||
+      (r.reachOnly || r.lastWantedAt + Math.min(overviewGrace(r), sideGrace(r, now)) <= now ||
        (r.lastWantedAt < cutoff && !recent(r)) || (r.lastWantedAt < now - panGraceMs && leftBehind(r)));
     if (heldBack()) {
       const floor = now - ceilingGraceMs;
       for (const record of candidates.filter(r => eligible(r, floor))
-        .sort(oldest)) {
+        .sort(reachFirst)) {
         if (!full()) break;
         unload(record);
       }
@@ -1071,7 +1094,7 @@ export function createTileManager(options) {
     // budget (no HLOD before Phase 3) evicting it would only reload it on the next frustum wobble.
     const graceStart = clock() - graceMs;
     const evictable = candidates.filter(r => eligible(r, graceStart));
-    for (const record of evictable.sort(oldest)) {
+    for (const record of evictable.sort(reachFirst)) {
       if (bytes <= budgetBytes) break;
       reclaim(record);
     }
@@ -1091,7 +1114,7 @@ export function createTileManager(options) {
   }
   // Wanted tiles that the ceiling keeps from starting.
   function heldBack() {
-    return full() && wantedKeys.some(key => records.get(key).state === 'idle');
+    return full() && wantedKeys.some(key => records.get(key).state === 'idle' && !records.get(key).reachOnly);
   }
 
   // The keys wanted for a camera, nearest first (no side effects).
@@ -1105,10 +1128,42 @@ export function createTileManager(options) {
     frustum.setFromProjectionMatrix(matrix);
     const size = frame.tileSize;
     const targetCell = size ? [Math.floor((target.x + frame.center[0]) / size), Math.floor((target.z + frame.center[1]) / size)] : null;
-    const keys = tree ? selectHlod(camera, loadRadius)
+    const keys = tree ? limitReach(selectHlod(camera, loadRadius), camera)
       : selectWanted({tiles: [...records.values()], frustum, eye: camera.position, target, loadRadius, targetCell, required});
     if (!openingKeys.length) return keys;
     return [...openingKeys.filter(k => keys.includes(k)), ...keys.filter(k => !openingKeys.includes(k))];
+  }
+
+  // Leaves wanted only for their reach are a lower class (see maxReachLeaves). Pure given the manager's state: the leaves
+  // the view needs and holds (resident, building, or about to start) set the demand, a leaf that is already built counts
+  // at its own cost and its class does not count against itself, so a leaf at the edge does not flip in and out.
+  function limitReach(keys, camera) {
+    reachAdmitted = new Set();
+    if (!reachManaged || !reachKeys.size) return keys;
+    const inSquare = keys.filter(key => !reachKeys.has(key));
+    const counted = new Set();
+    let demand = 0;
+    for (const record of loaded()) if (!record.reachOnly) { demand += record.bytes; counted.add(record); }
+    const coming = [...inSquare.map(key => records.get(key)), ...pendingBuilds];
+    for (const record of coming) {
+      if (counted.has(record) || record.state === 'built' || record.reachOnly) continue;
+      counted.add(record);
+      demand += predictedBytes(record);
+    }
+    // The budget decides what is wanted; the ceiling is kept by pump() with reachFits.
+    const limit = ceilingBytes === Infinity ? Infinity : budgetBytes;
+    const near = record => record.reachBox.distanceToPoint(camera.position);
+    const admitted = [];
+    for (const key of [...reachKeys].sort((a, b) => near(records.get(a)) - near(records.get(b)))) {
+      if (admitted.length >= maxReachLeaves) break;
+      const record = records.get(key);
+      const cost = record.bytes || predictedBytes(record);
+      if (demand + cost > limit) continue;
+      demand += cost;
+      admitted.push(key);
+    }
+    reachAdmitted = new Set(admitted);
+    return [...inSquare, ...admitted];
   }
 
   // Start the closest detailed blocks during a flight, before they enter the
@@ -1181,6 +1236,11 @@ export function createTileManager(options) {
         if (record.entry.parent) onEvent?.({type: 'cancel', key: record.key, state: record.state});
       }
     }
+    if (reachManaged) {
+      for (const key of keys) records.get(key).reachOnly = reachAdmitted.has(key);
+      stats.reachWanted = reachKeys.size;
+      stats.reachAdmitted = reachAdmitted.size;
+    }
     wantedKeys = keys;
     if (tree) display(now);
     pump();
@@ -1227,9 +1287,13 @@ export function createTileManager(options) {
     function visible(node) {
       const record = records.get(node.key);
       if (inView(record.box)) return true;
-      if (reaches(record) && (!node.children.length || node.children.some(key => visible(tree.get(key))))) return true;
+      if (reaches(record) && (!node.children.length || node.children.some(key => visible(tree.get(key))))) {
+        if (!node.children.length) reachOnly.add(node.key);
+        return true;
+      }
       return record.contentBox && !record.builtBefore && node.children.some(key => visible(tree.get(key)));
     }
+    const reachOnly = new Set();
     let nodes = selectNodes(tree, {
       visible,
       distance: node => {
@@ -1258,6 +1322,8 @@ export function createTileManager(options) {
       }
       nodes.push(key);
     }
+    // Leaves wanted for nothing but their reach (not a required or inspected one).
+    reachKeys = new Set(nodes.filter(key => reachOnly.has(key) && !required.includes(key) && key !== inspectionLeaf));
     // Nearest first.
     return nodes.sort((a, b) => records.get(a).box.distanceToPoint(camera.position) - records.get(b).box.distanceToPoint(camera.position));
   }
@@ -1375,9 +1441,20 @@ export function createTileManager(options) {
     const limit = Math.min(32*1024**2,budgetBytes/8);
     while (detailsBytes > limit && propsLoaded.size) forgetProps(propsLoaded.keys().next().value);
   }
+  // Only picking needs an owner. Check identity in leaves with a matching
+  // ID, and use the last attached live match for copies and architecture.
+  function findOwner(id, feature) {
+    if (id == null) return;
+    let match, exact;
+    for (const record of indexedLeaves) {
+      if (!record.ids.has(id)) continue;
+      if (feature && !feature.context && FEATURE_SECTIONS.some(key => record.render[key]?.includes(feature))) exact = record;
+      match = record;
+    }
+    return exact ?? match;
+  }
   function ownerOf(feature) {
-    const owner = featureOwners.get(feature);
-    return owner?.state === 'built' ? owner : ids.get(feature?.id);
+    return findOwner(feature?.id, feature);
   }
 
   async function props(record) {
@@ -1499,7 +1576,7 @@ export function createTileManager(options) {
     needsProps: [...records.values()].some(record => record.entry.props),
     // Inspector: full feature and architecture records (render record deep-merged with the properties file).
     detailsNow(feature, architecture) {
-      const record = ownerOf(feature) ?? (architecture && ids.get(architecture.target));
+      const record = ownerOf(feature) ?? findOwner(architecture?.target);
       const file = record?.entry.props;
       if (!file) return {feature, architecture};
       const cached = propsLoaded.get(file);
@@ -1509,7 +1586,7 @@ export function createTileManager(options) {
       return mergeDetails(cached.value,feature,architecture);
     },
     async details(feature, architecture) {
-      const record = ownerOf(feature) ?? (architecture && ids.get(architecture.target));
+      const record = ownerOf(feature) ?? findOwner(architecture?.target);
       if (!record?.entry.props) return {feature, architecture};
       return mergeDetails(await props(record), feature, architecture);
     },
@@ -1807,7 +1884,7 @@ class TileRoot extends THREE.Group {
 }
 
 // onLimited (createTileManager), workers (pool size; 0 builds inline).
-export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingBytes, idleUnloadMs, graceMs, unloadFactor, maxParentLevel, maxParentBuilds, maxHeavyBuilds, heavyBuildBytes, startAllowanceBytes, ceilingMode, minShowMs, releaseStandIns, countFirstWave, ownCostParents, parentCost, prefetchHeldParents, keepPostedMerges, keepRecentSelections, panRelease, rawCacheBytes, recycleParentWorkers = false, recycleEvery = 0, onLimited, onEvent, workers, ordered = false}) {
+export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingBytes, idleUnloadMs, graceMs, unloadFactor, maxParentLevel, maxParentBuilds, maxHeavyBuilds, maxReachLeaves, reachManaged, heavyBuildBytes, startAllowanceBytes, ceilingMode, minShowMs, releaseStandIns, countFirstWave, ownCostParents, parentCost, prefetchHeldParents, keepPostedMerges, keepRecentSelections, panRelease, rawCacheBytes, recycleParentWorkers = false, recycleEvery = 0, onLimited, onEvent, workers, ordered = false}) {
   const frame = sceneFrame(manifest);
   const root = new TileRoot();
   root.name = 'Tiles';
@@ -1816,19 +1893,27 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
   const listeners = [];
   let model = null;
   const shared = createSharedResources(manifest);
-  const builder = createTileBuilder({manifest, shared, recycleParentWorkers, recycleEvery, ...(workers == null ? {} : {workers})});
+  const pacing = motionFrames();
+  const builder = createTileBuilder({manifest, shared, recycleParentWorkers, recycleEvery, assemblyFrame: pacing.request,
+    ...(workers == null ? {} : {workers})});
   let render = () => {};
   const advertising = createOutdoorAdvertising({project: frame.project, render: () => render()});
+  const street = manifest.wrapped ? null : streetBatches(scene);
   const signs = createBusinessSigns({project: frame.project, mode: signsMode(globalThis.location?.search, globalThis.__deviceProfile)});
   // Airfield lights (airfield-lights.js): one point layer for every loaded leaf, lit by the clock's night.
   const airfield = createAirfieldLights({scene, manifest, project: frame.project, render: () => render(), profile: globalThis.__deviceProfile,
     elevation: (x, z) => model.elevation(x, z)});
+  // Airfield objects (airfield-objects.js): tower, masts, bridges, fence and ground vehicles; the clock's night drives both layers.
+  const airfieldObjects = createAirfieldObjects({scene, manifest, project: frame.project, render: () => render(), profile: globalThis.__deviceProfile,
+    elevation: (x, z) => model.elevation(x, z)});
+  const lightsNight = airfield.setNight;
+  airfield.setNight = value => { lightsNight(value); airfieldObjects.setNight(value); };
   // Pre-upload and pre-compile before a tile is shown (setRenderer gives the renderer; until then tiles show
   // as soon as they are built).
   let gpu = null;
   // The next calm frame: uploads wait while frames take long (the GPU is behind, e.g. after a camera jump), as
   // any upload then stalls until it catches up (100–150 ms tasks for a 77 kB buffer). At most ten frames.
-  const uploads = ordered ? null : sharedUploads();
+  const uploads = ordered ? null : sharedUploads(pacing.request);
   const frameDone = previous => new Promise(resolve => {
     let last = previous, waited = 0;
     const step = now => {
@@ -1896,12 +1981,14 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
     if (!live()) return;
     if (timings) Object.assign(timings, {slices, uploadWait, compileMs: performance.now() - compileStart});
   }
-  const manager = createTileManager({manifest, baseUrl, builder, parent: root, budgetBytes, ceilingBytes, idleUnloadMs, graceMs, unloadFactor, maxParentLevel, maxParentBuilds, maxHeavyBuilds, heavyBuildBytes, startAllowanceBytes, ceilingMode, minShowMs, releaseStandIns, countFirstWave, ownCostParents, parentCost, prefetchHeldParents, keepPostedMerges, keepRecentSelections, panRelease, rawCacheBytes, onLimited, onEvent, frame, ordered,
+  const manager = createTileManager({manifest, baseUrl, builder, parent: root, budgetBytes, ceilingBytes, idleUnloadMs, graceMs, unloadFactor, maxParentLevel, maxParentBuilds, maxHeavyBuilds, maxReachLeaves, reachManaged, heavyBuildBytes, startAllowanceBytes, ceilingMode, minShowMs, releaseStandIns, countFirstWave, ownCostParents, parentCost, prefetchHeldParents, keepPostedMerges, keepRecentSelections, panRelease, rawCacheBytes, onLimited, onEvent, frame, ordered,
     shared: () => new Set([...shared.owned(), ...advertising.owned(), ...signs.owned()]), prepare, instant: () => !gpu,
     onPrepared: () => render(),
     onChange(event) {
       const result = event.record.result;
       if (event.type === 'added') advertising.add(event.record);
+      if (event.type === 'added') street?.add(event.record);
+      if (event.type === 'removed') street?.remove(event.record);
       if (event.type === 'added') signs.add(event.record);
       if (event.type === 'removed') signs.remove(event.record);
       // A version 1 scene keeps its meshes directly in the scene, as before (clock and street lighting
@@ -1910,6 +1997,8 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
       if (event.type === 'added') model.adopt(result);
       if (event.type === 'added') airfield.add(event.record);
       if (event.type === 'removed') airfield.remove(event.record);
+      if (event.type === 'added') airfieldObjects.add(event.record);      // before the street lighting reads the lamps: masts lend their pools
+      if (event.type === 'removed') airfieldObjects.remove(event.record);
       if (lighting && event.type === 'added') lighting.add(event.record);
       if (lighting && event.type === 'removed') lighting.remove(event.record);
       for (const listener of listeners) listener(event);
@@ -1969,7 +2058,7 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
     scene.add(proxy);
   }
   return {
-    manager, model, root, sceneFrame: frame, lighting, advertising, signs, airfield,
+    manager, model, root, sceneFrame: frame, lighting, advertising, signs, airfield, airfieldObjects,
     v1Scene: manifest.wrapped ? manifest.tiles[0].scene : null,
     builder,
     onChange: listener => listeners.push(listener),
@@ -1986,7 +2075,10 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
       // without the camera moving.
       const now = performance.now();
       if (lastProjection !== null && key !== lastProjection && !ordered && workers == null &&
-          (ceilingBytes ?? Infinity) === Infinity && !manifest.wrapped) builder.cameraMoved();
+          (ceilingBytes ?? Infinity) === Infinity && !manifest.wrapped) {
+        builder.cameraMoved();
+        pacing.cameraMoved(now);
+      }
       if (key !== lastProjection || goal !== lastGoal || manager.releaseDue() || ((manager.overBudget() || manager.heldBack()) && now - lastUpdate > 1000)) {
         lastGoal = goal;
         lastProjection = key;
@@ -2004,7 +2096,7 @@ export function createStreaming({manifest, baseUrl, scene, budgetBytes, ceilingB
     setRenderer(renderer, camera) {
       gpu = {renderer, camera};
       lighting?.setRenderer(renderer);
-      setUploadRenderer(renderer);
+      setUploadRenderer(renderer, uploads);
     },
     // True while an HLOD cross-fade runs; the viewer keeps drawing frames until it ends.
     animating: () => animating,

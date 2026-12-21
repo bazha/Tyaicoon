@@ -1,40 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import {installWater, installWaterSliced, pointInRings, tileBankSkirt} from '../src/hydrography.js';
+import {installWater, installWaterSliced, pointInRings} from '../src/hydrography.js';
 
 test('island and shore use the same even-odd rule for map inspection and river height',()=>{
   const rings=[[[0,0],[4,0],[4,4],[0,4]],[[1,1],[2,1],[2,2],[1,2]]];
   assert.ok(pointInRings(.5,.5,rings));
   assert.equal(pointInRings(1.5,1.5,rings),false);
   assert.equal(pointInRings(5,3,rings),false);
-});
-
-// REPORT.md section 35: a wet-bank wall where a tile's ground stands above the water at a shoreline, none elsewhere.
-test('tileBankSkirt closes the bank where the tile ground stands above the water, and only inside the tile', async () => {
-  const {tileBankSkirt} = await import('../src/hydrography.js');
-  const ring = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]];
-  const surfaces = [{rings: [ring], height: () => -20}];
-  const square = [0, 0, 50, 50];
-  assert.equal(tileBankSkirt(surfaces, square, () => -20.1), null, 'ground at the water: no wall');
-  const mesh = tileBankSkirt(surfaces, square, () => -12, [10, 10]);
-  assert.ok(mesh);
-  const position = mesh.geometry.attributes.position;
-  let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
-  for (let i = 0; i < position.count; i++) {
-    minY = Math.min(minY, position.getY(i)); maxY = Math.max(maxY, position.getY(i));
-    minX = Math.min(minX, position.getX(i) + 10); maxX = Math.max(maxX, position.getX(i) + 10);
-  }
-  assert.ok(Math.abs(minY - -20.75) < 1e-6 && Math.abs(maxY - -11.95) < 1e-6, `${minY} ${maxY}`);
-  // Only the two shoreline edges inside the square, 50 m of each: no wall beyond the tile.
-  assert.ok(minX >= 0 && maxX <= 51, `${minX} ${maxX}`);
-  assert.equal(position.count, 2 * 17 * 6);  // 17 steps of about 3 m on each of the two edges, two triangles each
-  mesh.geometry.dispose();
-  surfaces[0].bounds = [0, 0, 100, 100];
-  const touching = tileBankSkirt(surfaces, [100, 0, 150, 50], () => -12);
-  assert.equal(touching.geometry.attributes.position.count, 17 * 6, 'a shared boundary still needs its bank');
-  touching.geometry.dispose();
-  assert.equal(tileBankSkirt(surfaces, [101, 0, 151, 50], () => -12), null);
 });
 
 test('long river cuts close the gap to lower terrain without raising the surface', async () => {
@@ -62,23 +35,18 @@ test('long river cuts close the gap to lower terrain without raising the surface
   assert.equal(render('river', 12).minY, -.75);
 });
 
-test('provisional banks cannot rise to a remote hill before the base terrain arrives', async () => {
-  const {installWater, installWaterSliced} = await import('../src/hydrography.js');
+test('neither opening nor final water raises a lip above the water plane', async () => {
   const model = {project: p => p, elevation: () => 55};
   const layer = {version: 1, features: [{
     geometry: {coordinates: [[[0,0],[6,0],[6,25],[0,25],[0,0]]]},
     properties: {role: 'surface', waterType: 'river', level: {origin: [0,0], elevation: 80, east: 0, north: 0}},
   }]};
-  for (const [install, options, lip] of [
-    [installWater, {provisional: true}, -19.9],
-    [installWaterSliced, {provisional: true}, -19.9],
-    [installWaterSliced, {ground: () => -17}, -16.9],
-  ]) {
+  for (const summer of [false, true]) for (const install of [installWater, installWaterSliced]) {
     const meshes = [];
-    const water = await install(layer, model, {add: m => meshes.push(m)}, 100, false, false, options);
+    const water = await install(layer, model, {add: m => meshes.push(m)}, 100, summer, false, {ground: () => -17});
     assert.equal(water.heightAt(2, 2), -20);
     const walls = meshes.find(m => !water.pickable.includes(m)).geometry.attributes.position;
-    assert.ok(Math.abs(Math.max(...Array.from({length: walls.count}, (_, i) => walls.getY(i))) - lip) < .001);
+    assert.ok(Math.abs(Math.max(...Array.from({length: walls.count}, (_, i) => walls.getY(i))) + 20) < .001);
     for (const mesh of meshes) { mesh.geometry.dispose(); mesh.material.dispose(); }
   }
 });
@@ -229,23 +197,21 @@ test('planar water and terrain-relative fallback keep their existing heights', (
   assert.equal(water().heightAt(30, 0), 3.22);
 });
 
-test('a profiled shoreline covers the raster fringe toward dry ground', () => {
-  const outer = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 0]];
-  const island = [[5, 5], [15, 5], [15, 15], [5, 15], [5, 5]];
-  const record = {rings: [outer, island], height: () => 0, bankApron: true};
-  const geometry = tileBankSkirt([record], [-2, -2, 22, 22], (x, z) => 2 + x / 10 + z / 10).geometry;
-  const positions = geometry.attributes.position;
-  const covers = (x, z) => Array.from({length: positions.count}, (_, i) =>
-    Math.abs(positions.getX(i) - x) < .001 &&
-    Math.abs(positions.getZ(i) - z) < .001 &&
-    Math.abs(positions.getY(i) - (2.05 + x / 10 + z / 10)) < .001).some(Boolean);
-  assert.ok(covers(-1, -1), 'the outer apron ends landward and follows the terrain');
-  assert.ok(covers(6, 6), 'the apron around an island points into the island');
-  geometry.dispose();
-});
-
-test('a bed sample on the vector bank still joins the profiled shore to dry ground', () => {
-  const ring = [[0,0],[10,0],[10,10],[0,10],[0,0]];
-  const mesh = tileBankSkirt([{rings:[ring],height:()=>2,bankApron:true}], [-2,-2,12,12], ()=>1);
-  assert.ok(mesh?.geometry.attributes.position.count > 0);
+test('water faces close down from the rendered edge even over a hump in the terrain', () => {
+  for (const level of [undefined, {profile: [[0, 0, 5], [12, 0, 6], [48, 0, 5]]}]) {
+    const scene = new THREE.Scene();
+    const shape = {geometry: {coordinates: [[[0,0],[48,0],[48,12],[0,12],[0,0]]]}, properties: {role: 'surface', level}};
+    const water = installWater({version: 1, features: [shape]},
+      {...model, elevation: x => 24 - Math.abs(24 - x)}, scene, 0, false);
+    const top = water.pickable[0].geometry.attributes.position;
+    const bank = scene.children.find(m => !water.pickable.includes(m));
+    const walls = bank.geometry.attributes.position;
+    for (let i = 0; i < walls.count; i += 6) {
+      for (const j of [i + 1, i + 5]) {
+        const point = new THREE.Vector3().fromBufferAttribute(walls, j);
+        assert.ok(Array.from({length: top.count}, (_, k) => new THREE.Vector3().fromBufferAttribute(top, k))
+          .some(v => v.equals(point)), 'the bank starts on the actual triangulated surface');
+      }
+    }
+  }
 });

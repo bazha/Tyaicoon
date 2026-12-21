@@ -28,11 +28,10 @@ from pathlib import Path
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from .city_defaults import JUNCTION_DECKS, JUNCTION_NODES, JUNCTION_TROLLEY_MARKER
 from .geo import NorthFrame
-
-from .city_defaults import JUNCTION_DECKS, JUNCTION_NODES
-from .transit_sweep import BODIES
 from .geo import cumulative as _cumulative
+from .transit_sweep import BODIES as BODIES
 
 STAGE_NODES = JUNCTION_NODES
 DEFAULTS = dict(
@@ -509,6 +508,15 @@ def stop_line(network, lane, nodes, crossings_by_lane, rules):
     return round(max(0.0, ls.length - widest - rules["stop_back_m"]), 1), "derived"
 
 
+def trolleybus_shapes(transit, marker=JUNCTION_TROLLEY_MARKER):
+    """Identify wired services by timetable mode and the host's optional legacy shape ID marker."""
+    patterns = transit.get("patterns", [])
+    result = {patterns[row[4]]["shape"] for row in transit.get("trips", []) if row[2] == "trolleybus"}
+    if marker:
+        result.update(key for key in transit["shapes"] if marker in key)
+    return result
+
+
 def stage_file(bundle, match_path, nodes=STAGE_NODES, rules=None, log=print):
     """Compute the stage-1 file for `nodes` on a built bundle. Returns (file dict, report dict)."""
     from shapely.strtree import STRtree
@@ -710,6 +718,7 @@ def stage_file(bundle, match_path, nodes=STAGE_NODES, rules=None, log=print):
         room = network.lanes[a]["lengthM"] - ends.get(a, 0.0)
         if ends.get(a) and con["setback"] > room + 1e-6:
             built[(a, b)] = build_connector(network, a, b, rules, max_setback=room, paved=model["paved"])
+    wired_shapes = trolleybus_shapes(transit)
     for a, b, shapes, sa in pairs:
         con = dict(built[(a, b)])
         con.update(
@@ -719,7 +728,7 @@ def stage_file(bundle, match_path, nodes=STAGE_NODES, rules=None, log=print):
             to=b,
             shapes=sorted(shapes),
             node=sa[2],
-            trolleybus=any("_trol_" in s for s in shapes),
+            trolleybus=not wired_shapes.isdisjoint(shapes),
         )
         connectors.append(con)
         lanes_ref[a] = network.lanes[a]["lengthM"]

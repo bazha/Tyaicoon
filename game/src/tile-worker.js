@@ -12,6 +12,8 @@ import {geometryReady} from './geometry-optimize.js';
 import {parcelRaster, terrainParcels} from './land-cover.js';
 import {parentOutput, decodeBaked} from './hlod-bake.js';
 import {compactNormals, packTreeStubs, wrapV1} from './tile-build.js';
+import {packTerrainMosaic} from './terrain-transfer.js';
+import {HIDE_ALL_PARTS_M, packCoarseLamps} from './lamp-transfer.js';
 
 const decoder = new TextDecoder();
 
@@ -97,6 +99,11 @@ self.onmessage = async ({data}) => {
       if (info.lean) compact(output.result);
       const timings = {...output.timings, raster: t2 - t1, index: performance.now() - t2, baked: Boolean(baked)};
       const transfers = transferables(output.result);
+      if (output.result.lightField && info.dropBelow >= HIDE_ALL_PARTS_M) {
+        output.slim.street_lighting = packCoarseLamps(output.slim.street_lighting, transfers);
+      }
+      output.slim.terrainMosaic = packTerrainMosaic(output.slim.terrainMosaic);
+      transferables(output.slim.terrainMosaic, transfers);
       output.slim.ids.vegetation = packTreeStubs(output.slim.ids.vegetation, transfers);
       self.postMessage({id, result: output.result, slim: output.slim, timings}, [...transfers]);
       return;

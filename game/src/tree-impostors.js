@@ -711,12 +711,21 @@ export function impostorUniforms(material) {
   return materialUniforms.get(material);
 }
 
+// The first Bayer sample is 0.5 / 16. Leave a guard for float32 projection
+// and interpolation at the edge of the fade. Distances are in tile space.
+export function lastBranchDistance(pxScale, threshold, band) {
+  const first = threshold - (0.5 - 0.5 / 16) * Math.max(band, 1e-3);
+  return first > 0.01 ? pxScale / (first - 0.01) : Infinity;
+}
+
 const bayerGLSL = /* glsl */ `
 float lodBayer4(vec2 p) {
-  ivec2 q = ivec2(mod(floor(p), 4.0));
-  int k = q.x + q.y * 4;
-  float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
-  return (m[k] + 0.5) / 16.0;
+  // Interleave the two bit pairs of the 4x4 Bayer rank. A dynamically
+  // indexed 16-element array can become a chain of selects on mobile GPUs.
+  ivec2 q = ivec2(p);
+  int x = q.x ^ q.y;
+  int rank = ((x & 1) << 3) | ((q.y & 1) << 2) | (x & 2) | ((q.y & 2) >> 1);
+  return (float(rank) + 0.5) / 16.0;
 }`;
 
 /**

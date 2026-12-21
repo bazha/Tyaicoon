@@ -102,9 +102,11 @@ export function createHud({data, params, element, controls, camera, canvas, mode
     clearTimeout(urlTimer);
     urlTimer = 0;
     urlFirst = 0;
+    if (document.body.classList.contains('in-journey') || document.getElementById('flight-transfer')) return;
     try { history.replaceState(history.state, '', url); } catch { /* a sandboxed frame may refuse */ }
   }
   function scheduleUrl() {
+    if (document.body.classList.contains('in-journey') || document.getElementById('flight-transfer')) return;
     const now = performance.now();
     if (!urlFirst) urlFirst = now;
     clearTimeout(urlTimer);

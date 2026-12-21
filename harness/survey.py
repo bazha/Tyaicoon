@@ -223,6 +223,10 @@ def build_inventory(args):
 
     context = BuildContext(config, args.cache, args.offline)
     spec = json.loads(context.reference(config["inventory"]).read_text())
+    if "pilot_bbox" in spec:
+        from .inventory import build_inventory as reviewed_inventory
+
+        return reviewed_inventory(args, config_path=context.reference(config["inventory"]), city_id=config["id"])
     osm = spec["sources"]["osm"]
     regions = spec["sources"]["districts"]
     path = context.fetch(osm["key"], osm["url"])

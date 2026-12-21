@@ -3,11 +3,11 @@ import test from 'node:test';
 import * as THREE from 'three';
 import {computeVegetation, drawnTrees, makeVegetation, packVegetation, partTrees, streamedVegetation, vegetationResources} from '../src/vegetation.js';
 
-function grove() {
-  // Five compact runs and a short tail in one tile.
-  const trees = Array.from({length: 333}, (_, i) => ({
+function grove(count = 333, coordinates = i =>
+  [100 * Math.floor(i / 64) + 3 * (i % 8), 3 * (Math.floor(i / 8) % 8)]) {
+  const trees = Array.from({length: count}, (_, i) => ({
     id: 'lime' + i,
-    geometry: {type: 'Point', coordinates: [100 * Math.floor(i / 64) + 3 * (i % 8), 3 * (Math.floor(i / 8) % 8)]},
+    geometry: {type: 'Point', coordinates: coordinates(i)},
     properties: {kind: 'tree', form: 'lime', height_m: 8 + i % 5},
   }));
   const cells = computeVegetation(trees, p => p, () => 0, undefined, {cellSize: 1000});
@@ -67,6 +67,63 @@ test('block culling matches per-tree visibility, order and picking for independe
         assert.equal(part.userData.featureAt({instanceId}), entries[i].feature);
         assert.equal(part.instanceMatrix.array[instanceId * 16 + 12], entries[i].x);
       });
+    }
+  }
+});
+
+test('dropping just the last tree changes the draw count without requesting a full upload', () => {
+  const {draw, mesh} = grove(3, i => [20 + 100*i, 0]);
+  const view = new THREE.OrthographicCamera(-130, 130, 80, -80, 1, 1000);
+  const shadow = view.clone();
+  view.position.set(120, 0, 500);
+  shadow.position.copy(view.position);
+  draw(view, shadow);
+  const trees = mesh('overview');
+  assert.deepEqual(drawnTrees(trees), [0, 1, 2]);
+  const versions = () => [trees.instanceMatrix.version, trees.instanceColor?.version];
+  const before = versions();
+  view.position.x -= 80;
+  draw(view, shadow);
+  assert.deepEqual(drawnTrees(trees), [0, 1]);
+  assert.deepEqual(versions(), before);
+  view.position.x += 80;
+  draw(view, shadow);
+  assert.deepEqual(drawnTrees(trees), [0, 1, 2]);
+  assert.ok(trees.instanceMatrix.version > before[0]);
+});
+
+test('spatially interleaved trees keep scalar order, colours and picking across large turns', () => {
+  // Alternate a grove, a single street and a small unindexed batch. Each
+  // turn has both exits and entries, including slot 31 and partial words.
+  for (const [count, width] of [[653, 860], [191, 0], [119, 420]]) {
+    const {draw, entries, mesh} = grove(count, i => [(i * 193) % (width + 1), i * 271 % 580]);
+    const view = new THREE.PerspectiveCamera(42, 1.4, 1, 1500);
+    const shadow = new THREE.OrthographicCamera(-135, 135, 140, -140, 1, 1500);
+    const spheres = entries.map(({matrix}) => {
+      const sphere = mesh('overview').geometry.boundingSphere.clone().applyMatrix4(matrix);
+      sphere.center.set(...sphere.center.toArray().map(Math.fround));
+      sphere.radius = Math.fround(sphere.radius);
+      return sphere;
+    });
+    const mainOrder = entries.map((_, i) => i), shadowOrder = [];
+    for (const angle of [0, 0.05, 0.18, 1.6, 1.8, 3.5, 4.7, 5.2, 0, 0]) {
+      const centre = width / 2;
+      view.position.set(centre + 360 * Math.sin(angle), 165, 290 + 360 * Math.cos(angle));
+      view.lookAt(centre, 0, 290);
+      shadow.position.set(centre + 190 * Math.cos(angle), 700, 290 + 130 * Math.sin(angle));
+      shadow.lookAt(centre, 5, 290);
+      draw(view, shadow);
+      for (const [part, camera, order] of [[mesh('overview'), view, mainOrder], [mesh('overview shadow 0'), shadow, shadowOrder]]) {
+        reference(spheres, order, camera);
+        assert.deepEqual(drawnTrees(part), order);
+        order.forEach((id, instanceId) => {
+          assert.equal(part.userData.featureAt({instanceId}), entries[id].feature);
+          const tint = entries[id].leaf;
+          assert.equal(part.instanceColor.array[3 * instanceId], Math.fround(tint.r));
+          assert.equal(part.instanceColor.array[3 * instanceId + 1], Math.fround(tint.g));
+          assert.equal(part.instanceColor.array[3 * instanceId + 2], Math.fround(tint.b));
+        });
+      }
     }
   }
 });

@@ -3,7 +3,7 @@ import {CarMotion, ROAD_TICK_MS, trafficWedge, uploadInstances} from './traffic-
 import {fleetInstances,variation,vehicleTemplate} from './vehicle-fleet.js';
 import {buildTrafficLanes,trafficClock,localTraffic,trafficBody,resolveFlowCrossings} from './road-flow.js';
 import {createTrafficLod, projectedTrafficLength} from './traffic-lod.js';
-import {selectTrafficIndices} from './traffic-presentation.js';
+import {selectTrafficIndices, TRAFFIC_HYSTERESIS_METRES} from './traffic-presentation.js';
 import {registerWarmup} from './warmup.js';
 import {blendTailColor, duskTrafficLighting, trafficLampPoints} from './road-traffic-lighting.js';
 
@@ -70,9 +70,21 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
   const skipCovered=path=>path.insideLanes, outsideLanes=(x,z)=>!insideLanes(x,z);
   streaming.onChange(()=>{rebuild=true;surfaces.clear();});
   const groups=new Map(), looks=new Map(), capacity=nearCapacity;
+  // Crossing checks and both render levels use the same car model. Keep
+  // the palette colour in linear space for repeated instance writes.
+  function lookFor(id){
+    let look=looks.get(id);
+    if(!look){
+      look={spec:trafficBody(profile,id),...variation(profile.palette,id)};
+      look.color=new Color(look.spec.paint??look.paint);
+      looks.set(id,look);
+    }
+    return look;
+  }
+  const bodyFor=id=>lookFor(id).spec;
   const moving=[];
   const screenMargin=1.12;
-  const transform=new Object3D(), color=new Color(),lampColor=new Color();
+  const transform=new Object3D(),lampColor=new Color();
   let lastTransitDrawn, lastSpeed, lastRevision=-1,signalMeshes=[],latest=[],farCount=0,disposed=false;
   let lampState=duskTrafficLighting(90);
   let selectedTrafficIds=new Set();
@@ -166,7 +178,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
   // whole network at the shown time (traffic-frames.js); the estimated flow fills only the roads outside the lane
   // network, at the same time, so no street changes population with the camera (REPORT.md section 16).
   const shortestCar=Math.min(4.6,...(profile.models??[]).map(model=>model.length).filter(Number.isFinite));
-  let effectiveDraw=drawMetres,lastClock;
+  let effectiveDraw=drawMetres,lastClock,previousCutoff=Infinity;
   // Per-frame scratch of the draw selection (see the tick).
   const laneDraw=new Map(), candidateIds=[], farItem={};
   let candidateDistance=new Float64Array(0),candidateVisible=new Uint8Array(0),visibleDistance=new Float64Array(0),drawSerial=0;
@@ -352,7 +364,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
         include:filter});
       if(arriving.size)cars=cars.filter(c=>!arriving.has(c));
       for(const c of flow){
-        if((c.x-eye.x)**2+(c.z-eye.z)**2>reach**2)continue;
+        if(c.dist>reach**2)continue;
         c.t=time;cars.push(c);
       }
     }
@@ -365,20 +377,39 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
       const n=cars.length;
       if(candidateDistance.length<n){candidateDistance=new Float64Array(2*n);candidateVisible=new Uint8Array(2*n);visibleDistance=new Float64Array(2*n);candidateIds.length=2*n;}
       const far3=Math.min(camera.far,haze);
-      let visibleCount=0;
-      for(let i=0;i<n;i++){
-        const car=cars[i];
-        const surface=roadSurface(car.deck);
-        car.y=surface(car.x,car.z);  // kept for drawing below
-        projectedPoint.set(car.x,car.y+.43,car.z);
-        const dist3=projectedPoint.distanceTo(eye);
-        projectedPoint.applyMatrix4(camera.matrixWorldInverse);
-        const depth=-projectedPoint.z;
-        projectedPoint.applyMatrix4(camera.projectionMatrix);
-        const range=previous.has(car.id)?1.1*drawMetres:drawMetres;
-        const visible=dist3<=range && depth>=camera.near && depth<=far3 && Math.abs(projectedPoint.x)<=screenMargin && Math.abs(projectedPoint.y)<=screenMargin;
-        candidateIds[i]=car.id;candidateDistance[i]=dist3*dist3;candidateVisible[i]=visible?1:0;
-        if(visible)visibleDistance[visibleCount++]=dist3;
+      // Try the previous budget boundary first. A car beyond the horizontal
+      // radius cannot beat a full set of nearer cars, even on a bridge and
+      // with the entire hysteresis bonus. On a jump or sparse view, finish
+      // the deferred candidates in this same tick before selecting anything.
+      const trial=previousCutoff+50, radius2=(trial+TRAFFIC_HYSTERESIS_METRES+1e-5)**2;
+      const limited=limit>0 && n>limit && radius2<reach**2;
+      let visibleCount=0,inside=0;
+      for(let pass=0;pass<2;pass++){
+        for(let i=0;i<n;i++){
+          const car=cars[i];
+          if(limited){
+            const deferred=(car.dist??((car.x-eye.x)**2+(car.z-eye.z)**2))>radius2;
+            if(deferred!==(pass===1)){
+              if(pass===0)candidateVisible[i]=0;
+              continue;
+            }
+          }
+          const surface=roadSurface(car.deck);
+          car.y=surface(car.x,car.z);  // kept for drawing below
+          projectedPoint.set(car.x,car.y+.43,car.z);
+          const dist3=projectedPoint.distanceTo(eye);
+          projectedPoint.applyMatrix4(camera.matrixWorldInverse);
+          const depth=-projectedPoint.z;
+          projectedPoint.applyMatrix4(camera.projectionMatrix);
+          const range=previous.has(car.id)?1.1*drawMetres:drawMetres;
+          const visible=dist3<=range && depth>=camera.near && depth<=far3 && Math.abs(projectedPoint.x)<=screenMargin && Math.abs(projectedPoint.y)<=screenMargin;
+          candidateVisible[i]=visible?1:0;
+          if(!visible)continue;
+          candidateIds[i]=car.id;candidateDistance[i]=dist3*dist3;
+          visibleDistance[visibleCount++]=dist3;
+          if(dist3<=trial)inside++;
+        }
+        if(!limited || (inside>=limit && visibleCount>limit))break;
       }
       // Most phone views are below capacity. Preserve source order
       // directly instead of sorting by distance and then undoing the sort.
@@ -390,14 +421,14 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
         for(const i of chosen.sort((a,b)=>a-b)){keep.add(cars[i].id);kept.push(cars[i]);}
       }
       cars=kept;
-      resolveFlowCrossings(paths,cars,obstacles,profile,elevation,repeatable?null:flowHistory,shown);
+      resolveFlowCrossings(paths,cars,obstacles,profile,elevation,repeatable?null:flowHistory,shown,bodyFor);
       selectedTrafficIds=keep;
       // The distance within which every car is drawn this frame: the profile's, where the shortest car falls
       // below minPixels, and where the render budget ends (check-vehicle-continuity.mjs tests pops inside it).
       const scale=viewportHeight*camera.projectionMatrix.elements[5]/2;
       const sorted=visibleCount>limit ? visibleDistance.subarray(0,visibleCount).sort() : null;
-      effectiveDraw=Math.min(drawMetres,haze,minPixels>0?shortestCar*scale/minPixels:Infinity,
-        visibleCount>limit?sorted[limit-1]:Infinity);
+      previousCutoff=visibleCount>limit?sorted[limit-1]:Infinity;
+      effectiveDraw=Math.min(drawMetres,haze,minPixels>0?shortestCar*scale/minPixels:Infinity,previousCutoff);
     }else{selectedTrafficIds.clear();effectiveDraw=Math.min(drawMetres,haze);}
     const lampChanged=simulation && paintSignals(shown);
     const people=detailed?simulation.walkers(center,300,shown,true).slice(0,128):[];
@@ -425,15 +456,12 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
     farCount=0;
     lampPoints.begin(lampState.dusk);
     far.begin();
-    const active=new Set();
     // Nearest first, so the full models go to the nearest cars and the rest become far boxes.
     cars.sort((a,b)=>(a.x-eye.x)**2+(a.z-eye.z)**2-(b.x-eye.x)**2-(b.z-eye.z)**2 || (a.id<b.id?-1:a.id>b.id?1:0));
     let near=0;
     if(drawnLog)drawnLog.length=0;
     for(const c of cars){
-      active.add(c.id);
-      if(!looks.has(c.id))looks.set(c.id,{spec:trafficBody(profile,c.id),...variation(profile.palette,c.id)});
-      const look=looks.get(c.id);
+      const look=lookFor(c.id);
       visibleCars.set(c.id,c);
       const surface=roadSurface(c.deck);
       transform.position.set(c.x,(c.y??surface(c.x,c.z))+.43,c.z);
@@ -452,7 +480,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
       look.layer=full?'model':speck?'speck':'box';
       if(!full){
         // One object for every far box of the frame (place() reads it and keeps nothing).
-        farItem.id=c.id;farItem.spec=look.spec;farItem.matrix=transform.matrix;farItem.paint=look.paint;farItem.night=lampState.dusk;
+        farItem.id=c.id;farItem.spec=look.spec;farItem.matrix=transform.matrix;farItem.paint=look.color;farItem.night=lampState.dusk;
         farItem.braking=!!c.braking;farItem.indicator=c.indicator;farItem.seconds=shown;farItem.speck=speck;
         if(far.place(farItem)){lampPoints.place(transform.matrix,look.spec);farCount++;drawnLog?.push([c.id,look.layer,look.spec.id,look.spec.paint??look.paint,c instanceof LaneCar?'lane':'flow',c.x,c.z,pixels]);}
         continue;
@@ -468,7 +496,6 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
         }
       }else look.motion=null;
       b.group.children[0].setMatrixAt(b.count,transform.matrix);
-      color.set(look.spec.paint??look.paint);
       for(const mesh of b.group.children){
         if(mesh.userData.lamp){
           const blink=Math.floor(shown*2.8)%2===0;
@@ -478,13 +505,13 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
             else blendTailColor(lampColor,lampState.dusk);
           }else lampColor.set(bright?'#ffae22':'#663e18');
           mesh.setColorAt(b.count,lampColor);
-        }else if(mesh.instanceColor)mesh.setColorAt(b.count,color);
+        }else if(mesh.instanceColor)mesh.setColorAt(b.count,look.color);
       }
       b.ids[b.count]=c.id;
       b.count++;
       drawnLog?.push([c.id,'model',look.spec.id+(!look.spec.shape && look.older?'/older':''),look.spec.paint??look.paint,c instanceof LaneCar?'lane':'flow',c.x,c.z,pixels]);
     }
-    for(const id of looks.keys())if(!active.has(id))looks.delete(id);
+    for(const id of looks.keys())if(!visibleCars.has(id))looks.delete(id);
     for(const b of groups.values()){
       b.group.visible=b.count>0;
       uploadInstances(b.group.children[0].instanceMatrix,b.count);

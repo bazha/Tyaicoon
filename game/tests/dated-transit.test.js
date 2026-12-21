@@ -25,7 +25,7 @@ test('civil times on either side of the clock change and a board without a facts
   const transit=createTransitLookup({...table,trips:[['late','2','bus','Bay',0,[14340,14340,15200,15200]]]})
     .atStop('Pier',0,0,14390,4,'a',()=>({delay:120}));
   const card=buildDetails({type:'stop',title:'Pier',serviceDate:table.date,transit});
-  assert.match(card.lines[0].text,/04:01 \(sched. 02:59\)/);
+  assert.match(card.lines[0].text,/04:01 \(live, sched. 02:59\)/);
   assert.match(card.note,/operator reports/);
 });
 test('stale measurements expire separately even between polls, and a date change stops polling',async()=>{
@@ -92,4 +92,15 @@ test('a late trip occupies its block in the street and lane rosters until its ar
   }
   const card=buildDetails({type:'vehicle',title:'Bus',live:{nextStop:'Bay'},predicted:true,observedTime:'12:00:04'});
   assert.match(card.note,/12:00:04/);
+});
+
+test('only arrivals backed by a current report are labelled live in the short card',()=>{
+  const vehicle={type:'vehicle',title:'Bus',live:{nextStop:'Bay',nextTime:'12:00'}};
+  const timed=buildDetails({...vehicle,predicted:true});
+  assert.ok(timed.short.includes('nextStop'));
+  assert.equal(timed.lines[0].text,'Bay at 12:00 (live)');
+  assert.equal(buildDetails(vehicle).lines[0].text,'Bay at 12:00');
+  const next=[{route:'5',time:'12:00',expected:'12:00'},{route:'6',time:'12:05'}];
+  const board=buildDetails({type:'stop',title:'Bay',transit:{next}});
+  assert.equal(board.lines[0].text.replaceAll('\u00a0',' '),'5 12:00 (live) · 6 12:05');
 });

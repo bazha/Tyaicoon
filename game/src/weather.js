@@ -5,6 +5,8 @@ export const weather = {snow: 0, ice: 0, sunward: 1};
 let requestRender;
 // Whether the snow shown was reported by a host (setWeather) or comes from the calendar (setDefaultWeather).
 let reported = false;
+// The calendar's latest amount, shown again when a report ends (clearWeather), and the report's own details.
+let calendar = 0, details = null;
 
 // Shallow cover leaves open water. Derive ice once per change, including manual overrides.
 export function iceCover(snow) {
@@ -25,14 +27,30 @@ function apply(snow) {
   requestRender?.();
 }
 
-// A host's report. It stays until the next report or season change, also when it equals the calendar's amount.
-export function setWeather({snow}) {
+// A host's report. It stays until the next report, clearWeather or a season change, also when it equals the
+// calendar's amount. `report` describes it, e.g. a live reading's station, time and source (snow-report.js).
+export function setWeather({snow}, report = null) {
   apply(snow);
   reported = true;
+  details = report;
 }
+
+// End a report and return to the calendar's amount for the day.
+export function clearWeather() {
+  reported = false;
+  details = null;
+  apply(calendar);
+}
+
+// What the snow shown comes from: the details given with the report standing ({} without any), null for the calendar.
+export const weatherReport = () => reported ? details ?? {} : null;
 
 // The calendar's amount for the day, used while no report stands. `replaceReport` ends one: a new season does.
 export function setDefaultWeather({snow}, {replaceReport = false} = {}) {
-  if (replaceReport) reported = false;
+  calendar = snow;
+  if (replaceReport) {
+    reported = false;
+    details = null;
+  }
   if (!reported) apply(snow);
 }

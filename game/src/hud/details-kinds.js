@@ -10,7 +10,7 @@
 //            carry one; a richer thing spends its lines on itself
 //   city     legacy rotating line for kinds without discovery cards
 //   stories  optional longer notes. Short sourced threads are rendered in lines by discovery.js.
-//   note     for views that say "now" about vehicles: they follow the timetable, not a live position
+//   note     how the displayed times relate to the timetable and operator reports
 //   sources  the footnotes: who, when and how, identical sources sharing one numeral; past four, one publisher and date share one
 //            footnote; a line is never dropped to save a source line
 //
@@ -159,7 +159,7 @@ function stopLines(c) {
   if (live?.next?.length) {
     const predicted = live.next.some(d => d.expected != null || d.cancelled);
     thing.push(line(c, 'next', 'Next', live.next.map(d => `${d.route} ${departureTime(d)}`).join(' · '), tt, {why: predicted
-      ? 'Live where a time is followed by "sched." or "(live)" (vehicle positions and the operator\'s predictions), or marked "cancelled" by the operator; the others are scheduled departures.'
+      ? 'Times marked "live" use operator reports. Other times follow the timetable unless cancelled.'
       : 'Scheduled departures after the city time now; real delays are not known here.'}));
   }
   const refs = routeList(routes);
@@ -190,7 +190,7 @@ function vehicleLines(c) {
   const r = c.route, live = c.live ?? {}, thing = [];
   const tt = sceneFact('Derived', 'gtfs', c.serviceDate);
   if (live.nextStop) thing.push(line(c, 'nextStop', 'Next stop', `${live.nextStop}${live.nextTime ? ` at ${live.nextTime}` : ''}`, tt,
-    {action: live.nextStopId && c.nextStopSelectable ? {do: 'stop', id: live.nextStopId} : null, why: 'From the simulated position on the scheduled trip.'}));
+    {action: live.nextStopId && c.nextStopSelectable ? {do: 'stop', id: live.nextStopId} : null, why: c.predicted ? 'Arrival estimated from the latest operator report.' : 'From the simulated position on the scheduled trip.'}));
   if (r) {
     const ends = val(r.ends);
     const route = [ends?.length === 2 ? `${ends[0]} to ${ends[1]}` : '', val(r.length_m) ? km(val(r.length_m)) : '', val(r.stops) ? `${val(r.stops)} stops` : ''].filter(Boolean).join(', ');
@@ -338,6 +338,11 @@ export function buildDetails(sel) {
     }
     thing = [...lead, ...extra, ...thing.filter(l => !ids.has(l.id))];
     place = place.filter(l => !ids.has(l.id));
+  }
+  // The discovery preview may have rewritten the next stop. Mark its actual arrival in either layout.
+  if (c.type === 'vehicle' && c.predicted && c.live?.nextTime) {
+    const next = thing.find(item => item.id === 'nextStop');
+    if (next) next.text += ' (live)';
   }
   const glosses = c.city?.cards?.glosses;
   for (const line of [...thing, ...place]) {

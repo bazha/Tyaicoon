@@ -5,10 +5,10 @@
 
 export const metresBetween = (lon0, lat0, lon1, lat1) => Math.hypot((lon1 - lon0) * 111320 * Math.cos((lat0 + lat1) / 2 * Math.PI / 180), (lat1 - lat0) * 110574);
 // A departure as the stop board writes it: the scheduled time, or with a live delay the predicted time and then the
-// scheduled one ("14:08 (sched. 14:05)"); "(live)" when the prediction is the scheduled time; "14:05 cancelled" for a
+// scheduled one ("14:08 (live, sched. 14:05)"); "(live)" when the prediction is the scheduled time; "14:05 cancelled" for a
 // trip the operator cancelled or that skips this stop.
 export const departureTime = d => d.cancelled ? `${d.time} cancelled` : d.expected == null ? d.time :
-  d.expected === d.time ? `${d.time} (live)` : `${d.expected} (sched. ${d.time})`;
+  d.expected === d.time ? `${d.time} (live)` : `${d.expected} (live, sched. ${d.time})`;
 export const clockText = seconds => { const s = Math.floor(((seconds % 86400) + 86400) % 86400 / 60); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const byRoute = (a, b) => String(a).localeCompare(String(b), 'en', {numeric: true});
 

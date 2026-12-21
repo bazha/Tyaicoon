@@ -282,6 +282,90 @@ class AllowList(unittest.TestCase):
         self.assertEqual(tiles.merge(render, rest), props)
 
 
+class AirfieldObjectRows(unittest.TestCase):
+    """The `airfield_objects` layer: compact rows owned by the square the object stands in, towers and masts also in a
+    far set, joined back losslessly (docs/SCENES.md)."""
+
+    def scene(self, rows=None):
+        from harness import airfield_objects as ao
+
+        scene = synthetic()
+        rows = rows if rows is not None else [
+            ["tower-n1", *at(300, 300), 0, 90.0, 30.0, 6.0, 9.0, 0, 0],                 # the far set
+            ["mast-a0-1", *at(320, 340), 3, 0.0, 25.0, 4, None, 3, 2],                  # the far set
+            ["gpu-w1", *at(100, 100), 8, 0.0, None, None, None, 3, 3],
+            ["gpu-w2", *at(110, 100), 8, 0.0, None, None, None, 3, 3],
+            ["fence-w9-0", *at(600, 100), 4, 80.0, 24.0, 2.4, None, 0, 2],
+            ["bus-w3", *at(700, 650), 10, 90.0, None, None, None, 3, 3],
+            ["bowser-far", *at(-900, -900), 9, 0.0, None, None, None, 3, 3],            # no tile there
+        ]
+        scene["airfield_objects"] = dict(version=1, columns=list(ao.COLUMNS), kinds=list(ao.KINDS), params={},
+                                         statuses=list(ao.STATUSES), rows=rows)
+        return scene
+
+    def test_rows_go_to_their_tile_the_far_set_to_the_manifest_and_the_tiles_join_back(self):
+        from harness.validation import verify
+
+        scene = self.scene()
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = export(scene, directory)
+            verify(directory, scene)
+            block = manifest["airfield_objects"]
+            self.assertNotIn("rows", block)
+            self.assertEqual((block["count"], block["unplaced"]), (7, 1))
+            self.assertEqual(sorted(r[0] for r in block["far"]), ["mast-a0-1", "tower-n1"])
+            self.assertGreater(block["farBytes"], 0)
+            self.assertEqual(manifest["totals"]["airfield_objects"], 7)
+            self.assertIn("airfield_objects", manifest["layers"]["tiled"])
+            self.assertIn("1 outside every tile", tiles.summary(manifest))
+            seen = {}
+            for entry, render, _ in tiles.load_bundle(directory)[1]:
+                rows = render.get("airfield_objects", [])
+                self.assertEqual(entry["counts"].get("airfield_objects", 0), len(rows))
+                for row in rows:
+                    self.assertEqual(tiles.Frame(ORIGIN, manifest["tile_size_m"]).cell(row[1], row[2]), (entry["column"], entry["row"]))
+                    seen[row[0]] = (entry["column"], entry["row"])
+            self.assertEqual(set(seen), {"gpu-w1", "gpu-w2", "fence-w9-0", "bus-w3"})
+            self.assertEqual(seen["gpu-w1"], seen["gpu-w2"])
+            joined = tiles.reassemble_rows(directory)["airfield_objects"]
+            self.assertEqual(joined, {row[0]: row for row in scene["airfield_objects"]["rows"]})
+            _, features, _ = tiles.reassemble(directory)
+            self.assertNotIn("airfield_objects", features)
+
+    def test_a_row_in_two_overlapping_windows_is_one_row(self):
+        from harness.airfield_objects import dedupe_rows
+
+        rows = self.scene()["airfield_objects"]["rows"]
+        self.assertEqual(dedupe_rows(rows + [list(r) for r in rows[2:5]]), sorted(rows, key=lambda r: str(r[0])))
+
+    def test_a_scene_without_objects_has_no_trace_of_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = export(synthetic(), directory)
+            self.assertNotIn("airfield_objects", manifest)
+            self.assertNotIn("airfield_objects", manifest["totals"])
+            self.assertNotIn("airfield_objects", manifest["layers"]["tiled"])
+            self.assertNotIn("airfield_objects", json.dumps(manifest))
+            self.assertNotIn("airfield objects", tiles.summary(manifest))
+            self.assertTrue(all("airfield_objects" not in e["counts"] for e in manifest["tiles"]))
+
+    def test_a_changed_row_is_caught_by_the_round_trip_check(self):
+        from harness.validation import verify
+
+        scene = self.scene()
+        with tempfile.TemporaryDirectory() as directory:
+            export(scene, directory)
+            scene["airfield_objects"]["rows"][2][4] = 45.0
+            with self.assertRaisesRegex(ValueError, "Tile round trip changed airfield_objects"):
+                verify(directory, scene)
+
+    def test_rebuild_is_byte_identical(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            export(self.scene(), a)
+            export(self.scene(), b)
+            for path in sorted(Path(a).rglob("*")):
+                if path.is_file():
+                    self.assertEqual(path.read_bytes(), (Path(b) / path.relative_to(a)).read_bytes(), path.name)
+
 class VariantLook(unittest.TestCase):
     """What the game draws up close is read from the render file only, so a look that a fabric variant or the city
     defaults chose has to be on the render side of the split."""

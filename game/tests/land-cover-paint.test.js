@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {AIRFIELD_BLEED_M, AIRFIELD_BLEED_PX, bleedWidth, PAINT_CLASS, PAINT_STROKE_PX, isAirfieldParcel, isPaintClass, rasterParcels} from '../src/land-cover.js';
+import {AIRFIELD_BLEED_M, AIRFIELD_BLEED_PX, bleedWidth, CLEARED_CLASS, PAINT_CLASS, PAINT_STROKE_PX, isAirfieldParcel, isPaintClass, rasterParcels} from '../src/land-cover.js';
 
 // A recording 2D context: fills and strokes with their style, in order (node has no canvas or Path2D).
 function recorder(log) {
@@ -43,7 +43,7 @@ test('airfield pavement is stroked underneath in both passes so same-cover seams
     {...square('marking', .2), id: 'airfield-way-1-markings'}], [25, 54.7, 25 + 10 / 64700, 54.7 + 10 / 111132], 16, 16, recorder(log));   // about 10 m: 1.6 px/m
   const strokes = log.filter(([kind, , width]) => kind === 'stroke' && width === AIRFIELD_BLEED_PX);
   assert.equal(strokes.length, 4);                                        // two pavement parcels, in each of the two passes
-  assert.deepEqual(strokes.map(([, style]) => style), ['#505459', '#505459', 'rgb(0,0,0)', 'rgb(0,0,0)']);
+  assert.deepEqual(strokes.map(([, style]) => style), ['#505459', '#505459', 'rgb(17,0,0)', 'rgb(17,0,0)']);
   // The bleed comes before the exact fills of its pass: fill, stroke, fill, stroke, then the three exact fills.
   assert.deepEqual(log.slice(0, 7).map(([kind]) => kind), ['fill', 'stroke', 'fill', 'stroke', 'fill', 'fill', 'fill']);
   assert.equal(isAirfieldParcel({id: 'airfield-fillets', properties: {cover: 'asphalt'}}), true);
@@ -63,4 +63,13 @@ test('the seam bleed is one texel at a leaf and capped in metres on a coarse par
   rasterParcels([{...square('asphalt', 0), id: 'airfield-way-1'}], box(4000), 1000, 1000, recorder(log));
   const stroke = log.find(([kind, , width]) => kind === 'stroke' && width < AIRFIELD_BLEED_PX);
   assert.ok(stroke, 'the stroke was drawn narrower than a pixel');
+});
+
+test('winter clearing marks operational pavement separately from roads, lawns and runway paint', () => {
+  const log = [];
+  rasterParcels([{...square('concrete', 0), id:'airfield-apron'}, square('asphalt', .2), square('lawn', .4)],
+    [0,0,1,1], 16,16,recorder(log));
+  assert.deepEqual(log.slice(-3).map(row=>row[1]), ['rgb(17,0,0)', 'rgb(0,0,0)', 'rgb(80,0,0)']);
+  assert.equal(isPaintClass(CLEARED_CLASS), false);
+  assert.equal(Math.round(CLEARED_CLASS / 40), 0);
 });

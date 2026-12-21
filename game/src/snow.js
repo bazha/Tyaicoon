@@ -63,6 +63,9 @@ const snow = `
       float sunny = dot(normal, viewMatrix[2].xyz) * cityWeather.sunward;
       float cover = snowPatches(p, up, sunny) * slope;
       vec3 tint = vec3(0.79, 0.83, 0.89);
+      #ifdef SNOW_GROUND
+        if (clearedApron) cover = 0.0;
+      #endif
       #ifdef SNOW_BASE
         vec2 painted = paintedSurfaces();
         cover = mix(cover, cityWeather.ice, painted.y) * (1.0 - painted.x);

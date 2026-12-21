@@ -19,6 +19,16 @@ Open [the harbor](http://127.0.0.1:8000/?time=13:30&speed=1). The clock is local
 
 [`play`](../harness/engine.py) compiles the profile, exports tiles, stages a site in a temporary directory, builds the browser application with the chosen manifest URL and serves that site on loopback. Keep a permanent copy with `./city package harbor-tiles --engine --out ../harbor-release`. Keep the whole release together. The game expects HTTP and paths rooted at the host.
 
+## Flights in motion
+
+[Fly to another city](../docs/CITY-CARD.md) in opted-in builds. Click a runway or parking stand, check the destination address and select an airport. Escape cancels a departure. Skip flight goes straight to the other site. After touchdown the camera pulls back and returns control to you.
+
+[Replay a service day](../docs/FLIGHT-DAY.md) from the city clock. In Now mode a configured [passenger board](../docs/FLIGHT-DAY.md#optional-dated-passenger-board) updates movement times. Open Flight board near the airport or select an aircraft to compare plan and status. Run `npm run build:flights` here for the fictional practice field, with approach, landing, take-off, lighting and apron cameras.
+
+## Aircraft gallery
+
+Open `/aircraft.html` on the Vite development server to compare airframes, liveries and light phases on a synthetic apron. The normal city build excludes the catalogue. To build the [standalone gallery](../docs/AIRCRAFT.md), run `npm --prefix game run build:aircraft` from the repository root. Serve `game/output/aircraft-site` over HTTP and open `/aircraft.html`. The [paint guide](../docs/LIVERIES.md) covers airline withdrawal and checking missing codes.
+
 ## Opening and credits
 
 See [authoring a city opening and credits](../docs/PRESENTATION.md). Use `?intro=3` to replay the first-visit sequence or `?intro=0` to go straight to the map. Click **Who made it?** to see a district's credit reel and open **Data & licences** for the source register. A district without a reel provides direct access to map credits.
@@ -79,11 +89,23 @@ Trees use conservative bounds for blocks of 64 instances. Parts touching a view 
 
 To check smoothness, repeat a sideways pan at the same camera distance and viewport size. Record long frame intervals separately for the first pass and the return. The first pass can include new tile builds, uploads and shader compilation. The return often reuses already prepared data.
 
+### Tiles that a long street reaches
+
+A tile owns the streets that start in its square, and a long street can run far beyond it. When the manifest carries `content_bounds` for a tile, the viewer also wants that tile when the box of its content comes within 250 m of the eye (`REACH_M` in [tiles.js](src/tiles.js)), so a road does not stop at the edge of the square under the camera.
+
+Those reach-only leaves (wanted for their content, not because their square is in range) are the cost that grows with the length and overlap of the streets, not with the radius, so a device with a tile ceiling treats them as a lower class. The profile setting `maxReachLeaves` (the `?reachLeaves=N` parameter overrides it, and `?reachLeaves=off` keeps every reach-only leaf and switches these rules off, for comparisons) is `Infinity` on the desktop profile, 2 on `low` and 1 on `minimal`. Under a ceiling:
+
+- reach-only leaves are admitted nearest first, only while the leaves the view holds and needs (resident, building or about to start, without the reach-only ones) plus the leaf stay under the tile budget, and at most `maxReachLeaves` of them;
+- they start after the leaves of the squares in view and never hold those back; a reach-only leaf starts only if the load under the ceiling, with every build in flight counted at the larger of the mean cost and its own, plus the leaf at its own cost, stays under the ceiling;
+- under memory pressure they are released before any other tile, whatever their age, and a view that waits only for them counts as ready.
+
+A view without a ceiling and without a limit (the desktop) keeps every reach-only leaf. The street of a refused leaf stops at the edge of the squares in view until the budget allows it. The box of a diagonal street still claims the whole rectangle; a coarser reach mask per tile in the build would let the viewer ask for less and is not done yet. `stats()` reports `reachWanted` and `reachAdmitted` for the current view.
+
 ## Camera and links
 
 Drag the ground or use WASD and arrow keys. Scroll or pinch to zoom. Alt+drag or the middle mouse button rotates and tilts. Q and E rotate, R and F tilt, N points north and Home returns to the opening view. Double-click to fly to a point.
 
-Use `?cam=longitude,latitude,distance_m,heading_deg,tilt_deg` to share a view. Use `?photo=longitude,latitude,height_m,heading_deg,tilt_deg,fov_deg,roll_deg` to stand at a point with any lens, as a photographer does, for example to compare the city with an old photograph. The height is above the ground, the tilt is above the horizon (negative looks down), `fov_deg` is the vertical angle of view and the roll is optional. In that view dragging turns the head, the wheel or a pinch changes the lens, WASD walk, Page Up and Page Down change the height, and Escape returns to the map view above the same place. The camera stays at least 0.4 m above the ground. This is a service mode with no button in the interface; on a phone, which has no Escape, leave it with Home or the compass. Combine `cam` with `names=1` or `survey=1`. Use `time=13:30` to pause at a fixed instant or `time=13:30&speed=1` to watch vehicles move from that time. Use `traffic=0` for a comparison without traffic and `perf=1` to inspect rendering costs ([Measure performance](#measure-performance)). Enable `ground=2` only when a near-ground index has been built and installed.
+Use `?cam=longitude,latitude,distance_m,heading_deg,tilt_deg` to share a view. Use `?photo=longitude,latitude,height_m,heading_deg,tilt_deg,fov_deg,roll_deg` to stand at a point with any lens, as a photographer does, for example to compare the city with an old photograph. The height is above the ground, the tilt is above the horizon (negative looks down), `fov_deg` is the vertical angle of view and the roll is optional. In that view dragging turns the head, the wheel or a pinch changes the lens, WASD walk, Page Up and Page Down change the height, and Escape returns to the map view above the same place. The camera stays at least 0.4 m above the ground. This is a service mode with no button in the interface; on a phone, which has no Escape, leave it with Home or the compass. Combine `cam` with `names=1` or `survey=1`. Use `airfieldNetwork=1` on a scene with an airfield network to draw its taxi graph over the airfield (nodes, edges by kind, stands with their refs and nose bars, holds and exits; click two places for a route; `anRoutes=exit:ID>stand:ID;stand:ID>hold:ID` draws routes at once, `anAirfield=ID` picks an airfield; [airfield-network-debug.js](src/airfield-network-debug.js)). It is loaded on demand: a visit without the flag downloads none of it. Use `time=13:30` to pause at a fixed instant or `time=13:30&speed=1` to watch vehicles move from that time. Use `traffic=0` for a comparison without traffic and `perf=1` to inspect rendering costs ([Measure performance](#measure-performance)). Enable `ground=2` only when a near-ground index has been built and installed.
 
 ## Seasons
 
@@ -103,7 +125,9 @@ The cover follows the day, stretched to the length of each season in the calenda
 
 Conifers stay as they are. Each tree keeps its own turn and colour at every visit, from its id. `?snow=0.4` pins the cover on any day.
 
-A host can import `setWeather` from [weather.js](src/weather.js) and call `setWeather({snow: 0.25})` for thin cover. The value is clamped to 0–1 and stays in effect until the next update or season change, even with the clock paused.
+A host can import `setWeather` from [weather.js](src/weather.js) and call `setWeather({snow: 0.25})` for thin cover. The value is clamped to 0–1 and stays in effect until the next update or season change, even with the clock paused. `clearWeather()` returns to the calendar, and `weatherReport()` tells whether a report is shown.
+
+A city with a [live snow provider](../docs/WEATHER.md) shows the snow on the ground today. A reading from a nearby weather station or a weather model replaces the calendar's cover while it is valid and the clock is live. `?weather=calendar` keeps the calendar.
 
 At 0.25, snow covers roughly a quarter of level ground in soft-edged white patches. Roofs follow the sun: the side turned from it whitens first and thaws last, and steep roofs shed sooner. Raise the cover and the same patches grow. Zoom out and unresolved patches blend into the average cover. Cleared roads stay clear and ice forms evenly on water.
 

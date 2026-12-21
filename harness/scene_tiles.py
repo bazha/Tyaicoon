@@ -218,7 +218,7 @@ FEATURE_SECTIONS = (
 # Layers of compact rows instead of features (docs/SCENES.md): the scene holds {columns, rows, ...}, a tile's render
 # file holds only the rows it owns under the same key (the column legend is in the manifest), and a row's first
 # column is its ID. A row whose square has no tile goes to the unplaced file.
-ROW_LAYERS = ("airfield_lights",)
+ROW_LAYERS = ("airfield_lights", "airfield_objects")
 # Sections whose tile render record is one merged model instead of a feature list (detail level only: the game never
 # copies them into parents or the base layer).
 MERGED_SECTIONS = {"business_signs"}
@@ -1101,6 +1101,33 @@ def export(
         light_meta = light_meta or {k: v for k, v in layer.items() if k != "rows"}
         for row in layer["rows"]:
             light_rows.setdefault(row[0], row)
+    # The taxi network of an airfield (airfield_network.py) is one block in the always-loaded manifest: the windows' blocks are
+    # joined into the frame of the city origin, a node, an edge, a stand or a runway seen by two windows once.
+    network = None
+    if any(source.scene.get("airfield_network") for source in sources):
+        from .airfield_network import join_blocks
+
+        network = join_blocks([source.scene.get("airfield_network") for source in sources], origin)
+    object_rows, object_meta = {}, None
+    for source in sources:
+        layer = source.scene.get("airfield_objects")
+        if not layer:
+            continue
+        object_meta = object_meta or {k: v for k, v in layer.items() if k != "rows"}
+        for row in layer["rows"]:
+            object_rows.setdefault(row[0], row)
+    object_far_rows, object_far_report = [], []
+    if object_rows:
+        # The same for the objects (airfield_objects.py): one row per object across windows, a far set per airfield with the
+        # towers and the masts, and the leaf tiles carry the rest.
+        from .airfield_objects import dedupe_rows as dedupe_objects, far_set as far_objects
+
+        deduped = dedupe_objects(object_rows.values())
+        object_far_rows, rest, object_far_report = far_objects(deduped)
+        object_rows = {row[0]: row for row in deduped}
+        tile_object_rows = {row[0]: row for row in rest}
+    else:
+        tile_object_rows = {}
     far_rows, far_report = [], []
     if light_rows:
         # Windows that overlap light the same fixture twice, under ids that may differ: one row per fixture. Each airfield
@@ -1136,6 +1163,7 @@ def export(
             architecture=[],
             props={s: {} for s in (*FEATURE_SECTIONS, "architecture")},
             lights=[],
+            objects=[],
             unrendered={},
             bounds=None,
             sources=defaultdict(int),
@@ -1350,6 +1378,15 @@ def export(
         else:
             unplaced["airfield_lights"][identifier] = row
 
+    # Airfield objects: a row belongs to the square it stands in, if the area has that square.
+    for identifier in sorted(tile_object_rows):
+        row = tile_object_rows[identifier]
+        cell = frame.cell(row[1], row[2])
+        if cell in tiles:
+            tiles[cell]["objects"].append(row)
+        else:
+            unplaced["airfield_objects"][identifier] = row
+
     # A tile raster includes a 64-texel mip-aligned margin beyond its square.
     # Supply nearby parcels to existing tiles as raster context, without creating
     # new tiles or enlarging their visible bounds. At the normal 1.6 px/m density
@@ -1549,6 +1586,8 @@ def export(
             render["business_signs"] = tile["render"]["business_signs"]
         if tile["lights"]:
             render["airfield_lights"] = tile["lights"]
+        if tile["objects"]:
+            render["airfield_objects"] = tile["objects"]
         patch = next(
             (
                 s.scene.get("terrain_detail_normal")
@@ -1612,6 +1651,7 @@ def export(
                     else 0,
                     architecture=len(render["architecture"]),
                     **({"airfield_lights": len(tile["lights"])} if tile["lights"] else {}),
+                    **({"airfield_objects": len(tile["objects"])} if tile["objects"] else {}),
                     context=len(context_features),
                     street_lighting_context=len(lamp_context),
                     unrendered=sum(len(v) for v in tile["unrendered"].values()),
@@ -1633,6 +1673,7 @@ def export(
         not in {
             *FEATURE_SECTIONS,
             *ROW_LAYERS,
+            "airfield_network",
             "architecture",
             "terrain",
             "terrain_detail_normal",
@@ -1649,6 +1690,13 @@ def export(
         manifest["airfield_lights"] = dict(light_meta, count=len(light_rows), far=far_rows, farBytes=far_bytes,
                                            farGzipBytes=len(gzip.compress(encode(far_rows), 9, mtime=0)) if far_rows else 0,
                                            farAirfields=far_report, unplaced=len(unplaced["airfield_lights"]))
+    if object_meta:
+        far_bytes = len(encode(object_far_rows)) - 1 if object_far_rows else 0
+        manifest["airfield_objects"] = dict(object_meta, count=len(object_rows), far=object_far_rows, farBytes=far_bytes,
+                                            farGzipBytes=len(gzip.compress(encode(object_far_rows), 9, mtime=0)) if object_far_rows else 0,
+                                            farAirfields=object_far_report, unplaced=len(unplaced["airfield_objects"]))
+    if network:
+        manifest["airfield_network"] = network
     if city_fountains is not None:
         manifest["fountains"] = city_fountains
         manifest["fountain_views"] = city_fountain_views or []
@@ -1667,7 +1715,8 @@ def export(
         ),
         totals={section: len(features[section]) for section in FEATURE_SECTIONS}
         | {"architecture": len(specs)}
-        | ({"airfield_lights": len(light_rows)} if light_rows else {}),
+        | ({"airfield_lights": len(light_rows)} if light_rows else {})
+        | ({"airfield_objects": len(object_rows)} if object_rows else {}),
     )
     lattices = [s.lattice for s in sources if s.lattice]
     if lattices:
@@ -1768,6 +1817,10 @@ TILED_LAYERS = {
     "airfield_lights": "render airfield_lights[]: the rows (id, lon, lat, kind, bearing, fwd, back, angle, status, "
     "angleStatus) of the lights standing in the tile's square; the column legend is in the manifest; a row whose "
     "square has no tile is in the unplaced file",
+    "airfield_objects": "render airfield_objects[]: the rows (id, lon, lat, kind, heading, p1, p2, p3, status, paramStatus) of the "
+    "control tower, windsocks, jet bridges, masts, fence pieces and ground vehicles standing in the tile's square; the "
+    "column legend is in the manifest; towers and masts are in the far set; a row whose square has no tile is in the "
+    "unplaced file",
     "terrain": "render terrain (window of the scene grid, or of the city lattice in a merged bundle)",
     "shorelines": "render shorelines[]: hydrography surface polygons clipped to the tile square grown by SHORELINE_MARGIN_M",
 }
@@ -1783,6 +1836,10 @@ GLOBAL_REASONS = {
     "fuel_views": "mapped fuel station camera presets in detailed districts",
     "airfield_lights": "the legend of the tiled light rows (columns, kinds, colours, statuses) and their count; the "
     "rows are tiled",
+    "airfield_objects": "the legend of the tiled object rows (columns, kinds, parameters, statuses), their count and the far "
+    "set of each airfield (towers and masts); the other rows are tiled",
+    "airfield_network": "the taxi graph, runway ends, stands, holding positions and exits of each airfield, one bounded block "
+    "per airfield in the city frame (docs/SCENES.md): needed whole by the planner of the flights, whichever tiles are loaded",
     "fountains": "mapped fountain basins and jets; kept whole in the city manifest",
     "fountain_views": "representative fountain camera presets",
     "requires_tiles": "tiles a deck-mounted view needs before the camera moves",
@@ -1862,7 +1919,7 @@ def layer_index(manifest):
             reason=GLOBAL_REASONS.get(key, "passed through from the version 1 scene unchanged"),
         )
     # The light rows are described only where the bundle has them: an area without lights builds as it always did.
-    tiled = {k: v for k, v in TILED_LAYERS.items() if k != "airfield_lights" or "airfield_lights" in manifest}
+    tiled = {k: v for k, v in TILED_LAYERS.items() if k not in ROW_LAYERS or k in manifest}
     return {"tiled": tiled, "global": global_layers}
 
 
@@ -2261,6 +2318,23 @@ def summary(manifest, out=None):
             if field["step"] > 1 or field["over"]:
                 lines.append(f"airfield {n} far set: {field['rows']} of {field['of']} rows, thinned to step {field['step']}"
                              + (" and still over the cap" if field["over"] else "") + f" (cap {FAR_MAX_ROWS})")
+    if objects := manifest.get("airfield_objects"):
+        owners = sum(1 for t in tiles if t["counts"].get("airfield_objects"))
+        lost = objects.get("unplaced")
+        lines.append(f"airfield objects: {objects['count']} rows, {len(objects.get('far', ()))} in the far set "
+                     f"({objects.get('farBytes', 0)} bytes, {objects.get('farGzipBytes', 0)} gzip, in scene.json) and "
+                     f"{objects['count'] - len(objects.get('far', ()))} in {owners} tiles"
+                     + (f", {lost} outside every tile (not drawn by the game)" if lost else ""))
+    if network := manifest.get("airfield_network"):
+        from .airfield_network import block_bytes, unpack_airfield
+
+        raw, packed = block_bytes(network)
+        for packed_field in network["airfields"]:
+            field = unpack_airfield(packed_field)
+            stands = field["stands"]
+            lines.append(f"airfield network {field['id']}: {len(field['nodes'])} nodes, {len(field['edges'])} edges, {len(stands)} stands "
+                         f"({sum(1 for s in stands if s['connected'])} connected), {len(field['holds'])} holds, {len(field['exits'])} exits "
+                         f"({raw} bytes, {packed} gzip, in scene.json)")
     return "\n".join(lines)
 
 

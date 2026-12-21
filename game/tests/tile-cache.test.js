@@ -27,6 +27,46 @@ function fixture(options = {}) {
   return {manager, move, left: manager.records.get('0,0')};
 }
 
+test('picking prefers the exact feature, then the most recently attached leaf still loaded', async () => {
+  const {manager, move, left} = fixture();
+  const right = manager.records.get('1,0');
+  const a = {id: 'same'}, b = {id: 'same'}, common = {id: 'shared'};
+  left.entry.render = {version: 3, vegetation: [a, common], geography: [{id: 'context', context: true}]};
+  right.entry.render = {version: 3, buildings: [b, common], street_lighting: [{id: 0}]};
+  await move(425, 0);
+  await move(690, 100);
+  assert.equal(manager.ownerOf(a), left);
+  assert.equal(manager.ownerOf(b), right);
+  assert.equal(manager.ownerOf(common), right);
+  assert.equal(manager.ownerOf({...a}), right);
+  assert.equal(manager.ownerOf({id: 0}), right);
+  assert.equal(manager.ownerOf({id: 'context'}), undefined);
+  await move(290, 200);
+  await move(290, 20000);
+  assert.equal(right.state, 'idle');
+  assert.equal(manager.ownerOf({...b}), left);
+  assert.equal(manager.ownerOf({id: 0}), undefined);
+  await move(690, 20100);
+  assert.equal(manager.ownerOf({...b}), right);
+  manager.dispose();
+  assert.equal(manager.ownerOf(a), undefined);
+});
+
+test('architecture details can resolve an owner without a picked feature', async () => {
+  const spec = {target: 'arch'};
+  const {manager, move, left} = fixture({
+    fetchJson: async () => ({architecture: {arch: {name: 'Clock tower'}}}),
+  });
+  left.entry.render = {version: 3, architecture: [spec]};
+  left.entry.props = 'properties.json';
+  await move(425, 0);
+  assert.equal(manager.detailsNow(null, spec), null);
+  const details = await manager.details(null, spec);
+  assert.equal(details.architecture.name, 'Clock tower');
+  assert.deepEqual(manager.detailsNow(null, spec), details);
+  manager.dispose();
+});
+
 test('a short reversal reuses the prepared mesh without a second upload, then releases it on expiry', async () => {
   const {manager, move, left} = fixture();
   await move(425, 0);

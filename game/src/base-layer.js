@@ -21,6 +21,7 @@ import {ordinaryBuilding} from './building-fabric.js';
 import {baseFabricMaterials} from './fabric-materials.js';
 import {basePalette, localPalette, sampleBaseHeight} from './base-paint.js';
 import {releaseAfterUpload, textureUploader, uploadSliced} from './gpu-upload.js';
+import {trimTerrainRows} from './city-ranges.js';
 import {darkness, toneAtNight} from './building-light.js';
 import {drawnLeaves} from './hlod-fade.js';
 import {nightStructures} from './night-look.js';
@@ -530,6 +531,7 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = -1;
     mesh.userData.baseLayer = true;
+    trimTerrainRows(mesh, columns, rows);
     group.add(mesh);
     if (backdrop?.positions.length) {
       const geometry = new THREE.BufferGeometry();

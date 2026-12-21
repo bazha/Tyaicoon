@@ -109,6 +109,7 @@ class TileWriter:
         key = fingerprint(
             [cell, tile["architecture"], tile["props"]["architecture"], tile["bounds"], terrain]
             + ([tile["lights"]] if tile.get("lights") else [])
+            + ([tile["objects"]] if tile.get("objects") else [])
         )
         self.keys[cell] = key
         if record := self.previous.get(key):
@@ -126,6 +127,7 @@ class TileWriter:
                 self.covered[section].update(features)
             self.covered["architecture"].update(m["target"] for m in tile["architecture"])
             self.covered["airfield_lights"].update(row[0] for row in tile.get("lights", ()))
+            self.covered["airfield_objects"].update(row[0] for row in tile.get("objects", ()))
             self.hits += 1
             self.current[key] = record
             return row

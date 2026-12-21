@@ -84,7 +84,8 @@ export function degreesOn(date, starts = defaults) {
   return {season: name, snow: 0, bare: 0};
 }
 
-function fixedView(params) {
+// A fixed time, screenshots or benchmarks: a pinned view that live reports leave alone.
+export function fixedView(params) {
   return TIME_PARAMETER.test(params.get('time')) || params.get('shots') === '1' ||
     params.get('bench') === '1' || params.get('perf') === 'report';
 }

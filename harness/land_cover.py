@@ -257,8 +257,14 @@ def build_land_cover(context, buildings, geography):
     if context.config.get('airfield'):
         # Airfield surfaces and markings from OSM aeroway features (harness/airfield.py), ahead of every other cover.
         from .airfield import airfield_surfaces, holding_positions
-        holding = holding_positions(context) if context.config['airfield'].get('markings') else None
-        for feature_id, properties, projected, priority in airfield_surfaces(context, area_document(context), metres, holding):
+        markings = context.config['airfield'].get('markings')
+        holding = holding_positions(context) if markings else None
+        document = area_document(context)
+        features = None
+        if markings and context.config['airfield'].get('stands', True):
+            from .airfield_features import from_extract
+            features = from_extract(context, *document, metres)
+        for feature_id, properties, projected, priority in airfield_surfaces(context, document, metres, holding, features):
             clipped = _as_polygon(projected.intersection(window))
             if clipped is not None:
                 candidates.append((priority - 3, projected.area, feature_id, properties, clipped))

@@ -14,6 +14,8 @@ whether it was derived or configured, and how.
       "zoom": {"min_distance_m", "source"},          # optional "max_distance_m", "strategic_distance_m"
       "default_hour": "HH:MM", "default_hour_source": "...",
       "seasons": {"spring": "MM-DD", "summer": "MM-DD", "autumn": "MM-DD", "winter": "MM-DD"},  # optional
+      "weather": {"snow": {"provider": "synop" | "open-meteo", "url", "stations": ["WMO id", ...], "lat", "lon",
+                           "hours", "interval", "attribution", "source"}},  # optional
       "places": [{"id", "kind": "landmark" | "district", "name", "lon", "lat", "distance_m", "heading_deg",
                   "tilt_deg", "view"}],             # optional: what the game lists and searches, in order
       "origin": {"home": "derived" | "configured", ...}
@@ -348,6 +350,9 @@ def derive(scene, overrides=None, districts=None):
     if "seasons" in overrides:
         block["seasons"] = overrides["seasons"]
         origin["seasons"] = "configured"
+    if "weather" in overrides:
+        block["weather"] = overrides["weather"]
+        origin["weather"] = "configured"
     places, places_source = derive_places(scene, bounds["bbox"], home, overrides, districts or [])
     if places:
         block["places"] = places
@@ -381,6 +386,53 @@ def validate_seasons(starts):
     # Exactly one transition crosses New Year. All other starts must increase strictly.
     if sum(a >= b for a, b in zip(days, days[1:] + days[:1])) != 1:
         raise ValueError("experience.seasons must have distinct dates in seasonal order")
+
+
+SNOW_PROVIDERS = {
+    # Station observations through the edge adapter deploy/live-snow.js.
+    "synop": {"url", "stations"},
+    # Modelled snow depth for one point, asked by the browser (default point: the scene centre).
+    "open-meteo": {"url", "lat", "lon"},
+}
+
+
+def validate_weather(weather):
+    """A live snow provider (game/src/snow-report.js, docs/WEATHER.md). "synop" (the default) names the address of
+    the edge adapter and the stations in the order they are tried; "open-meteo" may name a point. Both may set the
+    hours a reading stays valid after its time and the polling interval."""
+    if not isinstance(weather, dict) or set(weather) - {"snow"}:
+        raise ValueError("experience.weather may only hold snow")
+    snow = weather.get("snow")
+    if snow is None:
+        return
+    if not isinstance(snow, dict):
+        raise ValueError("experience.weather.snow must be an object")
+    provider = snow.get("provider", "synop")
+    if provider not in SNOW_PROVIDERS:
+        raise ValueError("experience.weather.snow.provider must be one of " + ", ".join(sorted(SNOW_PROVIDERS)))
+    if "url" in snow or provider == "synop":
+        if not isinstance(snow.get("url"), str) or not snow["url"]:
+            raise ValueError("experience.weather.snow needs a url")
+    if provider == "synop":
+        stations = snow.get("stations")
+        if (
+            not isinstance(stations, list)
+            or not 1 <= len(stations) <= 8
+            or not all(isinstance(s, str) and re.fullmatch(r"\d{5}", s) for s in stations)
+        ):
+            raise ValueError("experience.weather.snow.stations must list one to eight five-digit WMO station numbers")
+    for key, low, high in (("lat", -90, 90), ("lon", -180, 180), ("hours", 1, 72), ("interval", 300, 86400)):
+        value = snow.get(key)
+        if value is not None and not (
+            isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+        ):
+            raise ValueError(f"experience.weather.snow.{key} must be a number from {low} to {high}")
+    if ("lat" in snow) != ("lon" in snow):
+        raise ValueError("experience.weather.snow needs both lat and lon, or neither")
+    allowed = SNOW_PROVIDERS[provider] | {"provider", "hours", "interval", "attribution", "source"}
+    unknown = set(snow) - allowed
+    if unknown:
+        raise ValueError(f"experience.weather.snow ({provider}): unknown " + ", ".join(sorted(unknown)))
 
 
 def validate(block, scene):
@@ -420,6 +472,8 @@ def validate(block, scene):
         warnings.append("no default hour (the scene has no clock); the game keeps the present time")
     if "seasons" in block:
         validate_seasons(block["seasons"])
+    if "weather" in block:
+        validate_weather(block["weather"])
     places = block.get("places")
     if places is not None:
         if not isinstance(places, list):
@@ -488,7 +542,7 @@ def command(args):
             raise ValueError(f"{path} has no experience block (run ./city municipal experience {args.area})")
         warnings = validate(block, scene)
         stale = {
-            k for k in ("home", "bounds", "zoom", "default_hour", "seasons", "places")
+            k for k in ("home", "bounds", "zoom", "default_hour", "seasons", "weather", "places")
             if block.get(k) != derived.get(k)
         }
         if stale:

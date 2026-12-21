@@ -50,6 +50,8 @@ test('patches use world metres on terrain and on roofs, including fade twins', (
   const shared = createSharedResources();
   for (const material of [ground, fadePartner(ground)]) {
     const {vertexShader, fragmentShader} = shaderFor(material);
+    assert.match(fragmentShader, /bool clearedApron/);
+    assert.match(ShaderChunk.lights_physical_fragment, /if \(clearedApron\) cover = 0.0/);
     assert.ok(vertexShader.includes('groundMetres = (modelMatrix * vec4(position, 1.0)).xz'));
     assert.match(fragmentShader, /#define SNOW_GROUND/);
   }
