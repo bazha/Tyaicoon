@@ -29,7 +29,7 @@ import {arrivalReservation,bodyFootprints,transitRig,limitTransitAdvances,reserv
 
 const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
-const LANE_OFFSET = 1.75;
+export const LANE_OFFSET = 1.75;
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 

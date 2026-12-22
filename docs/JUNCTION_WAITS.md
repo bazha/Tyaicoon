@@ -37,6 +37,18 @@ In the car bubble:
 - **When it may go.** It is let in only if its way through does not touch the way of a car already committed to the junction, or a car standing there. This looks at the junction in front of the car and no further. A committed car keeps its way claimed for 20 s of waiting, then only the ground it stands on.
 - **Narrow streets.** On a two-way street mapped narrower than two cars, each keeps 1 m from the middle.
 
+## Tram tracks
+
+A car does not stop on tram tracks and lets the tram pass (`traffic-tracks.js`). Where a lane crosses the path of the timetable's trams at more than 30 degrees, the car waits in front of the tracks while
+
+- a tram stands on them or will be there before the car has cleared them. There is no patience for trams: waiting longer does not give the car the right to go;
+- there is no room for the car behind them;
+- the next light, too close behind the tracks to wait at, is not green.
+
+Tracks too close together to stand between are crossed in one go. The same holds for a junction without a light right behind the tracks: the car takes its way through before it goes onto the tracks and keeps it until it is through. After 16 s of waiting the others are held back for up to 10 s so that the junction empties.
+
+Limits: only trams with `tram` as their mode and streets at ground level count. Where a street runs along the track, cars and trams share it as before. A long tram section cuts a tight curve and can still touch a car that waits in front of it.
+
 ## When they block one another all the same
 
 Every 2 s the cars that have stood for 15 s or more are searched for rings (`traffic-deadlock.js`). In a confirmed ring one car backs off at 0.5 m/s, at most 10 m, and lets another go:
