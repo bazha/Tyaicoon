@@ -139,6 +139,7 @@ export function createHud({data, params, element, controls, camera, canvas, mode
   share.setAttribute('aria-label', share.title);
   share.addEventListener('click', async () => {
     const url = currentUrl();
+    if (url.searchParams.get('intro') === '3') url.searchParams.delete('intro');  // a replay would drop the shared camera
     citySettings.prepareShare?.(url, document.body.dataset.night === '1');
     writeUrl(url);
     const result = await shareView({device: navigator, touch: touchFirst(), title: document.title, url: url.href, copy});

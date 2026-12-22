@@ -54,7 +54,7 @@ The [intro profile](../examples/harbor/intro.json) contains a title, local greet
 | `title_y`, `greeting_y`, `offset` | Place the lettering relative to the frame. Vertical positions start at the top. Horizontal offset is measured from the centre. See [the allowed ranges](../harness/opening_board.py). |
 | `absence_days` | Default 14. Set to 0 for every eligible visit. Multiple shots rotate between visits. |
 
-Use `?intro=3` to replay or `?intro=0` to bypass it. Tap, scroll or press a key to skip. Survey views, explicit camera links and reduced-motion preferences bypass the sequence. Check a narrow window, morning and evening, and a return visit. The player can enter the map if a selected tile does not arrive. For a full municipality the [opening tools](MUNICIPAL.md#choose-a-command) also support landmark scoring and a composition board.
+Use `?intro=3` to replay, also after a refresh, or `?intro=0` to bypass it. Tap, scroll or press a key to skip. Survey views, explicit camera links and reduced-motion preferences bypass the sequence. Check a narrow window, morning and evening, and a return visit. The player can enter the map if a selected tile does not arrive. For a full municipality the [opening tools](MUNICIPAL.md#choose-a-command) also support landmark scoring and a composition board.
 
 ## Credit people and sources
 

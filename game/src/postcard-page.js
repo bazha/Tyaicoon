@@ -4,11 +4,12 @@ import {buildingTime,clockFormatter} from './start-time.js';
 
 // First paint only. No imports from the 3D viewer in this inline module.
 export function selectPostcard(settings, params, {survey, reduced, last, index, now, travel}) {
-  if (!settings || survey || reduced || (travel && readTicket(params)) || params.has('cam') || params.has('bench') || params.get('perf') === 'report' ||
+  const replay = params.get('intro') === '3';
+  if (!settings || survey || reduced || (travel && readTicket(params)) || (params.has('cam') && !replay) || params.has('bench') || params.get('perf') === 'report' ||
       params.has('shots') || params.has('walk') || params.has('view') ||
       (params.has('scene') && params.get('scene') !== settings.scene) ||
-      (params.has('intro') && params.get('intro') !== '3')) return -1;
-  if (last > 0 && now-last < (settings.absence_days ?? 14)*86400000 && params.get('intro') !== '3') return -1;
+      (params.has('intro') && !replay)) return -1;
+  if (last > 0 && now-last < (settings.absence_days ?? 14)*86400000 && !replay) return -1;
   return last > 0 && Number.isInteger(index) && index >= 0 ? (index+1)%settings.shots.length : 0;
 }
 
@@ -65,6 +66,13 @@ export function paintPostcard(settings, page, profiles, travel=false) {
   const index = selectPostcard(settings,params,{travel,survey:!page.game, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
     last:previous?.last,index:previous?.index,now:Date.now()});
   if (index < 0) return;
+  // The viewer keeps its camera in the address, so refreshing a replay link (?intro=3) finds one there. The shot ends
+  // at the home view: drop the camera before the viewer reads it.
+  if (params.has('cam')) {
+    const url = new URL(location.href);
+    url.searchParams.delete('cam');
+    history.replaceState(history.state,'',url);
+  }
   // Fetch the same manifest the viewer will consume while its modules load.
   const link=document.createElement('link');
   link.rel='preload'; link.as='fetch'; link.crossOrigin='anonymous';
