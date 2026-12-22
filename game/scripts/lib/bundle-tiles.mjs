@@ -2,10 +2,11 @@
 // The leaf files of a bundle directory, single or in a tile pack (harness/tile_packs.py), for the Node scripts.
 import {closeSync, openSync, readFileSync, readSync} from 'node:fs';
 import {join} from 'node:path';
+import {parseTile} from '../../src/tile-file.js';
 
-// The parsed render file of a leaf entry (`field` 'file'), or its properties ('props').
-export function readTile(dir, entry, field = 'file') {
-  if (!entry.pack) return JSON.parse(readFileSync(join(dir, entry[field]), 'utf8'));
+// The bytes of a leaf entry's render file (`field` 'file'), or of its properties ('props').
+export function tileBytes(dir, entry, field = 'file') {
+  if (!entry.pack) return readFileSync(join(dir, entry[field]));
   const [pack, offset, length] = entry.pack[field];
   const bytes = Buffer.alloc(length), file = openSync(join(dir, pack), 'r');
   try {
@@ -18,5 +19,8 @@ export function readTile(dir, entry, field = 'file') {
   } finally {
     closeSync(file);
   }
-  return JSON.parse(bytes.toString('utf8'));
+  return bytes;
 }
+
+// The same file as a record.
+export const readTile = (dir, entry, field = 'file') => parseTile(tileBytes(dir, entry, field));

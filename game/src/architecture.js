@@ -5,6 +5,7 @@ import {surface, streetTexture} from './terrain-palette.js';
 import {entryIndexAt, entryTriangles} from './feature-ranges.js';
 import {LANDMARK_BASE_SHARE, LANDMARK_TIER_SIZES, tierOfSize, tieredEntryIndexAt, tieredEntryRange} from './landmark-tiers.js';
 import {meshElements, orientedSecondExtent, partElementSize} from './landmark-elements.js';
+import {meshArrays} from './mesh-arrays.js';
 
 // Selection tint. Must stay equal to the emissive colour the viewer used before materials were shared.
 export const LANDMARK_HIGHLIGHT_EMISSIVE = 0x1a2924;
@@ -62,16 +63,6 @@ export function setLandmarkHighlight(object, on) {
     object.material = object.userData.unhighlightedMaterial;
     delete object.userData.unhighlightedMaterial;
   }
-}
-
-// The vertices of a mesh part as x, y, z in a row, in doubles as the tile has them, and its triangles as three vertex numbers
-// in a row.
-function meshArrays({vertices, faces}) {
-  const xyz = new Float64Array(3 * vertices.length);
-  for (let i = 0; i < vertices.length; i++) { const p = vertices[i]; xyz[3 * i] = p[0]; xyz[3 * i + 1] = p[1]; xyz[3 * i + 2] = p[2]; }
-  const index = new (vertices.length > 65535 ? Uint32Array : Uint16Array)(3 * faces.length);
-  for (let t = 0; t < faces.length; t++) { const f = faces[t]; index[3 * t] = f[0]; index[3 * t + 1] = f[1]; index[3 * t + 2] = f[2]; }
-  return {xyz, index};
 }
 
 // Each assembled landmark has one draw call and one picking target. `mesh` is meshArrays(part) of a mesh part.

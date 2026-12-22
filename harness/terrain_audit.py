@@ -82,7 +82,10 @@ def audit(bundle, spacing=20.0):
             or terrain.get("rows", 0) < 2
             or terrain.get("columns", 0) < 2
             or len(terrain.get("elevations", [])) != terrain["rows"] * terrain["columns"]
-            or not all(isinstance(z, (int, float)) and math.isfinite(z) for z in terrain["elevations"])
+            or not all(
+                (z is None and terrain.get("absent")) or (isinstance(z, (int, float)) and math.isfinite(z))
+                for z in terrain["elevations"]
+            )
         ):
             raise ValueError(f"Invalid or missing terrain in tile {entry['file']}")
         patch = tile.get("terrain_detail_height")
@@ -125,7 +128,9 @@ def audit(bundle, spacing=20.0):
         cols = terrain["columns"]
         for r in range(terrain["rows"]):
             for c in range(cols):
-                nodes[(lattice["column"] + c, lattice["row"] + r)] = terrain["elevations"][r * cols + c]
+                height = terrain["elevations"][r * cols + c]
+                if height is not None:  # left out of this tile (tile_trim.py); its neighbours there have it
+                    nodes[(lattice["column"] + c, lattice["row"] + r)] = height
     jumps = []
     max_jump = 0.0
     for (i, j), height in nodes.items():

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Builds every HLOD parent of a bundle on the phone page and compares its cost with its level's envelope
-// (tiles.js PARENT_COST_BY_LEVEL). The ceiling is lifted so every parent may start; the
+// (tiles.js parentEnvelope). The ceiling is lifted so every parent may start; the
 // camera flies over each parent at a distance where its level is selected and waits until it is built.
 //
 //   node game/scripts/check-parent-costs.mjs --url "<preview URL>" [--levels 1,2] [--out parents.jsonl] [--limit N]
@@ -10,7 +10,7 @@
 // when a parent costs more than its envelope: the constants need measuring again (a new district, a new device).
 import {writeFileSync} from 'node:fs';
 import {launch, parseArgs} from './lib/browser.mjs';
-import {parentCostModel} from '../src/tiles.js';
+import {parentEnvelope} from '../src/tiles.js';
 
 const args = parseArgs(process.argv.slice(2), {levels: '1,2', limit: '9999'});
 if (!args.url) { console.error('--url is required'); process.exit(2); }
@@ -53,10 +53,10 @@ for (const level of String(args.levels).split(',').map(Number)) {
         if (w * h > (texture?.w ?? 0) * (texture?.h ?? 0)) texture = {w, h};
       } });
       return {state: r.state, leaves: r.entry.leaves?.length ?? 0, files: (r.entry.leaves ?? []).reduce((s, l) => s + (l.bytes ?? 0), 0),
-        bytes: r.peakBytes ?? r.bytes, resident: r.bytes, gpu: r.gpuBytes, heap: r.heapBytes, texture};
+        tileSize: window.__viewer.debug.streaming.sceneFrame?.tileSize, estimates: (r.entry.leaves ?? []).map(({bytes, memory_bytes}) => ({bytes, memory_bytes})), bytes: r.peakBytes ?? r.bytes, resident: r.bytes, gpu: r.gpuBytes, heap: r.heapBytes, texture};
     }, key);
     if (info.state !== 'built') continue;
-    const envelope = parentCostModel(level, info.files);
+    const envelope = parentEnvelope(level, info.estimates, info.tileSize);
     const row = {key, level, leaves: info.leaves, filesMB: MB(info.files), MB: MB(info.bytes), residentMB: MB(info.resident), gpuMB: MB(info.gpu), heapMB: MB(info.heap),
       texture: info.texture && `${info.texture.w}×${info.texture.h}`, textureMB: info.texture ? MB(info.texture.w * info.texture.h * 4 * 4 / 3) : 0,
       envelopeMB: MB(envelope), ratio: +(info.bytes / envelope).toFixed(2), seconds: (Date.now() - started) / 1000};

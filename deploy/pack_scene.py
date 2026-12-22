@@ -194,7 +194,7 @@ def pack_scene(source, target, *, transit_crossings=None, transit_bays=None, tra
                     if hashlib.sha256(data).hexdigest() != (images.get(name) or baked[name]):
                         raise ValueError(f"Content hash mismatch: {name}")
                 else:
-                    match = re.fullmatch(r"[a-z0-9-]+-([a-f0-9]{16})\.json", name)
+                    match = re.fullmatch(r"[a-z0-9-]+-([a-f0-9]{16})\.(?:json|ctb)", name)
                     if not match:
                         raise ValueError(f"Unexpected scene filename: {name}")
                     data = (source / name).read_bytes()

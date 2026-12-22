@@ -77,7 +77,10 @@ const maxEntry=12;
 // node. Carry the adjacent right-hand running position through the
 // short tip so opposing cars never both steer towards that node.
 const forkOffsets=new WeakMap();
+const narrowOffset=1;
 function drivingOffset(lane){
+  // Two cars 1.8 m wide cannot pass on a two-way street mapped narrower than that. They keep to their own edge.
+  if(lane.offsetM>0 && lane.offsetM<narrowOffset && !lane.siblings?.length)return narrowOffset;
   if(lane.offsetM!==0 || lane.length>8 || lane.siblings?.length || lane.shared)return lane.offsetM;
   if(forkOffsets.has(lane))return forkOffsets.get(lane);
   const a=lane.parts[0], b=lane.parts.at(-1);
@@ -135,6 +138,35 @@ function connector(old,lane){
     cx:2*(a.x-b.x)+ux+vx,cz:2*(a.z-b.z)+uz+vz};
   exits.set(lane,links);
   return links;
+}
+
+// How far before the end of `lane` a waiting car's front has to stay so that no other movement through the junction
+// sweeps over it. Static geometry, asked for once per lane: `movements` are the [from, to] pairs through its last
+// node. A movement that would still touch the car maxClear metres back is left out: no stop line helps there.
+const maxClear=12, typicalCar={length:4.8,width:1.9};
+export function clearOfMovements(lane,movements){
+  const paths=[];
+  for(const [from,to] of movements){
+    if(from===lane)continue;
+    const path=[],{entry,exit}=connector(from,to),level=grade(from);
+    if(!sameLevel(level,grade(lane)))continue;
+    const add=pose=>path.push({...pose,...level,...typicalCar});
+    for(let m=-entry;m<=exit;m+=.6)add(connectorPose(from,to,m));
+    for(let d=Math.min(6,from.length-entry);d>0;d-=1)add(sampleLane(from,from.length-entry-d,drivingOffset(from)));
+    for(let d=0;d<=6 && exit+d<=to.length;d+=1)add(sampleLane(to,exit+d,drivingOffset(to)));
+    paths.push(path);
+  }
+  let clear=0;
+  const reach=Math.min(maxClear,lane.length-typicalCar.length);
+  for(const path of paths){
+    let d=clear;
+    for(;d<=reach;d+=.5){
+      const pose=sampleLane(lane,lane.length-d-typicalCar.length/2,drivingOffset(lane)),body={...pose,...grade(lane),...typicalCar};
+      if(!path.some(p=>bodyOverlap(p,body,.1)>0))break;
+    }
+    if(d<=reach)clear=d;
+  }
+  return clear;
 }
 
 export function connectorExit(old,lane){return connector(old,lane).exit;}
@@ -328,7 +360,8 @@ export function approachConflict(car,time,advance,horizon,intents,heads,escape=t
   return Infinity;
 }
 
-export function crossingClaimBlocked(path,claims,occupiedBodies=false) {
+// `by`: a list that receives the id of the vehicle whose claim blocks the path (diagnostics).
+export function crossingClaimBlocked(path,claims,occupiedBodies=false,by=null) {
   const hits=claims.hits;
   for(const {body} of path){
     for(let i=0,n=claims.query(body);i<n;i++){
@@ -338,7 +371,7 @@ export function crossingClaimBlocked(path,claims,occupiedBodies=false) {
       if(body.lane===other.lane && body.dx*other.dx+body.dz*other.dz>.86)continue;
       const depth=bodyOverlap(body,other,.02);
       const initial=occupiedBodies || other.occupied?bodyOverlap(path[0].body,other,.02):0;
-      if(depth>initial+.001)return true;
+      if(depth>initial+.001){by?.push(other.id);return true;}
     }
   }
   return false;
@@ -436,8 +469,9 @@ export function sweptBusIndex(before,after,forecast=[]) {
 
 // Keep the physical test separate from the braking forecast. A future
 // envelope spanning several lanes can prevent both drivers from leaving.
+// `by`: a list that receives the ids of the cars that shorten the step (diagnostics).
 const privateEnd=scratchBody(), privateMiddle=scratchBody(), privateTrial=scratchBody();
-export function privateAdvance(car,d,time,bodies){
+export function privateAdvance(car,d,time,bodies,by=null){
   const remaining=car.lane.length-car.m;
   // The next turn is only known after admission. Stay on the first
   // half of a short link until its outgoing connector can be evaluated.
@@ -451,6 +485,7 @@ export function privateAdvance(car,d,time,bodies){
     if(other.lane===car.lane.id)continue;
     const midHit=half && bodyOverlap(half,other,0);
     if(!midHit && !bodyOverlap(end,other,0))continue;
+    by?.push(other.id);
     let lo=0,hi=midHit?d/2:d;
     for(let j=0;j<7;j++){
       const mid=(lo+hi)/2;

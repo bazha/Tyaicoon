@@ -42,6 +42,7 @@ A scene with a GTFS timetable can also show where the buses and trams really are
 - A new report does not move a vehicle at once. The drawn delay eases toward the new one at half a second per second, and a change of more than two minutes is applied at once.
 - Inspecting a vehicle shows the reported vehicle, the source and its delay ("2 min late", "matched by route", "delay reported by the operator" or "estimated from the position").
 - A selected vehicle shows `(live)` beside its next arrival while a report informs that time. The stop board marks each prediction separately, for example `00:12 (live, sched. 00:10)`, or `00:10 (live)` for a reported trip on time. A bus whose scheduled time has passed stays on the board while its predicted time is to come. Departures without a report are scheduled times, as before.
+- The next trip of a late vehicle waits for it. Where the timetable has GTFS blocks, a trip without a report of its own leaves at its scheduled departure or when the trip before it has finished, whichever is later. A layover absorbs the delay, and what is left passes on to the trips after it. The vehicle, the stop board and the lane simulation use the same delay. The inspection says that the vehicle is late on an earlier trip. A report for the trip itself wins, and the wait ends with the report behind it.
 
 An offline example is `game/tests/fixtures/live-night-line.json`: a fictional night line whose 23:50 trip runs past midnight, reported at 00:05 with the operator's delay and the trip's start.
 
@@ -109,7 +110,7 @@ Without the bubble (the older lane simulation), a delayed live vehicle is still 
 ## Limits
 
 - Without the car bubble, see above. The feed is off unless asked for (`?live=1`) or turned on per area (`onByDefault`).
-- The next trip of a late bus's block keeps its timetable: for a minute or two the block can show the late vehicle and its next departure at the same time.
+- The wait of a late vehicle's next trip has no turnaround time: the trip leaves as soon as the late one has finished. Without GTFS blocks in the timetable the next trip keeps its scheduled time.
 - Between reports a vehicle moves on its plan. It may dwell or move a little differently from the real one until the next report.
 - A trip outside the scene's service day cannot be drawn: a trip added on the day, or a timetable from another day type with only route matching. The viewer draws the vehicles it can match and says nothing about the rest.
 
@@ -145,8 +146,8 @@ when serving a cached packet. The usual live opt-in and repeatable capture rules
 
 When a shifted trip occupies a block, omit the unreported scheduled duplicate in
 both the street roster and the lane index. Keep separate reported runs and
-previous-day blocks distinct. This does not invent a departure prediction for
-the following trip. The vehicle card can show the observation time in the
+previous-day blocks distinct. The following trip leaves when the late one has
+finished, unless it has a report of its own. The vehicle card can show the observation time in the
 service zone. An expired report discards any eased delay before the next handover.
 
 ## Platform identity and clearance checks

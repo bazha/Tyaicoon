@@ -485,7 +485,8 @@ def build(config, scene_path, tiles, city, sources, cache):
                 tile = reader.json(entry)
                 check_pins(tile, unmatched, metric)
                 terrain = tile.get("terrain")
-                if terrain and None in terrain.get("elevations", []):
+                # A trimmed tile (tile_trim.py) leaves samples out only far from its square, where no anchor is.
+                if terrain and not terrain.get("absent") and None in terrain.get("elevations", []):
                     terrain = None
                 for pt in samples.get((entry["column"], entry["row"]), ()):
                     heights[pt] = terrain_at(terrain, *pt)

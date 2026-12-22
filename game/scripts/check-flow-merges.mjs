@@ -9,7 +9,8 @@ import {fileURLToPath} from 'node:url';
 // with their distances from the eye. For comparison, the same for host cars in frames no car merges into their host
 // (maxDropOther, stoppedDeadOther): a car also brakes hard behind its own lane's cars.
 // usage: node game/scripts/check-flow-merges.mjs <scene dir> <lon> <lat> [minutes=10] [game src]
-import {readFileSync, readdirSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
+import {readTile} from './lib/bundle-tiles.mjs';
 const [dir, lonS, latS, minutes = '10', srcArg] = process.argv.slice(2);
 const src = srcArg ?? fileURLToPath(new URL('../src', import.meta.url));
 const {trafficLanes, localTraffic, trafficClock} = await import(src + '/road-flow.js');
@@ -18,8 +19,8 @@ const [olon, olat] = scene.origin, mLon = 111320 * Math.cos(olat * Math.PI / 180
 const project = ([lon, lat]) => [(lon - olon) * mLon, (olat - lat) * mLat];
 const [ex, ez] = project([+lonS, +latS]);
 const keep = 2 * 1.4 * 1.1 * 1600, reach = 1600, features = [];
-for (const f of readdirSync(dir).filter(f => /^tile-.*\.json$/.test(f))) {
-  const t = JSON.parse(readFileSync(dir + '/' + f, 'utf8'));
+for (const entry of scene.tiles) {
+  const t = readTile(dir, entry);
   const [w, s, e, n] = t.bbox, [x0, z1] = project([w, s]), [x1, z0] = project([e, n]);
   if (Math.hypot(Math.max(x0 - ex, 0, ex - x1), Math.max(z0 - ez, 0, ez - z1)) > keep) continue;
   for (const g of t.geography ?? []) if (g.properties.kind === 'signal' || g.properties.motorDirections?.some(Boolean)) features.push(g);

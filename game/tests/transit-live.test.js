@@ -229,7 +229,8 @@ test('night line: the stop board shows the predicted time beside the scheduled o
   assert.equal(first.expected,'00:12');
   const {departureTime}=await import('../src/hud/transit-lookup.js');
   assert.equal(departureTime(first),'00:12 (live, sched. 00:10)');
-  assert.equal(departureTime(board.next[1]),'00:40','the next trip has no report: scheduled only');
+  // One vehicle runs both trips: it ends the first at 00:22 and leaves again then, 100 s after the 00:20:20 departure.
+  assert.equal(departureTime(board.next[1]),'00:42 (live, sched. 00:40)');
   // Without live delays the late bus has left the board.
   assert.equal(createTransitLookup(data).atStop(name,lon,lat,660,4,'n9-c').next[0].time,'00:40');
 });

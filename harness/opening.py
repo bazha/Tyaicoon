@@ -47,6 +47,7 @@ import numpy as np
 from .context import ROOT, write_json
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 from .tile_packs import Reader
+from .tile_trim import join
 
 VERSION = 1
 
@@ -108,6 +109,37 @@ class Tiles:
         c = min(t["columns"] - 1, max(0, round((lon - w) / (e - w) * (t["columns"] - 1))))
         r = min(t["rows"] - 1, max(0, round((n - lat) / (n - s) * (t["rows"] - 1))))  # row 0 is north
         return t["elevations"][r * t["columns"] + c]
+
+    def terrain(self, entry, box):
+        """The entry's terrain lattice around box. A trimmed tile (tile_trim.py) leaves out samples far from its square;
+        the tile they lie in has them. Where there is no tile, the sample to the west (or north) goes on."""
+        terrain = self.data(entry).get("terrain")
+        if not terrain:
+            return None
+        terrain = crop_lattice(terrain, box)
+        if terrain.pop("absent", None):
+            (w, s, e, n), columns, rows = terrain["bbox"], terrain["columns"], terrain["rows"]
+            values = terrain["elevations"]
+            for i, value in enumerate(values):
+                if value is None:
+                    r, c = divmod(i, columns)
+                    found = self.ground(w + (e - w) * c / (columns - 1), n - (n - s) * r / (rows - 1))
+                    near = values[i - 1] if c else values[i - columns] if r else None
+                    values[i] = found if found is not None else near
+        return terrain
+
+    def parcels(self, entry, box):
+        """The entry's land cover, whole inside box: what a trimmed tile left out of a parcel is in the tiles there."""
+        near = [t for t in self.entries if t is not entry and not (
+            t["bbox"][2] < box[0] or t["bbox"][0] > box[2] or t["bbox"][3] < box[1] or t["bbox"][1] > box[3])]
+        out = []
+        for parcel in self.data(entry).get("land_cover", []):
+            for other in near if "kept" in parcel else ():
+                for piece in self.data(other).get("land_cover", []):
+                    if piece["id"] == parcel["id"]:
+                        parcel = join(parcel, piece)
+            out.append({k: v for k, v in parcel.items() if k != "kept"})
+        return out
 
 
 def part_top(part):
@@ -832,7 +864,7 @@ def mini_tile(tiles, shot, spec, radius=170):
     tile = tiles.data(entry)
     dlat, dlon = radius / METRES_PER_DEGREE_LAT, radius / metres_per_degree_lon(lat)
     box = [lon - dlon, lat - dlat, lon + dlon, lat + dlat]
-    terrain = crop_lattice(tile["terrain"], box) if tile.get("terrain") else None
+    terrain = tiles.terrain(entry, box)
     tbox = terrain["bbox"] if terrain else box
     frame = Frame(lon, lat)
     specs = [a for a in tile.get("architecture", []) if math.hypot(*frame.xy(*a["origin"])) <= 90]
@@ -848,7 +880,7 @@ def mini_tile(tiles, shot, spec, radius=170):
         "geography": [
             f for f in tile.get("geography", []) if f.get("id") in targets or touches(f.get("geometry"), tbox)
         ],
-        "land_cover": [f for f in tile.get("land_cover", []) if touches(f.get("geometry"), tbox)],
+        "land_cover": [f for f in tiles.parcels(entry, tbox) if touches(f.get("geometry"), tbox)],
         "vegetation": [f for f in tile.get("vegetation", []) if touches(f.get("geometry"), tbox)],
         "street_lighting": [f for f in tile.get("street_lighting", []) if touches(f.get("geometry"), tbox)],
         "context": [],

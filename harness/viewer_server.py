@@ -20,10 +20,10 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 from .city_defaults import PREVIEW_HOME
 
-COMPRESSIBLE = {".json", ".js", ".mjs", ".css", ".html", ".svg", ".map"}
+COMPRESSIBLE = {".json", ".ctb", ".js", ".mjs", ".css", ".html", ".svg", ".map"}
 # Vite emits assets/<name>-<8 url-safe chars>.<ext>; the street atlas store() emits <prefix>-<16 hex>.json.
 VITE_HASHED = re.compile(r"^[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
-ATLAS_HASHED = re.compile(r"^[a-z0-9][a-z0-9-]*-[0-9a-f]{16}\.(json|bin)$")
+ATLAS_HASHED = re.compile(r"^[a-z0-9][a-z0-9-]*-[0-9a-f]{16}\.(json|bin|ctb)$")
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 

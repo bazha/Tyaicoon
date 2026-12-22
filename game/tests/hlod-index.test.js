@@ -5,7 +5,8 @@ import {expandIndexed} from '../src/geometry-optimize.js';
 import {indexOutput, transferables} from '../src/geometry.js';
 import {parentInfo} from '../src/hlod.js';
 import {parentOutput, encodeBaked, decodeBaked, firstDifference} from '../src/hlod-bake.js';
-import {tileInfo} from '../src/tile-build.js';
+import {makeParent, tileInfo} from '../src/tile-build.js';
+import {expandTerrain, heightReader, windowBytes} from '../src/terrain-blocks.js';
 import {lampAt, lampPosition} from '../src/lamp-transfer.js';
 
 // Fictional data only. A parent's output (built from its leaves' render files, or decoded from a baked file) is
@@ -210,6 +211,32 @@ test('runtime and baked coarse parents transfer exact heights and retain light a
     assert.deepEqual(lampPosition(slim.street_lighting, 0), lamp.geometry.coordinates);
     assert.deepEqual(lampAt(slim.street_lighting, 0), {...lamp, inspectionLeaf: '2,1'});
   }
+});
+
+test('a parent keeps the trimmed windows of its leaves as small as they are, and counts them', async () => {
+  // Four leaves, each with a street that stretches its window to 800 x 1200 samples, of which it needs two blocks.
+  const rows = 800, columns = 1200, across = columns / 16, [west, south] = lonLat(0, 2000), [east, north] = lonLat(2000, 0);
+  const cells = [[2, 2], [3, 2], [2, 3], [3, 3]], leaves = cells.map(([column, row], i) => {
+    const first = (Math.floor(rows * (row + .5) / 4 / 16)) * across + Math.floor(columns * (column + .5) / 4 / 16);
+    return {version: 3, column, row, bbox: [west, south, east, north], buildings: [], geography: [], context: [], street_lighting: [], architecture: [],
+      terrain: {bbox: [west, south, east, north], rows, columns, absent: rows * columns - 512, blocks: [first, 2, rows / 16 * across - first - 2], elevations: Array(512).fill(120 + i)}};
+  });
+  const spec = {level: 1, column: 1, row: 1}, info = parentInfo(tileInfo(manifest), {...spec, leaves});
+  const encoder = new TextEncoder(), buffers = leaves.map(leaf => encoder.encode(JSON.stringify(leaf)).buffer);
+  const built = await parentInWorker({urls: leaves.map(() => 'unused'), buffers, ...spec}, info);
+  const output = parentOutput(leaves.map(leaf => ({...leaf, terrain: expandTerrain(leaf.terrain)})), spec, info);
+  const {value: baked} = await decodeBaked(encodeBaked(output, {generator: 'gen', key: 'inputs', codecs: ['runs']}), {generator: 'gen', key: 'inputs'});
+  const window = 2 * 256 * 8 + rows / 16 * across * 4;
+  for (const slim of [built.slim, baked.slim]) {
+    assert.equal(slim.terrainMosaic.length, 4);
+    slim.terrainMosaic.forEach(({terrain}, i) => {
+      assert.equal(windowBytes(terrain), window);
+      assert.equal(heightReader(terrain)(rows - 1, columns - 1), heightReader(expandTerrain(leaves[i].terrain))(rows - 1, columns - 1));
+    });
+    const parent = makeParent({}, {...slim, ids: {}}, {}, info, {}, () => ({}));
+    assert.equal(parent.windowBytes, 4 * window);
+  }
+  assert.ok(4 * window < rows * columns * 8 / 50);
 });
 
 test('the tile worker answers with an indexed parent, built at runtime or decoded from a baked file', async () => {

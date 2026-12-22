@@ -130,7 +130,7 @@ def package(path, out, *, engine=False, facts=None):
         scene = dict(version=1, title=staged["title"], bbox=staged["bbox"])
         for section, features in sections.items():
             scene[section] = dict(features=list(features.values()))
-        validate_scene(scene)
+        validate_scene(scene, rounded=("land_cover",) if staged.get("binary_tiles") else ())
         (site / "preview.svg").write_text(draw(scene), encoding="utf-8")
         if engine:
             from .engine import compile_engine

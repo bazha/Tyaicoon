@@ -115,7 +115,7 @@ Keep mutable entry points fresh. A [Cloudflare `_headers` file](https://develope
   Cache-Control: public, max-age=31536000, immutable
 ```
 
-Use long immutable caching only where filenames change with content. [Tile packs](BUILD.md#fewer-files-to-publish) are named by their hash like the tiles. The rule matters more for them: the viewer lets go of a pack soon after use and relies on the HTTP cache when a later view needs another of its leaves. From the deployment project, run `npx wrangler dev` and check the local URL Wrangler prints. Once the owner has requested publication and the account, target and content are clear, [deploy with Wrangler](https://developers.cloudflare.com/workers/static-assets/get-started/) using `npx wrangler deploy`. Keep credentials in the host or CI secret store.
+Use long immutable caching only where filenames change with content. [Tile packs](BUILD.md#fewer-files-to-publish) are named by their hash like the tiles. The rule matters more for them: the viewer lets go of a pack soon after use and relies on the HTTP cache when a later view needs another of its leaves. A bundle of [binary tiles](TILE-FORMAT.md#serving) also needs a content type for `.ctb` files, or Cloudflare sends them uncompressed. From the deployment project, run `npx wrangler dev` and check the local URL Wrangler prints. Once the owner has requested publication and the account, target and content are clear, [deploy with Wrangler](https://developers.cloudflare.com/workers/static-assets/get-started/) using `npx wrangler deploy`. Keep credentials in the host or CI secret store.
 
 ## 4. Repeat releases safely
 

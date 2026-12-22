@@ -124,9 +124,10 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
   area=null,fetchImpl=globalThis.fetch?.bind(globalThis),now=()=>Date.now()}){
   const data=index.data,byBase=new Map(),byUndated=new Map(),byRoute=new Map(),nameModes=new Map(),byBlock=new Map();
   const add=(map,key,trip)=>{let list=map.get(key);if(!list)map.set(key,list=[]);list.push(trip);};
+  const blockOf=trip=>(String(trip[0]).startsWith(PREVIOUS)?PREVIOUS:'')+trip[6];
   for(const trip of data.trips){
     add(byBase,base(trip[0]),trip);add(byUndated,undated(trip[0]),trip);add(byRoute,trip[2]+' '+trip[1],trip);
-    if(trip.length>6)add(byBlock,(String(trip[0]).startsWith(PREVIOUS)?PREVIOUS:'')+trip[6],trip);
+    if(trip.length>6)add(byBlock,blockOf(trip),trip);
     if(!nameModes.has(trip[1]))nameModes.set(trip[1],new Set());
     nameModes.get(trip[1]).add(trip[2]);
   }
@@ -147,6 +148,9 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
   // with a matched vehicle is drawn from the vehicle; one with only a prediction runs at the predicted delay; a
   // cancelled one is not drawn (the operator says it does not run) and the stop board says so.
   let predicted=new Map();
+  // The later trips of a late vehicle's block that have no report of their own: trip id -> {trip, delay, from}. One
+  // vehicle runs the block, so the next trip leaves when the late one has finished (carryDelays).
+  let carried=new Map();
   const shown=new Map();  // trip id -> delay drawn now (it eases toward the matched delay)
   // Trips drawn on their timetable in the last roster: a first report for one of them eases in from no delay (a
   // handover), so a bus already on screen slows down or hurries instead of jumping, however large the delay.
@@ -196,7 +200,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       // (Vilnius: about a fifth of the reports). The other trips of the same GTFS block, run by the same vehicle,
       // are candidates too; the schedule nearest the report decides.
       let byId=named && [...new Set(named.flatMap(trip=>trip.length>6 ?
-        byBlock.get((String(trip[0]).startsWith(PREVIOUS)?PREVIOUS:'')+trip[6]) ?? [trip] : [trip]))];
+        byBlock.get(blockOf(trip)) ?? [trip] : [trip]))];
       // A reported trip start (seconds of the service day) picks the trip of the block that is under way. A vehicle that
       // has finished it (standing at the terminal) falls back to the rest of the block: its next trip.
       let hit=null;
@@ -292,6 +296,30 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       expires=Math.min(expires,(c.vehicle.time+stale)*1000);
     if(predicted.size && Number.isFinite(feed.tripsTime))expires=Math.min(expires,(feed.tripsTime+stale)*1000);
     modes=new Set([...matched.values(),...predicted.values()].map(c=>c.trip[2]));
+    carryDelays();
+  }
+  // Runs each reported block in order. A trip without its own delay leaves at its scheduled departure or when the trip
+  // before it has finished, whichever is later, so a layover absorbs the delay. It is never later than the trip before
+  // it: trips that overlap in the timetable itself add nothing. The pieces of one sliced trip have no layover between
+  // them. A cancelled trip is passed over.
+  function carryDelays(){
+    carried=new Map();
+    const blocks=new Set();
+    for(const c of [...matched.values(),...predicted.values()])if(c.trip.length>6 && c.delay>0)blocks.add(blockOf(c.trip));
+    for(const key of blocks){
+      let before=null;
+      for(const trip of [...byBlock.get(key)].sort((a,b)=>a[5][0]-b[5][0])){
+        const id=trip[0],p=predicted.get(id),own=matched.get(id)?.delay ?? p?.delay;
+        if(p?.cancelled && !matched.has(id))continue;
+        if(own!=null){before={trip,delay:own,from:id};continue;}
+        if(!before)continue;
+        const late=base(id)===base(before.trip[0]) ? before.delay :
+          Math.min(before.delay,before.trip[5].at(-1)+before.delay-trip[5][1]);
+        if(late<=0){before=null;continue;}
+        before={trip,delay:late,from:before.from};
+        carried.set(id,before);
+      }
+    }
   }
   function fresh(){
     if(!feed || !clock.live || !currentDay())return false;
@@ -310,6 +338,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
         else expires=Math.min(expires,end);
       }
       modes=new Set([...matched.values(),...predicted.values()].map(c=>c.trip[2]));
+      carryDelays();
     }
     const feedTime=Number.isFinite(feed.time)?feed.time*1000:feedAt;
     return at-Math.min(feedAt,feedTime+60_000)<stale*1000 && (matched.size>0 || predicted.size>0);
@@ -317,7 +346,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
   // The delay drawn for a trip at clock `time`: eases toward the matched delay at `catchUp` seconds per second, so a
   // new report slows or hurries a vehicle rather than moving it; a change of more than two minutes is taken at once.
   function delay(id,time){
-    const target=matched.get(id)?.delay ?? predicted.get(id)?.delay;
+    const target=matched.get(id)?.delay ?? predicted.get(id)?.delay ?? carried.get(id)?.delay;
     if(target==null){shown.delete(id);handover.delete(id);return null;}
     const step=lastClock==null?Infinity:Math.max(0,time-lastClock)*catchUp;
     let was=shown.get(id);
@@ -349,7 +378,7 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       const scheduled=new Set();
       for(const trip of roster){
         const id=trip[0],p=predicted.get(id);
-        if(matched.has(id) || p)continue;
+        if(matched.has(id) || p || carried.has(id))continue;
         if(!(hideUnreported && modes.has(trip[2]))){result.push({trip,time});scheduled.add(id);}
       }
       for(const [id,c] of matched){
@@ -360,32 +389,48 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
       // Predictions without a vehicle, including a late trip whose scheduled end has passed; not a cancelled one.
       for(const [id,p] of predicted){
         if(drawn.has(id) || p.cancelled)continue;
-        const trip=index.byId.get(id) ?? p.trip,d=p.delay==null ? 0 : delay(id,time),at=time-d;
+        const trip=index.byId.get(id) ?? p.trip,d=delay(id,time) ?? 0,at=time-d;
         if(at>=trip[5][0] && at<trip[5].at(-1))result.push({trip,time:at,live:{...p,predicted:true}});
       }
-      for(const id of shown.keys())if(!matched.has(id) && !predicted.has(id)){shown.delete(id);handover.delete(id);}
+      for(const [id,c] of carried){
+        if(predicted.has(id))continue;
+        const trip=index.byId.get(id) ?? c.trip,at=time-delay(id,time);
+        if(hideUnreported && modes.has(trip[2]))continue;
+        if(at>=trip[5][0] && at<trip[5].at(-1))result.push({trip,time:at,live:{...c,predicted:true}});
+      }
+      for(const id of shown.keys())if(!matched.has(id) && !predicted.has(id) && !carried.has(id)){shown.delete(id);handover.delete(id);}
       // While an earlier run still occupies its vehicle, omit the scheduled
       // duplicate at the next departure. Keep independently reported trips.
-      const occupied=new Set();
+      const occupied=new Map();
       for(const row of result)if(row.live && row.trip[6]!=null && row.time>=row.trip[5][0] &&
-          row.time<row.trip[5].at(-1) && Math.round(time-row.time))occupied.add(row.trip[6]);
+          row.time<row.trip[5].at(-1) && Math.round(time-row.time)){
+        const first=occupied.get(row.trip[6]);
+        if(!first || row.trip[5][0]<first[5][0])occupied.set(row.trip[6],row.trip);
+      }
       onSchedule=scheduled;
       lastClock=time;
       if(!occupied.size)return result;
       return result.filter(row=>{
-        if(row.live || !occupied.has(row.trip[6]))return true;
-        scheduled.delete(row.trip[0]);
+        const running=occupied.get(row.trip[6]);
+        if(row.live && !carried.has(row.trip[0]) || !running || running===row.trip)return true;
+        const id=row.trip[0];
+        scheduled.delete(id);
+        // Nobody sees a held trip, so it takes its whole delay at once and leaves from its first stop.
+        if(carried.has(id)){shown.set(id,predicted.get(id)?.delay ?? carried.get(id).delay);handover.delete(id);}
         return false;
       });
     },
     observedAt(id){
       if(!fresh())return null;
-      return matched.get(id)?.vehicle.time ?? (predicted.has(id)?feed.tripsTime:null) ?? null;
+      const from=carried.get(id)?.from ?? id;  // a carried delay is as old as the report it comes from
+      return matched.get(from)?.vehicle.time ?? (predicted.has(from)?feed.tripsTime:null) ?? null;
     },
     describe(id){
       const c=matched.get(id);
       if(!c){
-        const p=predicted.get(id);
+        const p=predicted.get(id),late=carried.get(id);
+        if(late)return {vehicle:null,delay:late.delay,reported:false,predicted:true,
+          text:'Expected '+(Math.round(late.delay/60) || 'less than 1')+' min late · its vehicle is late on an earlier trip'};
         if(!p)return null;
         const minutes=Math.round((p.delay??0)/60);
         return {vehicle:null,delay:p.delay,reported:true,predicted:true,cancelled:p.cancelled,
@@ -400,11 +445,14 @@ export function liveTransit({url,index,clock,interval=15000,stale=120,reach=60,w
     // The delay a trip is drawn at (eased, as in roster), or null without a fresh report: for the follow camera.
     shownDelay(id){return fresh() ? shown.get(id) ?? null : null;},
     // The live delay of a trip for predicted times (the stop board), or null: {delay, reported} while the feed is fresh.
+    // A trip that waits for its late vehicle has {reported: false, predicted: true}.
     // A trip update adds {cancelled} and {skipped: stop ids or sequences} and marks a delay without a vehicle {predicted}.
     delayOf(id){
       if(!fresh())return null;
       const c=matched.get(id),p=predicted.get(id);
       if(c)return {delay:c.delay,reported:Boolean(c.reported),...(p?.skipped.length ? {skipped:p.skipped} : {})};
+      const late=carried.get(id);
+      if(late)return {delay:late.delay,reported:false,predicted:true,...(p?.skipped.length ? {skipped:p.skipped} : {})};
       if(!p)return null;
       return {...(p.delay!=null ? {delay:p.delay} : {}),reported:true,predicted:true,
         ...(p.cancelled ? {cancelled:true} : {}),...(p.skipped.length ? {skipped:p.skipped} : {})};

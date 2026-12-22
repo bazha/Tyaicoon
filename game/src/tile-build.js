@@ -9,6 +9,8 @@ import {terrainBankMaterial, landCoverMaterial, landCoverGrain, terrainParcels, 
 import {paintPlaza} from './plaza-material.js';
 import {batchMesh, featureOutlineGeometries} from './building-fabric.js';
 import {pointInRings} from './hydrography.js';
+import {parseTile} from './tile-file.js';
+import {windowBytes} from './terrain-blocks.js';
 import {waterSurface} from './shoreline.js';
 import {entryIndexAt} from './feature-ranges.js';
 import {addWindowAttributes, nightLook, noteHousing} from './building-light.js';
@@ -677,6 +679,7 @@ function finishParent(result, computed, slim, info) {
     result.lightField = {...computed.lightField, rect: [x + result.group.position.x, z + result.group.position.z, w, d]};
   }
   result.pickable = false;
+  result.windowBytes = (slim.terrainMosaic ?? []).reduce((sum, {terrain}) => sum + windowBytes(terrain), 0);
   // What tile-lighting.js reads from a record's render data: the merged lamps and deck outlines.
   result.render = {street_lighting: slim.street_lighting, street_lighting_context: slim.street_lighting_context,
     geography: slim.deckOutlines, context: []};
@@ -891,7 +894,7 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
         await pause();
         if (job.signal?.aborted || disposed) throw abortError();
         const start = performance.now();
-        const render = JSON.parse(data.source);
+        const render = parseTile(data.source);
         data.source = null;
         if (performance.now() - start > 4) await pause();
         if (job.signal?.aborted || disposed) throw abortError();
@@ -984,8 +987,8 @@ export function createTileBuilder({manifest = {}, shared = createSharedResources
       }
     }
     if (!output) {
-      const children = await Promise.all(parent.urls.map(async url => packMember(url)
-        ? JSON.parse(new TextDecoder().decode(await fetchPacked(url, signal))) : (await fetch(url)).json()));
+      const children = await Promise.all(parent.urls.map(async url => parseTile(packMember(url)
+        ? await fetchPacked(url, signal) : await (await fetch(url)).arrayBuffer())));
       if (signal?.aborted) throw abortError();
       output = parentOutput(children, parent, info);
     }

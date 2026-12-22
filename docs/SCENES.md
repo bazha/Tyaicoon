@@ -69,7 +69,17 @@ for tile in manifest["tiles"]:
 
 Tile indices increase east and south from the manifest's `origin`. Read `tile_size_m` from the manifest. The default is 500 m. The examples use 125 m. An object's owner tile can contain geometry crossing its borders. Nearby roads may also be copied as context. Count owned records when calculating totals.
 
-A leaf with a `pack` entry (`{"file": [pack, offset, length], "props": [pack, offset, length]}`, from the area option [`tile_packs`](BUILD.md#fewer-files-to-publish)) has no files of its own. Its render and properties files are those byte ranges of two pack files. A pack is a JSON array of its members' files, and each member still matches the hash in its own name. `harness.tile_packs.Reader(folder).json(tile)` and `.json(tile, "props")` read either kind; `python -m harness.tile_packs unpack <folder>` turns a bundle back into single files.
+A tile entry's `memory_bytes` estimates what the tile costs a phone once it is built, in GPU buffers or heap, whichever is larger. The build counts the content of the tile, and what reading its file takes ([harness/tile_memory.py](../harness/tile_memory.py)): a trimmed or binary file can be far smaller than what it holds. The game uses it on phones to decide how many tiles may start at once, with a margin. For a bundle without it, the game goes by the size of the files as before.
+
+A leaf with a `pack` entry (`{"file": [pack, offset, length], "props": [pack, offset, length]}`, from the area option [`tile_packs`](BUILD.md#fewer-files-to-publish)) has no files of its own. Its render and properties files are those byte ranges of two pack files. A pack is a JSON array of its members' files, or a [binary pack](TILE-FORMAT.md#packs) of binary tiles, and each member still matches the hash in its own name. `harness.tile_packs.Reader(folder).json(tile)` and `.json(tile, "props")` read either kind; `python -m harness.tile_packs unpack <folder>` turns a bundle back into single files.
+
+<a id="trimmed-tiles"></a>
+**Trimmed tiles** (area option [`trim_tiles`](BUILD.md#smaller-tiles)) leave out what a tile cannot show. `harness.tile_files.load(path)` and `parseTile` in [tile-file.js](../game/src/tile-file.js) read them like any other tile. In the file:
+
+- A `land_cover` record with missing vertices has `kept`, one item per ring in order: `null` for a whole ring, else `[n, kept, left out, kept, ...]`, where `n` is the number of vertices of the whole ring and the rest are run lengths. The closing vertex is not counted. The ring still draws correctly inside the tile's square and the 100 m around it. The copies of a parcel in all tiles together have every vertex.
+- A `terrain` with missing samples has `absent`, their number, and `blocks`, run lengths over the window's blocks of 16 × 16 samples, row by row: absent, present, absent, ... `elevations` then has only the samples of the present blocks, in the usual row order. All ground within 80 m of the tile's square and of anything the tile draws is present.
+
+In a bundle with `binary_tiles` in its manifest the render files are [binary tiles](TILE-FORMAT.md), `.ctb`. `harness.tile_files.load(path)` reads either kind into the record above, so use it in place of `json.loads` for `tile["file"]`.
 
 For a lossless join of the supported feature collections, use `harness.scene_tiles.reassemble(folder)`. It returns the manifest, collections indexed by feature ID, and architecture indexed by target. Geometry and descriptive records can contain nested attributes, so a shallow dictionary update is insufficient.
 
@@ -77,7 +87,7 @@ A tile's render file carries the light rows it owns as `airfield_lights[]`, the 
 
 The collection check covers `buildings`, `geography`, `vegetation`, `land_cover`, `street_lighting`, `outdoor_advertising` and `business_signs`. Check other layers such as fountains separately in your application.
 
-`./city verify harbor-tiles` checks referenced tile and sidecar hashes. Adding `--against harbor` also compares the reconstructed feature collections and architecture with the original scene. This check covers the feature split. It does not certify external measurements, legal rights, rendering quality or byte equality of the two scene formats.
+`./city verify harbor-tiles` checks referenced tile and sidecar hashes. Adding `--against harbor` also compares the reconstructed feature collections and architecture with the original scene; binary tiles are compared with the scene rounded to their units. This check covers the feature split. It does not certify external measurements, legal rights, rendering quality or byte equality of the two scene formats.
 
 ### Profiled rivers and short road seams
 

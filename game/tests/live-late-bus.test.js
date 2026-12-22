@@ -184,3 +184,90 @@ test('the reported arrival is on the clock, with the scheduled arrival kept', ()
   // Without a live offset nothing changes.
   assert.deepEqual(transitStateWithTraffic(index, trip, T + 80, null), index.state(trip, T + 80));
 });
+
+// One vehicle on block 7: out from A to C from 10:00:10 to 10:03:30, a 40 s layover, then the next trip from A at
+// 10:04:10, and a third at 10:12. It is reported two minutes late, so the first trip ends at 10:05:30, after the second should have left.
+const duty = (id, start, block = '7') => ['run' + id, '9', 'bus', 'East', 0, [0, 10, 90, 120, 200, 210].map(t => T + start + t), block];
+async function lateBlock({trips = [duty(1, 0), duty(2, 250 - 10), duty(3, 720)], updates = [{trip: 'run1', delay: 120}], vehicles = [], ...options} = {}) {
+  const {liveTransit} = await import('../src/transit-live.js');
+  const data = {...service(), trips}, index = serviceIndex(data, null, models);
+  const clock = {live: true, at: T + 200, seconds() { return this.at; }, date: () => date};
+  const now = () => 1e9 + clock.at * 1000;
+  const live = liveTransit({url: '/feed', index, clock, now, stale: 1e4, ...options,
+    fetchImpl: async () => Response.json({version: 1, time: now() / 1000, tripsTime: now() / 1000, vehicles, trips: updates})});
+  await live.poll();
+  const at = t => { clock.at = T + t; return live.roster(index.active(clock.at), clock.at) ?? index.active(clock.at).map(trip => ({trip, time: clock.at})); };
+  return {data, index, live, clock, at};
+}
+
+test('the next trip of a late bus waits until the current one has finished: one bus, and the board agrees', async () => {
+  const {createTransitLookup, departureTime} = await import('../src/hud/transit-lookup.js');
+  const {data, index, live, at} = await lateBlock();
+  const board = createTransitLookup(data), departures = t => board.atStop('A', ...xy(-800, 0), T + t, 4, 'A', id => live.delayOf(id)).next;
+  // 10:04:10 + 80 s: when the late trip has finished.
+  assert.equal(live.delayOf('run2').delay, 80);
+  assert.equal(live.delayOf('run3'), null, 'the long layover absorbs the rest');
+  assert.match(live.describe('run2').text, /1 min late · its vehicle is late on an earlier trip/);
+  let left = null;
+  for (let t = 200; t < 530; t++) {
+    const rows = at(t);
+    assert.deepEqual(rows.map(r => r.trip[0]), [t < 330 ? 'run1' : 'run2'], `one bus at ${t}`);
+    // The lane simulation, given the same delays, runs the same trip.
+    const delays = new Map(rows.map(r => [r.trip[0], Math.round(T + t - r.time)]).filter(([, d]) => d));
+    assert.deepEqual(liveShiftedIndex(index, delays).active(T + t).map(r => r[0]), rows.map(r => r.trip[0]));
+    const {meter} = index.state(rows[0].trip, rows[0].time);
+    if (t === 330) assert.equal(meter, 0, 'the next trip starts at its first stop, not part of the way along');
+    if (t >= 330 && left == null && meter > 0) left = t;
+  }
+  assert.ok(left > 330 && left <= 332, `it leaves A when the late trip has finished (${left})`);
+  assert.equal(departures(300)[0].tripId, 'run2');
+  assert.equal(departures(300)[0].expectedSeconds, T + 330);
+  assert.equal(departureTime(departures(300)[0]), '10:05 (live, sched. 10:04)');
+  assert.equal(departureTime(departures(300)[1]), '10:12');
+});
+
+test('only a late trip holds its own block, and a report for the next trip wins', async () => {
+  const other = duty(4, 240, '8');
+  // On time, or late by less than the layover: the timetable.
+  for (const delay of [-60, 0, 40]) assert.equal((await lateBlock({updates: [{trip: 'run1', delay}]})).live.delayOf('run2'), null);
+  assert.equal((await lateBlock({trips: [duty(1, 0), duty(2, 240), other]})).live.delayOf('run4'), null);
+  // Its own delay, and then the third trip follows from that.
+  const own = await lateBlock({trips: [duty(1, 0), duty(2, 240), duty(3, 480)], updates: [{trip: 'run1', delay: 120}, {trip: 'run2', delay: 90}]});
+  assert.deepEqual([own.live.delayOf('run2').delay, own.live.delayOf('run2').reported, own.live.delayOf('run3').delay], [90, true, 50]);
+  // A cancelled trip is passed over: the third waits for the first.
+  const cancelled = await lateBlock({trips: [duty(1, 0), duty(2, 240), duty(3, 300)], updates: [{trip: 'run1', delay: 120}, {trip: 'run2', cancelled: true}]});
+  assert.equal(cancelled.live.delayOf('run2').cancelled, true);
+  assert.equal(cancelled.live.delayOf('run3').delay, 20);
+  // Trips that overlap in the timetable shift together. The pieces of one trip keep its whole delay.
+  assert.equal((await lateBlock({trips: [duty(1, 0), duty(2, 100)], updates: [{trip: 'run1', delay: 30}]})).live.delayOf('run2').delay, 30);
+  const pieces = await lateBlock({trips: [duty('1#0', 0), duty('1#1', 300)], updates: [], vehicles: [{id: 'v', trip: 'run1', lat: 0, lon: xy(200, 0)[0]}]});
+  assert.ok(Math.abs(pieces.live.delayOf('run1#0').delay - 60) < 5);
+  assert.equal(pieces.live.delayOf('run1#1').delay, pieces.live.delayOf('run1#0').delay);
+});
+
+test('the wait ends with the report behind it', async () => {
+  const {live, clock, at} = await lateBlock({stale: 60});
+  assert.equal(live.delayOf('run2').delay, 80);
+  clock.at = T + 261;
+  assert.equal(live.delayOf('run2'), null);
+  assert.deepEqual(at(262).map(r => r.trip[0]), ['run2'], 'back on the timetable');
+});
+
+test('a late trip and a next trip with a skipped stop are still one bus', async () => {
+  const {live, at} = await lateBlock({updates: [{trip: 'run1', delay: 120}, {trip: 'run2', skipped: ['B']}]});
+  assert.deepEqual(live.delayOf('run2'), {delay: 80, reported: false, predicted: true, skipped: ['B']});
+  assert.deepEqual(at(300).map(r => r.trip[0]), ['run1']);
+  assert.deepEqual(at(331).map(r => [r.trip[0], T + 331 - r.time]), [['run2', 80]]);
+});
+
+test('a first report that comes after the next trip was drawn: it still starts at its first stop', async () => {
+  const updates = [], {index, live, at} = await lateBlock({updates});
+  assert.deepEqual(at(259).map(r => r.trip[0]), ['run2'], 'on its timetable');
+  updates.push({trip: 'run1', delay: 120});
+  at(260); await live.poll();
+  for (let t = 260; t < 330; t++) assert.deepEqual(at(t).map(r => r.trip[0]), ['run1'], `one bus at ${t}`);
+  const [row] = at(330);
+  assert.equal(row.trip[0], 'run2');
+  assert.equal(T + 330 - row.time, live.delayOf('run2').delay, 'drawn as late as the board says');
+  assert.equal(index.state(row.trip, row.time).meter, 0, 'at its first stop');
+});

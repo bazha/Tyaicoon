@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tile packs (harness/tile_packs.py): leaves without buildings can be stored several to a file, a JSON array whose
-// items are the members' files byte for byte. An entry with `pack: {file: [pack, offset, length], props: [pack,
+// items are the members' files byte for byte, or, for binary tiles (tile-binary.js), a short head and those files. An entry with `pack: {file: [pack, offset, length], props: [pack,
 // offset, length]}` names its render and properties files by the pack's URL and a fragment,
 // `pack-….json#bytes=offset,length`, so every cache, queue and worker message keyed by a tile URL keeps working
 // unchanged. Entries without `pack` never come here.

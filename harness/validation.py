@@ -9,10 +9,15 @@ from pathlib import Path
 from shapely.geometry import shape
 
 from .scene_tiles import FEATURE_SECTIONS, ROW_LAYERS, merge_tile
+from .tile_binary import quantise_feature, quantise_spec, valid_area
+from .tile_files import SUFFIXES, loads
 from .tile_packs import Reader, is_packed, verify as verify_packs
+from .tile_trim import piece_of
 
 
-def validate_scene(scene, *, check_json=True):
+def validate_scene(scene, *, check_json=True, rounded=()):
+    """`rounded`: sections read back from binary tiles. On their grid (tile_binary.py) the neck of an area can close, so there
+    it may touch or cross itself by a step."""
     if scene.get("version") != 1:
         raise ValueError("Expected a version 1 scene")
     for section in FEATURE_SECTIONS:
@@ -23,6 +28,8 @@ def validate_scene(scene, *, check_json=True):
                 raise ValueError(f"Missing or duplicate feature ID in {section}: {f.get('id')}")
             ids.add(f["id"])
             geom = shape(f["geometry"])
+            if section in rounded:
+                geom = valid_area(geom)
             if geom.is_empty or not geom.is_valid or any(not math.isfinite(x) for x in geom.bounds):
                 raise ValueError(f"Invalid geometry for {f['id']}")
             if section == "buildings":
@@ -70,20 +77,20 @@ def validate_airfield(scene):
 
 
 def checked_bytes(directory, name, sha=None):
-    if not name or Path(name).name != name or not name.endswith(".json"):
+    if not name or Path(name).name != name or not name.endswith(SUFFIXES):
         raise ValueError(f"Invalid bundle filename: {name}")
     path = Path(directory) / name
     if path.is_symlink():
         raise ValueError(f"Unexpected symlink: {name}")
     raw = path.read_bytes()
     actual = hashlib.sha256(raw).hexdigest()
-    if (sha is not None and actual != sha) or (sha is None and not name.endswith(f"-{actual[:16]}.json")):
+    if (sha is not None and actual != sha) or (sha is None and not Path(name).stem.endswith(f"-{actual[:16]}")):
         raise ValueError(f"Checksum mismatch: {name}")
     return raw
 
 
 def checked_file(directory, name, sha=None):
-    return json.loads(checked_bytes(directory, name, sha))
+    return loads(checked_bytes(directory, name, sha))
 
 
 def verify(directory, original=None):
@@ -150,13 +157,20 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
             # A feature (e.g. land cover) can occur in both a new and a reused tile.
             # Always compare new copies, even if a previous tile also covers the ID.
             covered = receipts.covered[name] if receipts else set()
-            if actual.keys() | covered != expected.keys() or any(
-                value != expected[key] for key, value in actual.items()
-            ):
+
+            def same(key, value):
+                # The new copies of a trimmed parcel are pieces of it. Without a reused tile they make the whole.
+                return piece_of(value, expected[key]) if "kept" in value and key in covered else value == expected[key]
+
+            if actual.keys() | covered != expected.keys() or not all(same(*item) for item in actual.items()):
                 raise ValueError(f"Tile round trip changed {name}")
 
+        # Binary tiles (tile_binary.py) give back the source rounded to their units, exactly.
+        units = (data.get("binary_tiles") or {}).get("mesh_units_per_m")
         for name in FEATURE_SECTIONS:
-            compare(name, {f["id"]: f for f in original.get(name, {}).get("features", [])}, sections[name])
-        compare("architecture", {r["target"]: r for r in original.get("architecture", [])}, architecture)
+            features = original.get(name, {}).get("features", [])
+            compare(name, {f["id"]: quantise_feature(name, f) if units else f for f in features}, sections[name])
+        models = original.get("architecture", [])
+        compare("architecture", {r["target"]: quantise_spec(r, units) if units else r for r in models}, architecture)
         for name in ROW_LAYERS:
             compare(name, {row[0]: row for row in (original.get(name) or {}).get("rows", [])}, rows.get(name, {}))

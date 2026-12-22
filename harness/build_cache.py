@@ -95,10 +95,12 @@ class TileWriter:
         self.pending = deque()
         self.pool = None
         self.shared = shared
+        self.ground = self.binary = None
 
-    def start(self, origin, size):
+    def start(self, origin, size, ground=None, trim=False, binary=None):
+        self.ground, self.binary = ground, binary
         if self.root:
-            self.key = fingerprint([origin, size, self.shared])
+            self.key = fingerprint([origin, size, self.shared, trim, binary])
             self.previous = load(self.root / "tiles", self.key) or {}
 
     def reuse(self, cell, tile, terrain):
@@ -110,6 +112,8 @@ class TileWriter:
             [cell, tile["architecture"], tile["props"]["architecture"], tile["bounds"], terrain]
             + ([tile["lights"]] if tile.get("lights") else [])
             + ([tile["objects"]] if tile.get("objects") else [])
+            # Which vertices of a trimmed parcel a tile keeps depends on the other tiles too.
+            + ([kept] if (kept := [f["kept"] for f in tile["render"].get("land_cover", ()) if "kept" in f]) else [])
         )
         self.keys[cell] = key
         if record := self.previous.get(key):
@@ -140,7 +144,7 @@ class TileWriter:
         if self.pool is None and self.workers > 1 and self.misses >= 32:
             self.pool = ThreadPoolExecutor(max_workers=self.workers)
         self.misses += 1
-        args = self.directory, cell, row, render, props
+        args = self.directory, cell, row, render, props, self.ground, self.binary
         if self.pool is None:
             self._record(cell, store_pair(*args))
         else:

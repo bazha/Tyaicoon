@@ -127,13 +127,13 @@ function demoSite() {
       run('package',id,'--out',join(temp,'site'));
       server.middlewares.use('/generated/', (req,res) => {
         const path = req.url.split('?')[0];
-        if (!/^\/?[a-z0-9-]+-tiles\/(facts\/)?[a-z0-9-]+\.json$/.test(path)) {
+        if (!/^\/?[a-z0-9-]+-tiles\/(facts\/)?[a-z0-9-]+\.(json|ctb)$/.test(path)) {
           res.writeHead(404).end();
           return;
         }
         const file = join(temp,'site','generated',path);
         if (!statSync(file,{throwIfNoEntry:false})?.isFile()) return res.writeHead(404).end();
-        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+        res.writeHead(200,{'Content-Type':path.endsWith('.json') ? 'application/json' : 'application/octet-stream','Cache-Control':'no-store'});
         createReadStream(file).pipe(res);
       });
     },

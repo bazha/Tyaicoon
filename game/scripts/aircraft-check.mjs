@@ -24,7 +24,7 @@ const watch = page => {
   page.on('response', r => {if (r.status() >= 400) errors.push(r.url() + ': ' + r.status());});
   return page.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin || /(?:scene(?:-[^/]*)?\.json|\/[^/]*-tiles\/|\/tile-[^/]*\.(?:json|bin))/i.test(url.pathname)) {
+    if (url.origin !== origin || /(?:scene(?:-[^/]*)?\.json|\/[^/]*-tiles\/|\/tile-[^/]*\.(?:json|bin|ctb))/i.test(url.pathname)) {
       errors.push('Unexpected request: ' + url.href);
       return route.abort();
     }

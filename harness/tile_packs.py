@@ -14,7 +14,9 @@ follow the Z-order curve, so the packs of a split block are compact squares, and
 (2 x 2, 4 x 4) are next to each other.
 
 A pack is a JSON array whose items are its members' files byte for byte. The render files and the properties files of
-the same leaves go to two packs: a view needs only the first, the second is read when something is selected. Each leaf
+the same leaves go to two packs: a view needs only the first, the second is read when something is selected. The render
+pack of binary tiles (tile_binary.py) is `pack-….ctb`: eight bytes (`CTPK`, version 1, three zeros), then its members'
+files with nothing between them. A pack never mixes the two forms. Each leaf
 keeps its names in the manifest (`file`, `props`, still named by their SHA-256), and gains
 `pack: {file: [pack, offset, length], props: [pack, offset, length]}`, where its two files are now. The browser fetches a pack once and slices the members out (game/src/tile-pack.js); a checker hashes the slices
 exactly as it hashes single files. Leaves with buildings or architecture stay single files, so the detailed town
@@ -32,9 +34,11 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from . import tile_files
 from .context import write_bytes, write_json
 
-PACK_NAME = re.compile(r"^pack-(-?\d+--?\d+-)?[0-9a-f]{16}\.json$")
+PACK_NAME = re.compile(r"^pack-(-?\d+--?\d+-)?[0-9a-f]{16}\.(json|ctb)$")
+BINARY_HEAD = b"CTPK\x01\0\0\0"
 DEFAULT_BLOCK = 4
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024  # a larger cap saves few files at 125 m tiles and costs a view of one leaf more
 FIELDS = ("file", "props")  # the two files of a leaf: their names in its manifest entry and their places in `pack`
@@ -69,7 +73,12 @@ def plain(entry):
 
 
 def _name_ok(name):
-    return bool(name) and Path(name).name == name and name.endswith(".json")
+    return bool(name) and Path(name).name == name and name.endswith(tile_files.SUFFIXES)
+
+
+def _frame(name):
+    """What a pack has before, between and after its members, by its own or a member's file name."""
+    return (b"[", b",", b"]") if name.endswith(tile_files.JSON_SUFFIX) else (BINARY_HEAD, b"", b"")
 
 
 def _read(directory, name):
@@ -82,7 +91,7 @@ def _read(directory, name):
 
 
 def _checked(data, name, where=""):
-    if not name.endswith(f"-{hashlib.sha256(data).hexdigest()[:16]}.json"):
+    if not Path(name).stem.endswith(f"-{hashlib.sha256(data).hexdigest()[:16]}"):
         raise ValueError(f"Checksum mismatch: {name}{where}")
     return data
 
@@ -126,7 +135,7 @@ class Reader:
         return _checked(self.last[field][1][offset:offset + length], name, f" in {pack}")
 
     def json(self, entry, field="file"):
-        return json.loads(self.bytes(entry, field))
+        return tile_files.loads(self.bytes(entry, field))
 
 
 def pack_names(manifest):
@@ -162,7 +171,7 @@ def pack(directory, option, check=None):
     blocks = defaultdict(list)
     for entry in manifest["tiles"]:
         if plain(entry):
-            blocks[(entry["column"] // block, entry["row"] // block)].append(entry)
+            blocks[(entry["row"] // block, entry["column"] // block, Path(entry["file"]).suffix)].append(entry)
     report = dict(packs=0, tiles=0, plain=sum(map(len, blocks.values())), oversized=0,
                   files_before=2 * len(manifest["tiles"]), bytes=[])
     removed, written = set(), set()
@@ -184,7 +193,7 @@ def pack(directory, option, check=None):
     for name in removed - single:
         (directory / name).unlink(missing_ok=True)
     # Packs of an earlier run that was interrupted before it published its manifest.
-    for path in directory.glob("pack-*.json"):
+    for path in directory.glob("pack-*"):
         if PACK_NAME.match(path.name) and path.name not in written:
             path.unlink()
     return report
@@ -199,19 +208,23 @@ def _write_packs(directory, blocks, block, max_bytes, report, removed, written):
             _write(directory, chunk, report, written)
             removed.update(entry[field] for entry, _ in chunk for field in FIELDS)
 
-    for _, members in sorted(blocks.items(), key=lambda item: (item[0][1], item[0][0])):
+    for _, members in sorted(blocks.items()):
         members.sort(key=lambda entry: _z_order(entry, block))
-        chunk, sizes = [], [1, 1]  # the opening brackets; every file is followed by a separator or the closing one
+        # With every file goes one separator; the closing bracket takes the place of the last.
+        frames = [_frame(members[0][field]) for field in FIELDS]
+        empty = [len(head) + len(tail) - len(between) for head, between, tail in frames]
+        chunk, sizes = [], empty
         for entry in members:
             files = [_checked(_read(directory, entry[field]), entry[field]) for field in FIELDS]
-            if any(len(data) + 2 > max_bytes for data in files):
+            added = [len(data) + len(between) for data, (_, between, _) in zip(files, frames)]
+            if any(size + more > max_bytes for size, more in zip(empty, added)):
                 report["oversized"] += 1
                 continue
-            if any(size + len(data) + 1 > max_bytes for size, data in zip(sizes, files)):
+            if any(size + more > max_bytes for size, more in zip(sizes, added)):
                 flush(chunk)
-                chunk, sizes = [], [1, 1]
+                chunk, sizes = [], empty
             chunk.append((entry, files))
-            sizes = [size + len(data) + 1 for size, data in zip(sizes, files)]
+            sizes = [size + more for size, more in zip(sizes, added)]
         flush(chunk)
 
 
@@ -231,23 +244,24 @@ def _write(directory, chunk, report, written):
     for entry, _ in chunk:
         entry["pack"] = {}
     for index, field in enumerate(FIELDS):
-        raw = b"[" + b",".join(files[index] for _, files in chunk) + b"]"
-        name = f"pack-{column}-{row}-{hashlib.sha256(raw).hexdigest()[:16]}.json"
+        head, between, tail = _frame(chunk[0][0][field])
+        raw = head + between.join(files[index] for _, files in chunk) + tail
+        name = f"pack-{column}-{row}-{hashlib.sha256(raw).hexdigest()[:16]}{Path(chunk[0][0][field]).suffix}"
         report["packs"] += name not in written
         written.add(name)
         write_bytes(Path(directory) / name, raw)
-        offset = 1
+        offset = len(head)
         for entry, files in chunk:
             entry["pack"][field] = [name, offset, len(files[index])]
-            offset += len(files[index]) + 1
+            offset += len(files[index]) + len(between)
         if field == "file":
             report["bytes"].append(len(raw))
     report["tiles"] += len(chunk)
 
 
 def verify(directory, manifest):
-    """Every packed file's bytes match its name, every pack its own name, and a pack is exactly `[` its listed
-    members joined by `,` `]`, nothing else. Returns the number of member files checked."""
+    """Every packed file's bytes match its name, every pack its own name, and a pack is exactly its listed members in
+    their frame (`_frame`), nothing else. Returns the number of member files checked."""
     directory = Path(directory)
     members = defaultdict(list)
     for entry in manifest["tiles"]:
@@ -259,12 +273,13 @@ def verify(directory, manifest):
                 members[pack, field].append((offset, length, entry[field]))
     for (pack, _), spans in members.items():
         raw, end = _checked_pack(directory, pack), 0
+        head, between, tail = _frame(pack)
         for offset, length, name in sorted(spans):
             _checked(raw[offset:offset + length], name, f" in {pack}")
-            if raw[end:offset] != (b"[" if end == 0 else b","):
+            if raw[end:offset] != (between if end else head):
                 raise ValueError(f"{pack} holds bytes the manifest does not list")
             end = offset + length
-        if raw[end:] != b"]":
+        if raw[end:] != tail:
             raise ValueError(f"{pack} holds bytes the manifest does not list")
     return sum(map(len, members.values()))
 
@@ -298,15 +313,15 @@ def unpack(directory):
 
 
 def render_files(directory):
-    """The render records of every leaf of a bundle directory: its single tile-*.json files, then its packed
+    """The render records of every leaf of a bundle directory: its single tile files, then its packed
     members (for tools that glob the tile files)."""
     directory = Path(directory)
     path = directory / "scene.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     packed = {entry["file"]: entry for entry in manifest.get("tiles", ()) if entry.get("pack")}
-    for path in sorted(directory.glob("tile-*.json")):
+    for path in tile_files.render_paths(directory):
         if path.name not in packed:  # a single file left by an interrupted run
-            yield json.loads(path.read_text())
+            yield tile_files.load(path)
     reader = Reader(directory)
     for entry in packed.values():
         yield reader.json(entry)
