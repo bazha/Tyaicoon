@@ -11,16 +11,16 @@ const lane = (id, from, to, s, e) => ({id, way: 1, from, to, coordinates: [xy(..
 const network = {version: 1, bbox: [-.01, -.01, .01, .01], lanes: [lane('west', 1, 2, [-300, 0], [0, 0]), lane('east', 2, 3, [0, 0], [300, 0])],
   movements: [{from: 'west', to: 'east', turn: 'through'}], crossings: [], turnRestrictions: [], platforms: [], controls: [], signalPlans: {}};
 // The timetable's line is 1.75 m to the left of the tram. One tram south every 90 s, 400 m in 40 s.
-const line = [[...xy(TRACK + 1.75, -200), 0], [...xy(TRACK + 1.75, 200), 400]];
-const service = mode => ({version: 1, date, stops: {n: ['North', ...xy(TRACK, -200)], s: ['South', ...xy(TRACK, 200)]}, routes: {}, shapes: {line},
+const line = track => [[...xy(track + 1.75, -200), 0], [...xy(track + 1.75, 200), 400]];
+const service = (mode, track = TRACK) => ({version: 1, date, stops: {n: ['North', ...xy(track, -200)], s: ['South', ...xy(track, 200)]}, routes: {}, shapes: {line: line(track)},
   patterns: [{shape: 'line', stops: ['n', 's'], matches: [[0, 0], [400, 0]]}],
   trips: Array.from({length: 9}, (_, i) => ['trip' + i, '1', mode, 'South', 0, [START - 60 + i * 90, START - 60 + i * 90, START - 20 + i * 90, START - 20 + i * 90]])});
 const models = [{id: 'tram', mode: 'tram', length: 30, width: 2.4}, {id: 'bus', length: 12, width: 2.55}];
 
-function simulate(mode) {
+function simulate(mode, track) {
   const sim = createTrafficState(network, {weekly: Array.from({length: 7}, () => Array(24).fill(.75))}, date, null, null,
     {limits: {carBubble: true, transitFollow: true, carBubbleRadiusM: 360}});
-  sim.attachService(service(mode), models);
+  sim.attachService(service(mode, track), models);
   sim.setBubble(xy(0, 0));
   return sim;
 }
@@ -36,9 +36,10 @@ test('only trams make tracks, and they lie where the tram runs', () => {
   assert.equal(lanes.has(net.lanes.get('east')), false);
 });
 
-test('cars let the tram pass and do not stop on its tracks', () => {
-  const sim = simulate('tram'), {drivers, net} = sim, still = new Map();
-  const [track] = net.project(xy(TRACK, 0));
+// At 4 m from the node no car fits between the tracks and the junction: the first of the queue has to get its way through.
+for (const at of [TRACK, -4]) test(`cars let the tram pass and do not stop on its tracks, ${-at} m before a junction`, () => {
+  const sim = simulate('tram', at), {drivers, net} = sim, still = new Map();
+  const [track] = net.project(xy(at, 0));
   let passed = 0, met = 0, stood = 0;
   drivers.seekTo(START);
   for (let t = .5; t <= 600; t += .5) {

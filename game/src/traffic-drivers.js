@@ -676,6 +676,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       const {lane,next}=car,held=(holds.get(lane.to)??[]).filter(r=>r.until>t),mine=held.find(r=>r.id===car.id && r.lane===lane);
       // Once let in, it is not stopped again half way: everybody else already waits for it.
       if(mine?.granted){mine.until=Math.max(mine.until,t+seconds);return true;}
+      // Only the first car of the lane: one behind it would hold the junction against the car it cannot pass.
+      if(rows.get(lane.id)?.some(b=>b.id!==car.id && b.m>car.m && b.m<lane.length))return false;
       const list=held.filter(r=>r.id!==car.id);
       if(list.some(r=>movementsConflict(car,r)))return false;
       const waited=car.wait>=PATIENCE_S*2,insist=waited && (car.wait-PATIENCE_S*2)%40<10;
