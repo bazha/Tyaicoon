@@ -79,6 +79,58 @@ test('bare branch distance keeps the first visible Bayer sample even during the 
   assert.equal(lastBranchDistance(900, 0, 8), Infinity);
 });
 
+test('Survey can still pick a bare tree as its last branches fade and return', () => {
+  const resources = vegetationResources();
+  withImpostors(resources);
+  resources.trees.impostors.perForm.get('dead').impostor = new THREE.MeshStandardMaterial({side: THREE.DoubleSide});
+  const tree = {id: 'bare-0', geometry: {type: 'Point', coordinates: [0, 0]},
+    properties: {kind: 'tree', form: 'dead', height_m: 6}};
+  // Keep the first source tree out of view, so the billboard slot differs from the source index.
+  const outside = {...tree, id: 'outside', geometry: {type: 'Point', coordinates: [2000, 0]}};
+  const model = makeVegetation(computeVegetation([outside, tree], p => p, () => 0), resources);
+  const scene = new THREE.Scene(), sun = new THREE.Group();
+  sun.name = 'sun-cascades';
+  sun.userData.beforeCascade = new Set();
+  scene.add(sun, model.vegetation);
+  const camera = new THREE.PerspectiveCamera(42, 1.5, 1, 4000), ray = new THREE.Raycaster();
+  for (const z of [231, 195, 231]) {
+    camera.position.set(10, 119, z);
+    camera.lookAt(0, 3.4, 0);
+    camera.updateMatrixWorld();
+    model.updateVegetation(camera);
+    scene.updateMatrixWorld();
+    scene.onBeforeRender(null, scene, camera);
+    const branches = model.vegetation.getObjectByName('dead overview');
+    const billboard = model.vegetation.getObjectByName('dead impostors');
+    assert.equal(billboard.count, 1);
+    assert.equal(branches.count, z === 231 ? 0 : 1);
+    const pick = (x, y) => {
+      ray.setFromCamera({x: x / 720, y: y / 480}, camera);
+      return model.pickVegetation(ray);
+    };
+    if (z === 231) {
+      // The unrotated billboard quad is edge-on and misses this branch.
+      const hit = pick(-3.5, .5);
+      assert.ok(hit?.object === billboard);
+      assert.equal(billboard.userData.featureAt(hit), tree);
+      const foreground = new THREE.Mesh(new THREE.BoxGeometry());
+      ray.ray.at(hit.distance - 10, foreground.position);
+      foreground.updateMatrixWorld();
+      assert.ok(ray.intersectObjects([billboard, foreground])[0].object === foreground);
+      ray.far = hit.distance - .01;
+      assert.equal(model.pickVegetation(ray), undefined);
+      ray.far = Infinity;
+      assert.equal(branches.count, 0);
+    }
+    let hits = 0;
+    for (let x = -12; x <= 12; x++) for (let y = -12; y <= 12; y++) {
+      if (pick(x + .5, y + .5)) hits++;
+    }
+    assert.equal(hits, z === 231 ? 30 : 38);
+  }
+  model.detach();
+});
+
 test('fully faded branches leave only the main pass and return within the cached LOD interval', () => {
   const resources = vegetationResources();
   withImpostors(resources);

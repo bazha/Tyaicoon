@@ -436,6 +436,27 @@ function pickInstances(raycaster, hits) {
     state.refit = false;
   }
   THREE.InstancedMesh.prototype.raycast.call(this, raycaster, hits);
+  // The shader turns a billboard towards the camera, but its fixed CPU quad
+  // can be edge-on. Preserve the old Survey hit surface only for branches
+  // removed by the fade optimization. The shadow mask keeps that original set.
+  const branches = state.part.pickBranches;
+  if (!branches || !this.count || !raycaster.ray.intersectsSphere(_sphere.copy(this.boundingSphere).applyMatrix4(this.matrixWorld))) return;
+  for (let slot = 0; slot < this.count; slot++) {
+    const tree = state.order[slot];
+    if (!branches.cast[0][tree] || branches.flags[tree]) continue;
+    this.getMatrixAt(slot, _matrix);
+    _matrix.premultiply(this.matrixWorld);
+    if (!raycaster.ray.intersectsSphere(_sphere.copy(branches.shape.boundingSphere).applyMatrix4(_matrix))) continue;
+    // Reuse the branch geometry and material without a draw or an instance buffer.
+    const proxy = state.pickProxy ??= new THREE.Mesh(branches.shape, branches.material);
+    proxy.matrixWorld.copy(_matrix);
+    const start = hits.length;
+    proxy.raycast(raycaster, hits);
+    for (let i = start; i < hits.length; i++) {
+      hits[i].object = this;
+      hits[i].instanceId = slot;
+    }
+  }
 }
 function grow(mesh, tp, state, count) {
   const capacity = Math.min(tp.n, Math.max(count, state.order.length * 2));
@@ -1341,6 +1362,7 @@ function* impostorLevels(group, state, cells, resources) {
         caster: make(casterShape.geometry, casterShape.material, form + ' impostor casters', tint, {flags: null, cast: [null, null, all]}),
         flags: {near, impostor, shadow},
       };
+      if (bare) item.impostor.pickBranches = distant;
       // Per tree: crown height and centre (shader: span * |instance y axis| and the transformed bounds
       // centre) and the near-distance point (origin raised 5 m, as the two-level code measures it).
       yield;

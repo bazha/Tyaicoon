@@ -232,7 +232,7 @@ def generic_specs(context, areas):
     attributes={
         "family": ("Derived", "building_fabric.fabric_decision; detailed scenes keep their own"),
         "context": ("Synthetic", "city-wide context rules (massing file) outside the detailed scenes"),
-        "roof_color": ("per building", "Observed when mapped, else the detail palette rule (Synthetic)"),
+        "roof_color": ("per building", "Observed when mapped, Derived from a plan or sampled flat roof, else Synthetic"),
         "wall_color": (
             "per building",
             "Observed when mapped, Derived from a city variant palette, else the detail palette rule (Synthetic)",

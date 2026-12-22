@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {panelBays, paintPanels} from './panel-blocks.js';
 import {activityMap, darkness, toneAtNight, workplaceLight} from './building-light.js';
 import {uploadMaterialArray, uploadRenderer} from './gpu-upload.js';
 
@@ -8,6 +9,11 @@ export const palettes = {
   brick: ['#a47865', '#ae8c70', '#a9947e', '#bc927c'],
   timber: ['#a59368', '#859581', '#b59a6b', '#a68978', '#94a1a0'],
   panel: ['#b8b7aa', '#c5bdb3', '#b4babb', '#c5b4a1'],
+  'panel-balcony': ['#c1bdb3', '#bdb9b0', '#c6c2b9'],
+  'panel-loggia': ['#c1bfb9', '#bdbcb6', '#c7c5be'],
+  'panel-relief': ['#bebdb8', '#bcbab5', '#c3c2bd'],
+  'panel-tower': ['#bebdb8', '#c2c1bb', '#c7c5c0'],
+  'panel-renovated': ['#e1dfd5', '#e6ddcc', '#d4dfe2'],
   office: ['#9ca8a9', '#b4b9b4', '#91a4ac'],
   hall: ['#a3aba9', '#ada69a', '#9dabae'],
   service: ['#938d7e', '#ac9c8b', '#9b9f99'],
@@ -25,6 +31,11 @@ export const familyNames = {
   university: 'University teaching block', 'academic-court': 'Historic academic courtyard',
   service: 'Utility building', canopy: 'Open canopy', shopfront: 'Shopfront block',
   rendered: 'Rendered apartment block',
+  'panel-balcony': 'Panel block with projecting balconies',
+  'panel-loggia': 'Panel block with recessed loggias',
+  'panel-relief': 'Panel block with moulded balcony screens',
+  'panel-tower': 'Panel block with a tower stair core',
+  'panel-renovated': 'Panel block with an insulated facade',
 };
 
 // What the selection card calls a building's facade: the city variant's label, else the archetype.
@@ -55,12 +66,16 @@ const upperFamilies = {shopfront: 'shopfront-upper'};
 // little darker than the wall, the plinth a muted grey-brown clearly darker than the wall. The accent colours the
 // vertical panels in the texture; the cap and plinth are the final colours of the geometry bands (building-fabric.js
 // divides them by the wall texel, because the bands sample the wall texture and multiply it by their vertex colour).
-export function renderedTones(wall) {
+export function renderedTones(wall, renovatedPanel = false) {
   const hsl = {};
   new THREE.Color(wall).getHSL(hsl, THREE.SRGBColorSpace);
   const hex = (h, s, l) => '#' + new THREE.Color().setHSL(h, s, l, THREE.SRGBColorSpace).getHexString(THREE.SRGBColorSpace);
   return {
-    accent: hex(hsl.h, Math.min(0.42, hsl.s * 1.1 + 0.03), Math.max(0.2, hsl.l - 0.15)),
+    // On retrofits the colour also covers the balcony fronts and the whole
+    // stair surround. Keep those wider stripes muted, even on vivid paint.
+    accent: renovatedPanel
+      ? hex(hsl.h, Math.min(.18, hsl.s * .65), Math.max(.2, hsl.l - .12))
+      : hex(hsl.h, Math.min(0.42, hsl.s * 1.1 + 0.03), Math.max(0.2, hsl.l - 0.15)),
     cap: hex(hsl.h, hsl.s * 0.15, Math.max(0.2, Math.min(0.78, hsl.l - 0.1))),
     plinth: hex(0.1, 0.08, Math.max(0.2, Math.min(0.55, hsl.l - 0.26))),
   };
@@ -103,15 +118,19 @@ const facadeSize = [384, 128], roofSize = [128, 128];
 const educationBays = {kindergarten: [93, 69, 31], school: [112, 62, 19],
   university: [88, 98, 9], 'academic-court': [54, 80, 19]};
 
-export function paintFacade(family, wall, mask = false) {
+export function paintFacade(family, wall, mask = false, finish) {
   return ctx => {
     function rect(x, y, w, h, color) {
       ctx.fillStyle = mask ? (typeof color === 'string' ? '#000' : '#fff') : color;
       ctx.fillRect(x, y, w, h);
     }
     rect(0, 0, 384, 128, wall);
+    if (Object.hasOwn(panelBays, family)) {
+      const accent = family === 'panel-renovated' ? renderedTones(wall, true).accent : null;
+      return paintPanels(ctx, rect, family, wall, accent, finish === 'plaster');
+    }
     if (family === 'shopfront' || family === 'shopfront-upper') return paintShop(ctx, rect, family === 'shopfront');
-    if (family === 'rendered') return paintRendered(ctx, rect, wall);
+    if (family === 'rendered') return paintRendered(ctx, rect, renderedTones(wall, finish === 'panel-renovated').accent);
     if (family === 'brick' || family === 'timber') {
       const row = family === 'brick' ? 5 : 8;
       for (let y = 0; y < 128; y += row) {
@@ -244,8 +263,8 @@ function paintShop(ctx, rect, ground) {
 // Rendered (insulated) apartment block, three bays of 128 px, one storey high: a flat colour field with no joints or
 // courses, two plain windows and a vertical accent panel that carries a glazed balcony, so the panels stack into
 // a column over the storeys. Glass is a gradient (the night mask lights it); frames, panel and railings stay dark.
-function paintRendered(ctx, rect, wall) {
-  const accent = renderedAccent(wall), frame = '#eceae3';
+function paintRendered(ctx, rect, accent) {
+  const frame = '#eceae3';
   const glass = (y, h, bay) => {
     const fill = ctx.createLinearGradient(0, y, 0, y + h);
     fill.addColorStop(0, '#4a6066');
@@ -302,22 +321,32 @@ export function sharedRoofMap(kind) {
 export function baseFabricMaterials() {
   const walls = new Map(), roofs = new Map();
   const material = map => new THREE.MeshStandardMaterial({map, vertexColors: true, roughness: .88, side: THREE.DoubleSide});
-  return (family, seed, roof, wallColor) => {
+  return (family, seed, roof, wallColor, finish) => {
     const wall = wallOf(family, seed, wallColor);
-    const key = family + wall;
-    if (!walls.has(key)) walls.set(key, material(texture(...facadeSize, paintFacade(family, wall))));
+    const key = facadeKey(family, wall, finish);
+    if (!walls.has(key)) walls.set(key, material(texture(...facadeSize, paintFacade(family, wall, false, finish))));
     if (!roofs.has(roof)) roofs.set(roof, material(sharedRoofMap(roof)));
     return [walls.get(key), roofs.get(roof)];
   };
 }
 
 export function mappedColor(value) {
-  const name = value?.toLowerCase();
+  const name = typeof value === 'string' ? value.toLowerCase() : null;
   if (name && (/^#[0-9a-f]{6}$/.test(name) || Object.hasOwn(THREE.Color.NAMES, name))) return name;
   return null;
 }
 
-// One texture array per surface: layer i of the facade array is the i-th distinct family + wall colour,
+// A flat roof can have a sampled colour without a roof plan or a mapped finish.
+export function derivedRoofColor({fabric, finish, roof_plan}) {
+  const color = fabric?.roof_color;
+  if (typeof color !== 'string' || fabric.roof !== 'flat' || roof_plan != null
+      || finish?.roof_color != null || finish?.roof_material != null) return null;
+  return /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : null;
+}
+
+const facadeKey = (family, wall, finish) => finish ? family + wall + '/' + finish : family + wall;
+
+// One texture array per surface: layer i of the facade array is the i-th distinct family, wall colour and finish,
 // layer i of the roof array the i-th roof finish, in first-use order. Every layer is painted by the same
 // canvas code as before and keeps the CanvasTexture filtering (RepeatWrapping, mipmaps, sRGB,
 // anisotropy 4). Facade alpha carries the glazing mask for night lighting.
@@ -367,8 +396,8 @@ class LayerArray {
     const paintLayer = layer => {
       const pixels = layerPixels(width, height, painters[layer]);
       if (this.width === facadeSize[0]) {
-        const [family, wall] = this.args[layer];
-        const mask = layerPixels(width, height, paintFacade(family,wall,true));
+        const [family, wall, finish] = this.args[layer];
+        const mask = layerPixels(width, height, paintFacade(family, wall, true, finish));
         for (let i=0; i<pixels.length; i+=4) pixels[i+3] = mask[i];
       }
       // CanvasTexture uploads with flipY; texture arrays cannot, so rows are flipped here.
@@ -523,19 +552,20 @@ export function fabricLayers() {
       return materials().roof;
     },
     // [ground floor or whole wall, roof] and, when `upper` is set, the layer of the storeys above a shop floor.
-    layers(family, seed, roof, wallColor, upper = false) {
+    layers(family, seed, roof, wallColor, upper = false, finish) {
       const wall = wallOf(family, seed, wallColor);
-      const layers = [this.facadeLayer(family, wall), this.roofLayer(roof)];
+      const layers = [this.facadeLayer(family, wall, finish), this.roofLayer(roof)];
       if (upper) layers.push(this.facadeLayer(upperFamilies[family], wall));
       return layers;
     },
-    facadeLayer(family, wall) {
-      return facades.layer(family + wall, paintFacade(family, wall), [family, wall]);
+    facadeLayer(family, wall, finish) {
+      const args = finish ? [family, wall, finish] : [family, wall];
+      return facades.layer(facadeKey(family, wall, finish), paintFacade(family, wall, false, finish), args);
     },
     roofLayer(roof) {
       return roofs.layer(roof, paintRoof(roof), roof);
     },
-    // Layer i of each array, as [family, wall] and roof finish; see tile-build.js remapLayers.
+    // The worker sends [family, wall] with an optional finish and the roof finish.
     table() {
       return {facades: [...facades.args], roofs: [...roofs.args]};
     },

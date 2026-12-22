@@ -385,6 +385,87 @@ class VariantLook(unittest.TestCase):
         self.assertEqual(rest["properties"]["fabric"], dict(context="mixed", rule="variant-row"))
         self.assertEqual(tiles.merge_feature(render, rest), feature)
 
+    def test_sampled_roof_colour_renders_but_its_source_stays_in_the_inspection_record(self):
+        reference = dict(name="Test orthophoto", url="https://example.org/roof")
+        fabric = dict(family="panel", roof="flat", roof_color="#5b646d")
+        feature = dict(id="way/3", properties=dict(fabric=dict(fabric, roof_colour_reference=reference)))
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertEqual(render["properties"]["fabric"], fabric)
+        self.assertEqual(rest["properties"]["fabric"], dict(roof_colour_reference=reference))
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+        feature["properties"]["roof_plan"] = {"evidence": "Reviewed separately"}
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertNotIn("roof_color", render["properties"]["fabric"])
+        self.assertNotIn("roof_plan", render["properties"])
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+    def test_roof_fixtures_render_but_their_reference_stays_in_the_inspection_record(self):
+        reference = dict(name="Test aerial survey", url="https://example.org/survey")
+        fabric = dict(family="panel", roof="flat", roof_fixtures=[[-3, 1, 2, 1, 30], [3, -1, 1, 0.4, -15]])
+        feature = dict(id="way/4", properties=dict(fabric=dict(fabric, roof_fixture_reference=reference)))
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertEqual(render["properties"]["fabric"], fabric)
+        self.assertEqual(rest["properties"]["fabric"], dict(roof_fixture_reference=reference))
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+    def test_caps_share_the_render_tile_with_fixtures_but_keep_their_own_source(self):
+        fabric = dict(family="panel", roof="flat", roof_fixtures=[[0, 0, 2, 1, 45]],
+                      roof_caps=[[-3, 1, 0.4], [3, -1, 1]])
+        sources = dict(roof_fixture_reference=dict(name="Survey", url="https://example.org/survey"),
+                       roof_cap_reference=dict(name="Elevated view", url="https://example.org/view"))
+        feature = dict(id="way/6", properties=dict(fabric=dict(fabric, **sources)))
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertEqual(render["properties"]["fabric"], fabric)
+        self.assertEqual(rest["properties"]["fabric"], sources)
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+    def test_inspection_only_roof_plan_still_blocks_derived_roof_details(self):
+        for colour in ({}, dict(roof_color="#5b646d")):
+            with self.subTest(colour=colour):
+                fabric = dict(family="panel", roof="flat", roof_fixtures=[[0, 0, 2, 1, 45]],
+                              roof_caps=[[3, 0, 0.7]], roof_housings=[[0, 5, 6, 3, 0]], roof_muted_lids=[0], **colour)
+                plan = dict(evidence="Reviewed separately")
+                feature = dict(id="way/5", properties=dict(fabric=fabric, roof_plan=plan))
+                render, rest = tiles.split_feature("buildings", feature)
+                self.assertEqual(render["properties"], dict(fabric=dict(family="panel", roof="flat")))
+                self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+    def test_roof_housings_share_the_render_tile_but_keep_their_source_in_inspection(self):
+        fabric = dict(family="panel-relief", roof="flat", roof_fixtures=[[0, 0, 2, 1, 45]],
+                      roof_caps=[[3, 0, 0.7]], roof_housings=[[0, 5, 6, 3, 0]], roof_muted_lids=[0])
+        reference = dict(name="Test rooftop survey", url="https://example.org/housings")
+        feature = dict(id="way/7", properties=dict(fabric=dict(fabric, roof_housing_reference=reference)))
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertEqual(render["properties"]["fabric"], fabric)
+        self.assertEqual(rest["properties"]["fabric"], dict(roof_housing_reference=reference))
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+    def test_entrances_render_independently_of_their_evidence_and_roof_plan(self):
+        sources = dict(entrance_reference=dict(name="Test survey", url="https://example.org/entrances"),
+                       entrance_basis=["Surveyed", "Estimated from paths and a driveway"])
+        for family, field in (("panel-relief", "panel_entrances"), ("brick", "apartment_entrances")):
+            with self.subTest(family=family):
+                fabric = {"family": family, "roof": "flat", field: [[-8, -6], [8, -6]]}
+                properties = dict(fabric=dict(fabric, **sources), roof_plan={"evidence": "Separate review"})
+                feature = dict(id="way/8", properties=properties)
+                render, rest = tiles.split_feature("buildings", feature)
+                self.assertEqual(render["properties"]["fabric"], fabric)
+                self.assertEqual(rest["properties"]["fabric"], sources)
+                self.assertEqual(tiles.merge_feature(render, rest), feature)
+
+    def test_panel_finishes_reach_the_renderer_without_changing_the_structural_fact(self):
+        fabric = dict(family="panel-loggia", roof="flat", wall_finish="plaster",
+                      wall_color="#e6ddcc", gable_color="#ad6247", balcony_color="#e5ddc8", entrance_color="#d2a856")
+        facts = dict(wall=dict(value="panel"), finish=dict(value="plaster"))
+        feature = dict(type="Feature", id="way/2", geometry=dict(type="Point", coordinates=[0, 0]),
+                       properties=dict(fabric=dict(fabric, facts=facts), finish=dict(wall_color="white")))
+        render, rest = tiles.split_feature("buildings", feature)
+        self.assertEqual(render["properties"]["fabric"], fabric)
+        self.assertEqual(render["properties"]["finish"]["wall_color"], "white")
+        self.assertEqual(rest["properties"]["fabric"]["facts"], facts)
+        self.assertEqual(tiles.merge_feature(render, rest), feature)
+
 
 class AirfieldLightRows(unittest.TestCase):
     """The `airfield_lights` layer is compact rows, owned by the square the light stands in (docs/SCENES.md)."""

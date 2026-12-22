@@ -100,6 +100,25 @@ class MassingProxyTest(unittest.TestCase):
             self.assertLessEqual(eave, 30)
 
 
+class FlatRoofColourTest(unittest.TestCase):
+    def test_only_a_valid_hex_tints_an_unmapped_flat_roof(self):
+        from harness.city_classify import roof_color
+
+        def result(tint, roof="flat", **props):
+            return roof_color(dict(props, fabric=dict(roof_color=tint)), "panel", roof, "sample")
+
+        self.assertEqual(result("#5B646D"), ("#5b646d", "felt", "Derived"))
+        self.assertEqual(result(None)[2], "Synthetic")
+        for invalid in ("#ddd", "grey", "#aabbccff", "529200", "#12345z", 12345, ["#abcdef"]):
+            self.assertEqual(result(invalid), result(None))
+        for props in (dict(roof="gabled"), dict(roof_plan={"runs": []}), dict(finish={"roof_material": "metal"})):
+            self.assertEqual(result("#5b646d", **props), result(None, **props))
+        plan = dict(color="#fedcba")
+        self.assertEqual(result("#5b646d", roof_plan=plan), ("#fedcba", "felt", "Derived"))
+        self.assertEqual(result("#5b646d", roof_plan=plan, finish=dict(roof_color="#13579b")),
+                         ("#13579b", "felt", "Observed"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

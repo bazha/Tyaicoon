@@ -265,7 +265,7 @@ function unpavedSurface(parts) {
 // points that stay (thinKeep); a kerb run is then one strip from one gap to the next instead of 4 m pieces. Ignored
 // where dropBelow is set (parents).
 export function computeStreetSpace(features, project, elevation, roadDecks = new Map(),
-  {uvOrigin = [0, 0], dropBelow = 0, stripTolerance = 0, mergeUnpaved = false} = {}) {
+  {uvOrigin = [0, 0], dropBelow = 0, stripTolerance = 0, mergeUnpaved = false, collectWalkEnds = false} = {}) {
   const tolerance = !dropBelow && stripTolerance > 0 ? stripTolerance : 0;
   const stats = {};
   const batches = new Map(),
@@ -356,6 +356,24 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
     }
   }
   const nearby = (grid, x, z) => grid.get(Math.floor(x / 24) + ',' + Math.floor(z / 24)) ?? [];
+  // Keep the actual end edges of walking strips, including neighbour context.
+  // The rounded search radius used by pavingAt can extend beyond a path onto grass.
+  const walkEnds = collectWalkEnds ? new Map() : null;
+  function walkEnd(edge, next) {
+    const midpoint = ([a, b]) => [(a[0]+b[0])/2, (a[2]+b[2])/2];
+    const point = midpoint(edge), inside = midpoint(next), span = length(point, inside);
+    if (span < .1) return;
+    const highest = pair => Math.max(pair[0][1], pair[1][1]);
+    indexSegment(walkEnds, point, point, .3, {
+      point, dx: (inside[0]-point[0])/span, dz: (inside[1]-point[1])/span,
+      height: (edge[0][1]+edge[1][1])/2, peak: highest(edge),
+      slope: Math.max(0, highest(next)-highest(edge))/span,
+    });
+  }
+  function walkEndAt(x, z, nx, nz) {
+    return nearby(walkEnds, x, z).find(end => end.dx*nx + end.dz*nz > .85 &&
+      Math.hypot(end.point[0]-x, end.point[1]-z) <= .3);
+  }
   function distanceTo(a, b, x, z) {
     const dx = b[0] - a[0],
       dz = b[1] - a[1];
@@ -421,6 +439,10 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
         return [xx, y, zz];
       });
     }
+    const p = f.properties;
+    const walk = walkEnds && p.kind === 'path' && !joins.length && !p.bridge && !Number(p.layer)
+      && p.footway !== 'crossing' && ['footway', 'pedestrian', 'path', 'steps'].includes(p.highway)
+      && left === -width/2 && right === width/2;
     const textured = ['lightSetts', 'stone', 'pavement', 'cyclePavers', 'platform'].includes(kind);
     // A mapped stone route crossing a plaza can wind along a steep slope. Finer
     // samples keep the strip close to the terrain between OSM vertices.
@@ -436,6 +458,8 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
       if (keep && !keep[i]) continue;
       const distance = distances[i];
       const b = edges ? edges[i] : edge(distance);
+      if (walk && previous === 0) walkEnd(a, b);
+      if (walk && distance === line.end) walkEnd(b, a);
       if (kind === 'pavement' || (['stone', 'lightSetts'].includes(kind) && f.properties.kind === 'path')) {
         const center = ([left, right]) => [(left[0] + right[0]) / 2, (left[2] + right[2]) / 2];
         const from = center(a),
@@ -871,7 +895,7 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
   const pavingAt = (x, z, margin = 0.15) => nearby(paving, x, z).find(
     ({from, to, radius}) => distanceTo(from, to, x, z) < radius - margin,
   );
-  return {surfaces, furniture, stats, stopFrames, pavingAt};
+  return {surfaces, furniture, stats, stopFrames, pavingAt, walkEndAt: walkEnds ? walkEndAt : undefined};
 }
 
 // Make part: one mesh per surface kind and one instanced mesh per furniture kind, in compute order.

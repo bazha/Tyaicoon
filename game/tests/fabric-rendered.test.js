@@ -244,7 +244,9 @@ test('card rows tolerate missing, partial and malformed facts', () => {
 
 test('the selection card and the host page use the facts rows without requiring any optional element', () => {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(main, /import \{facadeName, factRows\} from '\.\/fabric-materials\.js'/);
+  const imports = main.match(/import \{([^}]+)\} from '\.\/fabric-materials\.js'/)?.[1].split(',').map(s => s.trim());
+  for (const name of ['facadeName', 'factRows', 'derivedRoofColor']) assert.ok(imports?.includes(name), name);
+  assert.match(main, /row\('Derived roof color', derivedRoof\)/);
   assert.match(main, /for \(const \[label, value\] of factRows\(properties\)\) row\(label, value\)/);
   assert.match(main, /element\(id\)\?\.addEventListener/, 'a host page without the evidence control still loads');
 });

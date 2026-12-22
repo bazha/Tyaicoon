@@ -20,7 +20,10 @@ from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 from .ordinary_defaults import DEFAULT_ROOFS, Defaults  # noqa: F401  (DEFAULT_ROOFS: the built-in roof of a family)
 
 RESIDENTIAL = {"apartments", "residential", "dormitory", "house", "detached", "terrace", "semidetached_house"}
-FAMILIES = ("plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront", "rendered")
+FAMILIES = (
+    "plaster", "brick", "timber", "panel", "office", "hall", "service", "canopy", "shopfront", "rendered",
+    "panel-balcony", "panel-loggia", "panel-relief", "panel-tower", "panel-renovated",
+)
 LISTS = ("kind", "use", "context", "form", "era", "wall", "finish", "height_status")
 BOOLEANS = ("attached", "renovated", "finish_differs", "floors_conflict")
 RANGES = ("height_m", "area_m2", "floors", "year", "depth_m", "length_m")

@@ -62,25 +62,27 @@ function principalAxes(m) {
   return [0, 1, 2].map(i => [v[i], v[3 + i], v[6 + i]]);
 }
 
-// Second-largest extent of `count` points (x, y, z consecutive in `xyz`, read through `at(k)` -> point number) in the frame
-// of their principal axes; the axis-aligned box if the covariance is degenerate. `at` null: points 0..count-1.
+// Second-largest extent of `count` points (x, y, z consecutive in `xyz`; `at`, an array of point numbers, picks and orders
+// them, null: points 0..count-1) in the frame of their principal axes; the axis-aligned box if the covariance is degenerate.
 export function orientedSecondExtent(xyz, count, at = null) {
-  const point = k => (at ? at[k] : k) * 3;
-  let n = 0, mx = 0, my = 0, mz = 0;
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  if (!count) return 0;
+  let mx = 0, my = 0, mz = 0, x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let k = 0; k < count; k++) {
-    const j = point(k);
-    mx += xyz[j]; my += xyz[j + 1]; mz += xyz[j + 2];
-    for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], xyz[j + c]); hi[c] = Math.max(hi[c], xyz[j + c]); }
-    n++;
+    const j = (at ? at[k] : k) * 3, x = xyz[j], y = xyz[j + 1], z = xyz[j + 2];
+    mx += x; my += y; mz += z;
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (z < z0) z0 = z;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+    if (z > z1) z1 = z;
   }
-  if (!n) return 0;
-  const aabb = secondLargest(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  const n = count, aabb = secondLargest(x1 - x0, y1 - y0, z1 - z0);
   if (n < 3) return aabb;
   mx /= n; my /= n; mz /= n;
   let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
   for (let k = 0; k < count; k++) {
-    const j = point(k), x = xyz[j] - mx, y = xyz[j + 1] - my, z = xyz[j + 2] - mz;
+    const j = (at ? at[k] : k) * 3, x = xyz[j] - mx, y = xyz[j + 1] - my, z = xyz[j + 2] - mz;
     xx += x * x; xy += x * y; xz += x * z; yy += y * y; yz += y * z; zz += z * z;
   }
   const trace = xx + yy + zz;
@@ -90,7 +92,7 @@ export function orientedSecondExtent(xyz, count, at = null) {
   for (const [ax, ay, az] of axes) {
     let min = Infinity, max = -Infinity;
     for (let k = 0; k < count; k++) {
-      const j = point(k), d = xyz[j] * ax + xyz[j + 1] * ay + xyz[j + 2] * az;
+      const j = (at ? at[k] : k) * 3, d = xyz[j] * ax + xyz[j + 1] * ay + xyz[j + 2] * az;
       if (d < min) min = d;
       if (d > max) max = d;
     }
@@ -100,52 +102,71 @@ export function orientedSecondExtent(xyz, count, at = null) {
   return Number.isFinite(size) ? size : aabb;
 }
 
-// The connected components of a mesh part: triangles that share a vertex position (equal within 1 mm) are one element.
-// `vertices` is [[x, y, z], ...], `faces` the flat index list (three per triangle). Returns {count, triangleElement
-// (Int32Array, the element of each triangle, -1 for a triangle with a missing vertex), sizes (Float64Array per element)}.
-export function meshElements(vertices, faces) {
-  const triangles = Math.floor(faces.length / 3);
-  const weld = new Int32Array(vertices.length);
-  const seen = new Map();
-  for (let i = 0; i < vertices.length; i++) {
-    const [x, y, z] = vertices[i];
-    const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
-    const first = seen.get(key);
-    if (first === undefined) { seen.set(key, i); weld[i] = i; } else weld[i] = first;
+// For each vertex, the first vertex at the same position within 1 mm.
+function weldMillimetres(xyz, count) {
+  const mm = new Float64Array(3 * count);
+  for (let i = 0; i < mm.length; i++) mm[i] = Math.round(xyz[i] * 1000);
+  let size = 16;
+  while (size < 2 * count) size *= 2;
+  const slots = new Int32Array(size).fill(-1), weld = new Int32Array(count);
+  for (let i = 0; i < count; i++) {
+    const x = mm[3 * i], y = mm[3 * i + 1], z = mm[3 * i + 2];
+    let slot = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+    slot = (slot ^ slot >>> 15) & size - 1;
+    for (;;) {
+      const other = slots[slot];
+      if (other < 0) { slots[slot] = weld[i] = i; break; }
+      if (mm[3 * other] === x && mm[3 * other + 1] === y && mm[3 * other + 2] === z) { weld[i] = other; break; }
+      slot = slot + 1 & size - 1;
+    }
   }
-  const parent = new Int32Array(vertices.length);
-  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  return weld;
+}
+
+// The connected components of a mesh part: triangles that share a vertex position (equal within 1 mm) are one element.
+// `xyz` holds x, y, z per vertex, `faces` three vertex numbers per triangle. Returns {count, triangleElement (Int32Array, the
+// element of each triangle, -1 for a triangle with a missing vertex), sizes (Float64Array per element)}.
+export function meshElements(xyz, faces) {
+  const vertices = Math.floor(xyz.length / 3), triangles = Math.floor(faces.length / 3);
+  const weld = weldMillimetres(xyz, vertices);
+  const parent = new Int32Array(vertices);
+  for (let i = 0; i < vertices; i++) parent[i] = i;
   const find = i => {
     while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
     return i;
   };
-  const valid = new Uint8Array(triangles);
-  for (let t = 0; t < triangles; t++) {
+  const triangleElement = new Int32Array(triangles).fill(-1);
+  const valid = t => {
     const a = faces[3 * t], b = faces[3 * t + 1], c = faces[3 * t + 2];
-    if (!(a >= 0 && a < vertices.length && b >= 0 && b < vertices.length && c >= 0 && c < vertices.length)) continue;
-    valid[t] = 1;
-    for (const other of [b, c]) {
-      const ra = find(weld[a]), ro = find(weld[other]);
+    return a >= 0 && a < vertices && b >= 0 && b < vertices && c >= 0 && c < vertices;
+  };
+  for (let t = 0; t < triangles; t++) {
+    if (!valid(t)) continue;
+    const a = weld[faces[3 * t]];
+    for (let k = 1; k < 3; k++) {
+      const ra = find(a), ro = find(weld[faces[3 * t + k]]);
       if (ro !== ra) parent[ro] = ra;
     }
   }
-  const triangleElement = new Int32Array(triangles).fill(-1);
-  const elementOf = new Map(), members = [];
-  const used = new Map();
+  // Elements in the order of their first triangle, the vertices of each in the order its triangles use them.
+  const elementOf = new Int32Array(vertices).fill(-1), used = new Int32Array(vertices).fill(-1), order = new Int32Array(vertices);
+  const sizeOf = [];
+  let count = 0, listed = 0;
   for (let t = 0; t < triangles; t++) {
-    if (!valid[t]) continue;
+    if (!valid(t)) continue;
     const root = find(weld[faces[3 * t]]);
-    let element = elementOf.get(root);
-    if (element === undefined) { element = members.length; elementOf.set(root, element); members.push([]); }
-    triangleElement[t] = element;
+    if (elementOf[root] < 0) { elementOf[root] = count++; sizeOf.push(0); }
+    const element = triangleElement[t] = elementOf[root];
     for (let k = 0; k < 3; k++) {
       const vertex = weld[faces[3 * t + k]];
-      if (!used.has(vertex)) { used.set(vertex, element); members[element].push(vertex); }
+      if (used[vertex] < 0) { used[vertex] = element; order[listed++] = vertex; sizeOf[element]++; }
     }
   }
-  const sizes = new Float64Array(members.length);
-  const xyz = new Float64Array(vertices.length * 3);
-  vertices.forEach(([x, y, z], i) => { xyz[3 * i] = x; xyz[3 * i + 1] = y; xyz[3 * i + 2] = z; });
-  members.forEach((list, element) => { sizes[element] = orientedSecondExtent(xyz, list.length, list); });
-  return {count: members.length, triangleElement, sizes};
+  const starts = new Int32Array(count + 1);
+  for (let e = 0; e < count; e++) starts[e + 1] = starts[e] + sizeOf[e];
+  const members = new Int32Array(listed), next = starts.slice();
+  for (let i = 0; i < listed; i++) members[next[used[order[i]]]++] = order[i];
+  const sizes = new Float64Array(count);
+  for (let e = 0; e < count; e++) sizes[e] = orientedSecondExtent(xyz, sizeOf[e], members.subarray(starts[e], starts[e + 1]));
+  return {count, triangleElement, sizes};
 }

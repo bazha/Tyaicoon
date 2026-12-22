@@ -167,6 +167,7 @@ def build_vectors(context):
     bounds = box(west, south, east, north)
     nodes, ways, relations, points = area_document(context, include_points=True)
     street_rule = check_rule(context.config.get("street_names"))
+    stop_ref = (context.config.get("transit") or {}).get("platform_ref_tag")
     index = StreetIndex(context.bbox)
     crossings = {i: {} for i, (_, t) in points.items() if t.get("highway") == "crossing"}
     for osm_id, way in ways.items():
@@ -757,6 +758,7 @@ def build_vectors(context):
                 bus=tags.get("bus"),
                 trolleybus=tags.get("trolleybus"),
                 shelter=tags.get("shelter"),
+                **({"gtfsId": tags[stop_ref]} if stop_ref in tags else {}),
             )
     counts = dict(Counter(feature["properties"]["kind"] for feature in features))
     return {"type": "FeatureCollection", "features": features}, {

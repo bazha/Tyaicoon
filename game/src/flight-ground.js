@@ -7,6 +7,10 @@ const smooth = x => { x = Math.max(0, Math.min(1, x)); return x*x*(3-2*x); };
 const blend = (a,b,t) => a + wrap(b-a)*t;
 const distance = (a,b) => Math.hypot(b[0]-a[0], b[1]-a[1]);
 const point = p => Array.isArray(p) ? [p[0],p[1]] : [p?.x,p?.z];
+// The red anti-collision beacon is on from the moment the aircraft moves under its own power or is pushed, and a departing
+// aircraft switches it on this long before the pushback starts (the engines are started with the tug attached). It is
+// off while the aircraft stands on its stand during the turnaround.
+export const BEACON_LEAD_S = 20;
 const valid = p => p && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 
 // Round corners while keeping the route's endpoints and staying close to its centre line.
@@ -224,7 +228,7 @@ function mappedGround(movement, field, network, airPath, pose, noseOffset, optio
     out.ground = out.y; out.grade = 0; out.pitch = 0; out.bank = 0;
     const parkedNow = arrival ? seconds >= end : seconds <= start;
     out.phase = parkedNow ? 'parked' : episode.phase;
-    out.gear = 1; out.beacon = !parkedNow; out.nav = !parkedNow; out.landing = false; out.strobe = false;
+    out.gear = 1; out.beacon = !parkedNow || (!arrival && seconds > start - BEACON_LEAD_S); out.nav = !parkedNow; out.landing = false; out.strobe = false;
     return out;
   }};
 }
@@ -322,7 +326,7 @@ export function createGroundPath(movement,field,network,airPath,noseOffset=0,opt
     out.pitch=boundaryPitch*edge; out.bank=boundaryBank*edge;
     const parked=arrival?finished:absoluteSeconds<=start;
     out.phase=parked?'parked':dwell && t===profile.duration?'hold':d<push?'pushback':'taxi';
-    out.gear=true; out.beacon=!parked; out.nav=!parked; out.landing=false; out.strobe=false;
+    out.gear=true; out.beacon=!parked || (!arrival && absoluteSeconds>start-BEACON_LEAD_S); out.nav=!parked; out.landing=false; out.strobe=false;
     return out;
   }};
 }

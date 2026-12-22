@@ -397,7 +397,7 @@ function* makeTileSteps(computed, tile, shared, {info = tile.v1 ? tileInfo(tile.
   }
   const material = key => Array.isArray(key) ? key.map(material)
     : resolved.has(key) ? resolved.get(key) : shared.material(key, params[key]);
-  const facadeLayers = computed.fabric.facades.map(([family, wall]) => shared.fabric.facadeLayer(family, wall));
+  const facadeLayers = computed.fabric.facades.map(args => shared.fabric.facadeLayer(...args));
   const roofLayers = computed.fabric.roofs.map(roof => shared.fabric.roofLayer(roof));
   const entryRoofs = computed.entries.modeledRoof;
   const entries = Array.from(computed.entries.refs, (ref, index) => ({feature: resolve(ref), modeledRoof: Boolean(entryRoofs[index])}));

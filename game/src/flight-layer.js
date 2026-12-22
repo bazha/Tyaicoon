@@ -7,9 +7,12 @@ import {applyBoard} from './flight-board.js';
 import {boardView, boardLines} from './flight-board-view.js';
 import {createFlightRefresh} from './flight-refresh.js';
 import {bucketSeconds,compileService} from './flight-service.js';
+import {createTurnaroundLayer} from './turnaround-layer.js';
+
+import * as followMeModule from './flight-followme.js';
 
 const pad=n=>String(n).padStart(2,'0');
-export function flightDetails(m) {
+export function flightDetails(m,standStatus=null) {
   const arrival=m.direction==='arrival';
   const labels=[m.airline_name,m.airline].filter(Boolean).join(' · ');
   const estimates=['runway '+m.end.designator,'path'];
@@ -24,11 +27,12 @@ export function flightDetails(m) {
   return [title,(labels||'Carrier unknown')+' · '+m.type,
     (arrival?'From ':'To ')+(m.other_airport||m.other_iata||'unknown')+' · '+
       (m.boardInfo?'Airport board':pad(Math.floor(m.minute/60))+':'+pad(m.minute%60)+' local'),
+    ...(standStatus?['At the stand: '+standStatus+' (simulated)']:[]),
     ...boardLines(m),
     'Modelled: '+estimates.join(', ')];
 }
 
-function openCard(m) {
+function openCard(m,standStatus=null) {
   const card=document.createElement('aside');
   card.className='flight-card';
   card.setAttribute('aria-label','Flight details');
@@ -36,8 +40,8 @@ function openCard(m) {
   close.type='button'; close.textContent='×'; close.setAttribute('aria-label','Close flight details');
   close.onclick=()=>card.remove();
   card.append(close);
-  for(const [i,line] of flightDetails(m).entries()) {
-    const row=document.createElement(i===0?'strong':i>=3?'small':'div');
+  for(const [i,line] of flightDetails(m,standStatus).entries()) {
+    const row=document.createElement(i===0?'strong':i>=3&&!line.startsWith('At the stand')?'small':'div');
     row.textContent=line;
     card.append(row);
   }
@@ -66,7 +70,10 @@ function intersects(planes,x,y,z,radius) {
 }
 
 export function createFlightLayer({scene,block,airfields,network=null,date,profile={},atlas,elevation=null,
-  clock,boardUrl,boardAirport,boardSource='Airport',showBoard=false,redraw}) {
+  clock,boardUrl,boardAirport,boardSource='Airport',showBoard=false,redraw,
+  // The turnaround at the stands (turnaround-layer.js): the scene's stand service table, the object layer whose static
+  // equipment it replaces, and how to read the scene's coordinates. Without a table there is no turnaround layer.
+  serviceTable=null,objects=null,project=null,frame:sceneFrame=null,followMe=followMeModule,carryOn=null}) {
   const capacity=40;
   let service=compileService(block,airfields,network,date,elevation);
   const bodies=mixedBodies(capacity,atlas), fleet=createAircraftLayer({capacity,bodies,lamps:flightLamps,reuseHandles:true});
@@ -74,10 +81,13 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     bodies.prepare(service.descriptors);
   }
   prepare();
+  const turnaround=serviceTable ? createTurnaroundLayer({scene,service:serviceTable,flights:()=>service,network,
+    project:project??sceneFrame?.project??(p=>p),elevation,profile,objects,followMe,carryOn,
+    setting:block.options?.followMe??'never'}) : null;
   const planes=new Float64Array(24),vp=new T.Matrix4();
   const possible=new Array(capacity),shown=new Array(capacity),distances=new Float64Array(capacity);
   const phone=profile.name==='low'||profile.name==='minimal';
-  let count=0,card=null,lastNight=null;
+  let count=0,card=null,lastNight=null,lastSeconds=0;
   scene.add(fleet.group);
 
   const enabled=boardUrl && clock && block.schedule.airport===boardAirport && !block.schedule.date;
@@ -107,6 +117,7 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     }
     if(lastNight!==night) { fleet.setNight(night); lastNight=night; }
     const seconds=((time%86400)+86400)%86400;
+    lastSeconds=seconds;
     const candidates=service.buckets[Math.floor(seconds/bucketSeconds)];
     camera.updateMatrixWorld();
     const reach=night?24000:18000;
@@ -138,7 +149,8 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
       }
       if(j<capacity) { possible[j]=r; distances[j]=d; visible=Math.min(capacity,visible+1); }
     }
-    const changed=count>0||visible>0;
+    let changed=count>0||visible>0;
+    if(turnaround && turnaround.frame(camera,seconds,night)) changed=true;
     for(let i=0;i<visible;i++) possible[i].retain=true;
     for(let i=0;i<count;i++) {
       const r=shown[i];
@@ -180,16 +192,17 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
       if(error<=padding+size && error<best) { best=error; hit=r; }
     }
     if(!hit) return false;
-    card=openCard(hit.m);
+    card=openCard(hit.m,turnaround?.status(hit.m,lastSeconds)??null);
     return true;
   }
   return {frame,pick,setInJourney(active) {
       fleet.group.visible=!active;
+      turnaround?.setVisible(!active);
       if(active && card) { card.remove(); card=null; }
-    },get service(){return service;},
+    },get service(){return service;},get turnaround(){return turnaround;},
     stats:()=>({visible:count,drawCalls:count?2:0,triangles:bodies.stats().triangles,
       paintBytes:bodies.stats().paintBytes,issues:service.plan.issues,dropped:service.plan.dropped,
-      movements:service.plan.movements.length,day:service.plan.date,board,
+      movements:service.plan.movements.length,day:service.plan.date,board,turnaround:turnaround?turnaround.stats():null,
       aircraft:shown.slice(0,count).map(r=>({number:r.m.flight_number,...r.pose}))}),
-    dispose(){refresh?.dispose(); panel?.dispose(); card?.remove(); fleet.dispose();}};
+    dispose(){refresh?.dispose(); panel?.dispose(); card?.remove(); turnaround?.dispose(); fleet.dispose();}};
 }

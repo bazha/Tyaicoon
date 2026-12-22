@@ -115,6 +115,10 @@ def apply_services(context, features, metrics):
 
         metrics.setdefault("sources", [])
         add_area_controls(context, features["features"], metrics)
+    if context.config.get("osm_signals"):
+        from .osm_signals import add_osm_signals
+
+        add_osm_signals(context, features["features"], metrics)
     if context.config.get("transport_stops_file"):
         from collections import Counter
 

@@ -10,11 +10,17 @@ and gives a `Feature` each:
 - `from_geojson`: OSM features `{"osm": "way/12", "tags": {...}, "geometry": GeoJSON}` of an inventory (the form
   `airports.find_airports` takes), so the same rules run on a whole region.
 
+A city may add local evidence with `airfield.features_file` (see `read_supplement`): the features of that GeoJSON file are added
+to those of the extract, and the extract features they `replaces` are left out, in both readers' consumers alike.
+
 A feature has a stable `id` (`n12`, `w34`, `r5`), its tags and a shapely geometry in the caller's metric frame (x east,
 y north). Nothing is read that is not an airfield role (`role_of`); the order is by id, so the input order never matters.
 """
 
+import json
+import re
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from shapely import transform, union_all
@@ -31,6 +37,10 @@ DEICING_TAGS = (("aeroway", "deicing_pad"), ("aeroway", "deicing"), ("apron", "d
 # Roles of a mapped object, by the first rule that holds (`role_of`).
 ROLES = ("aerodrome", "stand", "jet_bridge", "windsock", "tower", "mast", "fence", "fire_station", "deicing", "terminal", "apron",
          "taxilane", "gate", "runway", "taxiway")
+# Roles read only by `from_extract`, after the roles above, for the apron service roads (airfield_roads.py): a road way and a
+# fuel store. `role_of` does not give them, so the inventory (`from_geojson`) and every other reader are unchanged.
+ROAD_HIGHWAYS = {"service", "unclassified", "residential"}
+FUEL_CONTENT = {"kerosene", "jet_fuel", "aviation_fuel", "avgas", "fuel", "petrol", "diesel"}
 # `aeroway` values drawn as areas when the way is closed; everything else closed is still a line (a fence ring).
 AREA_AEROWAYS = {"aerodrome", "apron", "terminal", "hangar", "deicing_pad", "deicing", "fire_station", "tower", "control_tower"}
 
@@ -83,6 +93,17 @@ def role_of(tags):
     return None
 
 
+def extra_role(tags):
+    """`service_road` for a `highway=service|unclassified|residential` way, `fuel` for an `aeroway=fuel` object or a
+    `man_made=storage_tank|tank` of fuel (`content` or `substance`), else None. Only `from_extract` asks."""
+    if tags.get("highway") in ROAD_HIGHWAYS:
+        return "service_road"
+    if tags.get("aeroway") == "fuel" or (tags.get("man_made") in {"storage_tank", "tank"} and (
+            tags.get("content") in FUEL_CONTENT or tags.get("substance") in FUEL_CONTENT)):
+        return "fuel"
+    return None
+
+
 def _closed(coords):
     return len(coords) >= 4 and coords[0] == coords[-1]
 
@@ -99,12 +120,12 @@ def from_extract(context, nodes, ways, relations, to_metric):
     out = []
     for node in read_extract(area_extract_path(context)).findall("node"):
         tags = _tags(node)
-        role = role_of(tags) if tags else None
-        if role and role not in {"apron", "taxilane", "runway", "taxiway"}:
+        role = (role_of(tags) or extra_role(tags)) if tags else None
+        if role and role not in {"apron", "taxilane", "runway", "taxiway", "service_road"}:
             out.append(Feature(f"n{node.get('id')}", role, tags, Point(to_metric(float(node.get("lon")), float(node.get("lat"))))))
     for key, way in ways.items():
         tags = _tags(way)
-        role = role_of(tags) if tags else None
+        role = (role_of(tags) or extra_role(tags)) if tags else None
         if role is None:
             continue
         try:
@@ -114,7 +135,7 @@ def from_extract(context, nodes, ways, relations, to_metric):
         points = [to_metric(x, y) for x, y in coords]
         if len(points) < 2:
             continue
-        if _closed(coords) and _areal(tags) and role != "fence":
+        if _closed(coords) and (_areal(tags) or role == "fuel") and role != "fence":
             polygon = Polygon(points)
             if not polygon.is_valid:
                 polygon = polygon.buffer(0)
@@ -142,7 +163,99 @@ def from_extract(context, nodes, ways, relations, to_metric):
             area = None
         if area is not None and not area.is_empty:
             out.append(Feature(f"r{key}", role, tags, _metric(area, to_metric)))
+    supplement, replaced = read_supplement(context, to_metric)
+    if supplement or replaced:
+        taken = {f.id for f in out} - replaced
+        clash = sorted(f.id for f in supplement if f.id in taken)
+        if clash:
+            raise ValueError(f"airfield.features_file: the id {clash[0]!r} is also an id of the extract")
+        out = [f for f in out if f.id not in replaced] + supplement
     return sorted(out, key=lambda f: _order(f.id))
+
+
+STATUS_WORDS = {"observed": "Observed", "derived": "Derived", "estimated": "Estimated", "synthetic": "Synthetic"}
+REPLACED_ID = re.compile(r"^[nwr][0-9]+$")
+
+
+def check_features_file(name):
+    """The `airfield.features_file` value, or a ValueError: a relative path of a file beside the profile (no `..`)."""
+    path = Path(name) if isinstance(name, str) and name else None
+    if path is None or path.is_absolute() or ".." in path.parts or name != name.strip():
+        raise ValueError(f"airfield.features_file must be a file name relative to the profile's folder, not {name!r}")
+    return name
+
+
+def read_supplement(context, to_metric):
+    """([Feature], {replaced ids}) of the city's local airfield features, or ([], set()) without `airfield.features_file`.
+
+    The file (a name relative to the profile's folder, read through `context.reference`, so that a stage which reads airfield
+    features depends on its bytes) is a GeoJSON FeatureCollection. Each feature has `properties.id` (its own, unique id, any
+    text, used as the feature's id), `properties.tags` (OpenStreetMap-style tags that give an airfield role, as `role_of`),
+    optionally `properties.replaces` (a list of ids of the extract, `n12`, `w34`, `r5`, that this feature supersedes; an id the
+    window's extract does not hold is ignored, since one file serves every window of an airport) and `properties.status`
+    ({"position": "observed", ...}: observed, derived, estimated or synthetic). Everything else in the properties is
+    commentary. The geometry is read by `from_geojson`; only the features that touch the window (`context.bbox`) are added, but
+    what a feature replaces is left out of every window. A feature carries the tags `x-supplement` (the file name) and
+    `x-status-<key>` (Observed, Derived, Estimated, Synthetic) next to its own; a jet bridge row takes the position status.
+    A missing file, malformed JSON or feature, a duplicate id or an id that is also one of the extract is a ValueError."""
+    config = context.config.get("airfield") or {}
+    name = config.get("features_file")
+    if name is None:
+        return [], set()
+    check_features_file(name)
+    path = context.reference(name)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except FileNotFoundError:
+        raise ValueError(f"airfield.features_file {name!r}: no such file ({path})") from None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"airfield.features_file {name!r}: cannot be read as JSON: {error}") from None
+    if not isinstance(document, dict) or document.get("type") != "FeatureCollection" or not isinstance(document.get("features"), list):
+        raise ValueError(f"airfield.features_file {name!r}: expected a GeoJSON FeatureCollection with a `features` list")
+    raw, ids, replaced = [], {}, set()
+    for index, item in enumerate(document["features"]):
+        where = f"airfield.features_file {name!r}, feature {index}"
+        properties = item.get("properties") if isinstance(item, dict) else None
+        if not isinstance(properties, dict) or not isinstance(properties.get("id"), str) or not properties["id"].strip():
+            raise ValueError(f"{where}: `properties.id` must be a non-empty text")
+        where = f"airfield.features_file {name!r}, feature {properties['id']!r}"
+        if properties["id"] in ids:
+            raise ValueError(f"{where}: the id is used twice")
+        tags = properties.get("tags")
+        if not isinstance(tags, dict) or not tags:
+            raise ValueError(f"{where}: `properties.tags` must be an object of OpenStreetMap-style tags")
+        tags = {str(k): str(v) for k, v in tags.items()}
+        if role_of(tags) is None:
+            raise ValueError(f"{where}: the tags give no airfield role (aeroway=jet_bridge, parking_position, ...)")
+        if not isinstance(item.get("geometry"), dict):
+            raise ValueError(f"{where}: a GeoJSON `geometry` is missing")
+        replaces = properties.get("replaces", [])
+        if not isinstance(replaces, list) or not all(isinstance(r, str) and REPLACED_ID.match(r) for r in replaces):
+            raise ValueError(f"{where}: `replaces` must be a list of extract ids such as n12, w34 or r5")
+        status = properties.get("status", {})
+        if not isinstance(status, dict) or not all(isinstance(v, str) and v.lower() in STATUS_WORDS for v in status.values()):
+            raise ValueError(f"{where}: `status` must map names to observed, derived, estimated or synthetic")
+        tags["x-supplement"] = name
+        tags.update({f"x-status-{k}": STATUS_WORDS[v.lower()] for k, v in sorted(status.items())})
+        ids[properties["id"]] = index
+        replaced.update(replaces)
+        raw.append({"osm": f"way/{index}", "tags": tags, "geometry": item["geometry"]})
+    features = []
+    window = None
+    bbox = getattr(context, "bbox", None)
+    if bbox:
+        (x0, y0), (x1, y1) = to_metric(bbox[0], bbox[1]), to_metric(bbox[2], bbox[3])
+        window = box(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+    by_index = {f"w{i}": pid for pid, i in ids.items()}
+    read = {f.id: f for f in from_geojson(raw, to_metric)}
+    for key, pid in sorted(by_index.items(), key=lambda kv: ids[kv[1]]):
+        feature = read.get(key)
+        if feature is None:
+            raise ValueError(f"airfield.features_file {name!r}, feature {pid!r}: the geometry is empty or of an unusable type")
+        if window is None or feature.geometry.intersects(window):
+            features.append(Feature(pid, feature.role, feature.tags, feature.geometry))
+    return features, replaced
 
 
 def _partial_area(relation, ways, nodes, to_metric, bbox):

@@ -18,6 +18,11 @@ WALL_PALETTES = {
     "brick": ["#a47865", "#ae8c70", "#a9947e", "#bc927c"],
     "timber": ["#a59368", "#859581", "#b59a6b", "#a68978", "#94a1a0"],
     "panel": ["#b8b7aa", "#c5bdb3", "#b4babb", "#c5b4a1"],
+    "panel-balcony": ["#c1bdb3", "#bdb9b0", "#c6c2b9"],
+    "panel-loggia": ["#c1bfb9", "#bdbcb6", "#c7c5be"],
+    "panel-relief": ["#bebdb8", "#bcbab5", "#c3c2bd"],
+    "panel-tower": ["#bebdb8", "#c2c1bb", "#c7c5c0"],
+    "panel-renovated": ["#e1dfd5", "#e6ddcc", "#d4dfe2"],
     "office": ["#9ca8a9", "#b4b9b4", "#91a4ac"],
     "hall": ["#a3aba9", "#ada69a", "#9dabae"],
     "service": ["#938d7e", "#ac9c8b", "#9b9f99"],
@@ -86,6 +91,11 @@ def roof_color(props, family, roof, identifier):
         return to_hex(mapped), kind, "Observed"
     if plan.get("color"):
         return to_hex(plan["color"]), kind, "Derived"
+    if (roof == "flat" and props.get("roof_plan") is None
+            and finish.get("roof_color") is None and finish.get("roof_material") is None):
+        chosen = mapped_color((props.get("fabric") or {}).get("roof_color"))
+        if chosen and chosen.startswith("#"):
+            return chosen, kind, "Derived"
     return palette[(seed >> 8) % len(palette)], kind, "Synthetic"
 
 

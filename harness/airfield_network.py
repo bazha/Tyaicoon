@@ -101,6 +101,10 @@ def network_enabled(config):
 def validate_config(config):
     """The airfield config, or a ValueError naming the first bad key (`network`, `id`, `hold_distance_m`, `synthetic_holds`)."""
     network_enabled(config)
+    if "features_file" in config:
+        from .airfield_features import check_features_file
+
+        check_features_file(config["features_file"])
     if "id" in config and not (isinstance(config["id"], str) and ID_PATTERN.fullmatch(config["id"])):
         raise ValueError(f"airfield.id must be an ICAO code or a short identifier of letters, digits, '.', '_' and '-', not {config['id']!r}")
     if "hold_distance_m" in config:

@@ -55,7 +55,7 @@ from shapely import STRtree, union_all
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import nearest_points
 
-from .airfield_features import from_extract
+from .airfield_features import check_features_file, from_extract
 from .airfield_stands import NOSE_WHEEL_FRACTION, config_number, WING_MARGIN_M, derive_stands, envelope, lead_zone, stand_paint
 from .osm_values import length_m
 
@@ -385,8 +385,9 @@ def _jet_bridges(layer, features, terminals):
             if db < da - 0.5:
                 a, b = b, a
         d = _unit(b.x - a.x, b.y - a.y)
+        position = STATUSES.index(feature.tags.get("x-status-position", STATUSES[OBSERVED]))     # a city supplement may say otherwise
         if layer.add(f"jetbridge-{feature.id}", "jetbridge", a.x, a.y, _bearing(d), (round(line.length, 1), None, None),
-                     OBSERVED, DERIVED):
+                     position, DERIVED):
             found.append((feature.id, a, b))
     return found
 
@@ -715,13 +716,14 @@ def _spot_near(anchor, bearing_of, length, width, keep_out, placed, apron_ok, bl
     return None
 
 
-def airfield_objects(features, config=None, bounds=None, blocked=None, debug=None):
+def airfield_objects(features, config=None, bounds=None, blocked=None, debug=None, service=None):
     """(objects, summary) of the airfield in `features` ([Feature] of airfield_features.py, in metres). `bounds` is the
     area [x0, y0, x1, y1]: an object whose anchor (a stand, a mapped thing) is outside it is dropped. `blocked` is
     {label: [polygon]} (buildings, water) as airfield_lights.blocked_areas gives it. Each object is a dict: id, x, y,
     kind, heading (true degrees), p (three size parameters or None), status and param_status (indexes into STATUSES), and
     for a vehicle its `footprint`. The order and the ids are deterministic whatever the order of `features`. `debug`, a dict,
-    receives the working geometry (stands, taxi lines, aprons, terminals) for plots and reports."""
+    receives the working geometry (stands, taxi lines, aprons, terminals) for plots and reports. `service`, a dict, receives
+    the stand service records in metres (airfield_service.stand_service); it changes nothing in the objects or the summary."""
     config = validate_config(config or {})
     features = sorted(features, key=lambda f: (f.role, f.id))
     layer = Layer(bounds)
@@ -780,6 +782,19 @@ def airfield_objects(features, config=None, bounds=None, blocked=None, debug=Non
     paint_zone = Index("on a stand number")
     paint_zone.add(*(n.buffer(NUMBER_KEEP_M) for n in stand_paint(stands, 0.4, None, config)[1]))
     placed = _stand_objects(layer, stands, contact, [a for _, a in aprons], apron_ok, taxi_zone, lead_zones, envelopes, paint_zone, blocked_index, config, summary)
+    if service is not None:
+        from .airfield_service import stand_service
+
+        # The home slots of the turnaround: the keep-outs of `_stand_objects` and a bridge list that does not depend on the window.
+        service.update(stand_service(
+            stands, _jet_bridges(Layer(None), features, terminals),
+            [("on a taxiway or runway", taxi_zone), ("on a lead-in line", lead_zones), ("on a stand number", paint_zone),
+             ("in an aircraft's place", envelopes)], apron_ok, blocked_index, layer.inside))
+        from .airfield_roads import airfield_roads
+
+        roads = airfield_roads(features, stands, [a for _, a in aprons], taxis, runways, terminals, taxi_zone, blocked_index)
+        if roads:
+            service["roads"] = roads                  # the apron service roads (airfield_roads.py), over every stand of the extract
     keep_out = [("on a taxiway or runway", taxi_zone), ("on a lead-in line", lead_zones), ("on a stand number", paint_zone),
                 ("in an aircraft's place", envelopes), ("in a stand", nose_zone)]
     # Per airfield.
@@ -848,6 +863,8 @@ def airfield_objects(features, config=None, bounds=None, blocked=None, debug=Non
 def validate_config(config):
     """The airfield config, or a ValueError naming the first bad key (`objects`, `equipment_share`, `mast_height_m`, `mast_spacing_m`)."""
     objects_enabled(config)
+    if "features_file" in config:
+        check_features_file(config["features_file"])
     for key, low, high in (("equipment_share", 0.0, 1.0), ("mast_height_m", 8.0, 60.0), ("mast_spacing_m", 20.0, 400.0),
                            ("taxiway_width_m", 5.0, 80.0), ("taxilane_width_m", 5.0, 60.0), ("runway_width_m", 15.0, 100.0),
                            ("stand_number_height_m", 2.0, 20.0), ("paint_border_m", 0.0, 3.0)):
@@ -877,20 +894,26 @@ def encode(objects, wgs84):
 
 def object_layer(context, document, to_metric, wgs84, blocked=None):
     """The `airfield_objects` scene layer of an area, or None without an `airfield` block (or with `objects` false):
-    {version, columns, kinds, params, statuses, rows, summary}. See docs/SCENES.md."""
+    {version, columns, kinds, params, statuses, rows, summary, service}. See docs/SCENES.md."""
     config = context.config.get("airfield")
     if not config or not objects_enabled(config):
         return None
     config = validate_config(config)
     features = from_extract(context, *document, to_metric)
     (x0, y0), (x1, y1) = to_metric(context.bbox[0], context.bbox[1]), to_metric(context.bbox[2], context.bbox[3])
-    objects, summary = airfield_objects(features, config, (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)), blocked)
+    records = {}
+    objects, summary = airfield_objects(features, config, (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)), blocked, service=records)
     if not objects:
         return None
     rows, objects, summary = one_row_per_object(objects, summary, wgs84)
     summary.pop("config", None)
-    return dict(version=VERSION, columns=list(COLUMNS), kinds=list(KINDS), params={k: list(v) for k, v in PARAMS.items()},
-                statuses=list(STATUSES), rows=rows, summary=summary)
+    layer = dict(version=VERSION, columns=list(COLUMNS), kinds=list(KINDS), params={k: list(v) for k, v in PARAMS.items()},
+                 statuses=list(STATUSES), rows=rows, summary=summary)
+    if any(records.get(k) for k in ("rows", "bridges", "dropped", "light", "roads")):
+        from .airfield_service import encode_service
+
+        layer["service"] = encode_service(records, wgs84)      # additive: the stand service table (airfield_service.py)
+    return layer
 
 
 # ------------------------------------------------------------------------------------------------ rows, dedupe, far set

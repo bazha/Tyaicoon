@@ -2,7 +2,9 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createFlightLayer} from './flight-entry.js';
-import {createPracticeField} from './flight-apron.js';
+import {occupanciesOf} from './turnaround-layer.js';
+import {createPracticeField,createPracticePoolDecals,createPracticeRoadMarks,practiceCarryOn,practiceMastPools,practiceObjects,practiceRouter,practiceService,practiceTaxiGraph} from './flight-apron.js';
+import {createAirfieldObjects} from './airfield-objects.js';
 import {chooseProfile,readSignals} from './device-profile.js';
 import schedule from '../tests/fixtures/flights.json';
 import airfields from '../tests/fixtures/flight-network.json';
@@ -19,7 +21,7 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.5,25000);
 const controls=new OrbitControls(camera,canvas);
 const sun=new T.DirectionalLight(0xffefd7,2.1),sky=new T.HemisphereLight(0xf0faff,0xb5aba2,1.8);
 sun.position.set(-450,560,-250);
-scene.add(sun,sky);
+scene.add(sun,sun.target,sky);
 const field=createPracticeField(scene);
 // The shadow pass is only for the close-up review camera.
 renderer.shadowMap.enabled=true;
@@ -45,22 +47,41 @@ const dome=new T.Mesh(new T.SphereGeometry(19500,32,16),new T.ShaderMaterial({
 dome.renderOrder=-10;
 scene.add(dome);
 const airport=airfields.airfields[0];
-// A tiny synthetic router for this apron. The unconnected fallback is tested separately.
-const network={route(from,to) {
-  const arrival=typeof from!=='string';
-  const [x,z]=airport.stands.find(s=>s.id===(arrival?to:from)).stop;
-  const [hx,hz]=airport.nodes[(arrival?from:to).node];
-  const points=[[hx,hz],[90,hz],[90,z],[x,z]];
-  return {points:arrival?points:points.reverse(),length:Math.abs(hx-90)+Math.abs(hz-z)+Math.abs(x-90)};
-}};
-const layer=createFlightLayer({scene,block:{schedule,options:{runway:'18'}},airfields,profile,network});
+const network=practiceRouter(airport);
+// The practice field serves every stand with a hand-written service table and sends a follow-me car to every arrival.
+// The floodlight masts along the apron edge go through the object layer, as a scene's do; its mast pools are what the game's tile lighting
+// paints into the ground. This page has no tile lighting, so a stand-in draws them (flight-apron.js).
+const objectsLegend=practiceObjects(airport.stands);
+const objects=createAirfieldObjects({scene,manifest:{airfield_objects:objectsLegend},project:p=>p,profile,search:location.search});
+const service=practiceService(airport.stands);
+const roadMarks=createPracticeRoadMarks(scene,service.roads);
+const poolDecals=createPracticePoolDecals(scene,practiceMastPools(objectsLegend,profile.airfieldMastPools));
+const layer=createFlightLayer({scene,block:{schedule,options:{runway:'18',followMe:'always'}},airfields,profile,network,
+  serviceTable:service,project:p=>p,objects,carryOn:practiceCarryOn(practiceTaxiGraph(airport))});
 scene.getObjectByName('Scheduled aircraft').castShadow=true;
 const shotsAt={lamps:43198.04,final:43193.08,touchdown:43200.08,takeoff:44139.08,above:43500.08,cockpit:43164.08};
-let seconds,night=false,playing=false,previous=0;
+// Review views of the turnaround. They look at the ground, not at an airborne subject: the camera stays where it is put.
+// Stand S4 (no bridge) is occupied 43359 to 46266 s, S5 (a contact stand with a jet bridge, a B738) 41426 to 44456 s, and by 43500 s every
+// stand of the apron is occupied. `eye` and `look` are scene metres; stands face east, the terminal is east, the left of an
+// aircraft is north (-z).
+const spots={
+  stand:{stand:'S4',eye:[283,9,-158],look:[237,3,-105],fov:38},
+  standright:{stand:'S4',eye:[205,9,-52],look:[238,3,-105],fov:38},
+  bridge:{stand:'S5',eye:[240,7,-78],look:[252,4,-42],fov:36},
+  apron:{at:43500.08,eye:[40,240,-470],look:[270,0,-60],fov:46},
+  // The crossing of the practice service road over the parallel taxiway: a bus of S3 waits for an aircraft that taxis along it.
+  road:{at:41916.08,eye:[40,9,236],look:[98,1,208],fov:44}
+};
+for(const spot of Object.values(spots)) if(spot.stand) spot.occupancy=occupanciesOf(layer.service,spot.stand)[0];
+// The default moment of a stand view: the service in full swing, 4 minutes after the aircraft stopped.
+for(const [key,spot] of Object.entries(spots)) shotsAt[key]=spot.at??spot.occupancy.start+240.08;
+let seconds,night=false,playing=false,previous=0,shadowAt=null;
 function lighting(value) {
   night=value;
   get('night').setAttribute('aria-pressed',String(night));
   field.lights.setNight(night?1:0);
+  objects.setNight(night?1:0);
+  poolDecals.setNight(night?1:0);
   dome.material.uniforms.horizon.value.setHex(night?0x374865:0xf6e8cd);
   dome.material.uniforms.zenith.value.setHex(night?0x070f24:0x669ece);
   sky.intensity=night?.48:1.75;
@@ -72,7 +93,7 @@ function lighting(value) {
 const focus={}, delta=new T.Vector3(), previousFocus=new T.Vector3();
 function subject() {
   const view=get('view').value;
-  return view==='above'?null:layer.service.trips[view==='takeoff'?0:8];
+  return view==='above'||spots[view]?null:layer.service.trips[view==='takeoff'?0:8];
 }
 function shot(key) {
   get('view').value=key;
@@ -82,7 +103,8 @@ function shot(key) {
     previousFocus.set(focus.x,focus.y,focus.z);
   }
   const portrait=innerWidth<innerHeight;
-  const pos={
+  const spot=spots[key];
+  const pos=spot?[...spot.eye,...spot.look,spot.fov]:{
     lamps:[-6,5,-1044,0,5,-1187,22],
     final:[-88,9,-1455,0,28,-1523,31],
     touchdown:[-76,4,-991,0,3,-1050,25],
@@ -92,7 +114,8 @@ function shot(key) {
   }[key];
   camera.position.fromArray(pos);
   controls.target.fromArray(pos,3);
-  camera.near=key==='cockpit'?50:key==='above'?35:2;
+  camera.near=key==='cockpit'?50:key==='above'?35:spot?.5:2;
+  shadowAt=spot?.look??null;
   camera.fov=pos[6]*(portrait?1.52:1);
   camera.updateProjectionMatrix();
   controls.enabled=key!=='cockpit';
@@ -122,7 +145,12 @@ function draw() {
     }
     previousFocus.set(p.x,p.y,p.z);
   }
-  sun.castShadow=!night&&!!trip;
+  sun.castShadow=!night&&(!!trip||(!!shadowAt&&shadowAt[1]<30));
+  if(!trip&&shadowAt){
+    previousFocus.fromArray(shadowAt);
+    sun.target.position.copy(previousFocus);
+    sun.position.set(-450,560,-250).add(previousFocus);
+  }
   if(trip){
     sun.target.position.copy(previousFocus);
     sun.position.set(-450,560,-250).add(previousFocus);
@@ -166,10 +194,10 @@ renderer.setAnimationLoop(time=>{
     if(seconds>Number(slider.max)) seconds=Number(slider.min);
     if(get('view').value==='cockpit' && seconds>43196) shot('cockpit');
     draw();
-  }
+  } else if(spots[get('view').value]) draw();   // the ground views keep drawing: plans are built one per 120 ms and beacons blink
   previous=time;
 });
-window.__flightDemo={inspect,show,
+window.__flightDemo={inspect,show,layer,camera,controls,scene,renderer,
   lamps(visible) {
     scene.getObjectByName('Flight lamps and pavement wash').visible=visible;
     renderer.render(scene,camera);

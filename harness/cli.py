@@ -206,6 +206,17 @@ def _build_locked(args, config, directory):
         f"{len(scene['vegetation']['features'])} trees"
     )
     print(f"{hits}/{len(rows)} stages cached  |  SHA-256 {scene_hash}")
+    if parking := state.get("_parking"):
+        report = parking["report"]
+        print(f"Parking: {report['lots']} lots, {report['points']} points, {report['entrances']} entrances; "
+              f"{report['with_capacity']} with a capacity, {len(report['unreadable_capacity'])} unreadable, "
+              f"{len(report['unassigned_capacity'])} inside a lot without a clear owner, "
+              f"{len(report['incomplete_relations'])} incomplete relations")
+    if lanes and (access := lanes.get("accessSites")):
+        report = access["report"]
+        rules = ", ".join(f"{rule} {count}" for rule, count in report["byRule"].items())
+        print(f"Minor roads: {report['sites']} sites, {report['connected']} connected to a street ({rules}); "
+              f"{report['capped']} capped, {len(report['parkingWithoutSite'])} car parks without a site")
     if lights := scene["metrics"].get("airfield_lights"):
         kinds = ", ".join(f"{kind} {count}" for kind, count in lights["byKind"].items())
         statuses = ", ".join(f"{count} {status}" for status, count in lights["byStatus"].items())
@@ -313,6 +324,7 @@ def main():
         ("export-tiles", "Tile a version 1 scene and verify the feature round trip."),
         ("water", "Report open and buried water features in a built district or tiled scene."),
         ("access-exits", "List street lanes whose only movement leads into a driveway or other access road."),
+        ("minor-roads", "List the estimated traffic of minor roads, the weakest estimates first."),
         ("verify", "Check a scene or bundle and its file hashes."),
         ("preview", "Draw a static SVG map of a version 1 scene."),
         ("package", "Stage a local preview site and a verified version 3 bundle for a viewer."),
@@ -326,6 +338,12 @@ def main():
             sub.add_argument("--facts", type=Path, help="Use a checked municipal facts or cards folder.")
         if command == "export-tiles":
             sub.add_argument("--city", help="Optional area configuration for tile size and shared origin.")
+        if command == "minor-roads":
+            sub.add_argument("--rule", help="Only sites decided by this rule, for example fallback.")
+            sub.add_argument("--assumption", help="Only sites resting on this assumption, for example noParkingFactor.")
+            sub.add_argument("--way", type=int, help="Only the sites of this OSM way.")
+            sub.add_argument("--json", action="store_true", help="Print every field as JSON.")
+            sub.add_argument("--hours", action="store_true", help="With --way, add arrivals and departures by hour.")
         if command == "water":
             for role in ("surface", "channel"):
                 sub.add_argument(f"--expect-{role}", action="append", default=[], metavar="TYPE",
@@ -405,6 +423,18 @@ def main():
                 traffic = json.loads((path.parent / ref["file"]).read_text())
                 found = access_only_exits(traffic["lanes"], traffic["movements"])
                 print(json.dumps(dict(count=len(found), lanes=found), indent=2))
+            elif args.command == "minor-roads":
+                from .access_sites import hours_text, review, review_text
+
+                if args.hours and (args.way is None or args.json):
+                    raise ValueError("--hours needs --way, and does not combine with --json")
+
+                ref = json.loads(path.read_text()).get("trafficNetwork")
+                network = json.loads((path.parent / ref["file"]).read_text()) if ref else {}
+                found = review(network, rule=args.rule, assumption=args.assumption, way=args.way)
+                print(json.dumps(found, indent=2, ensure_ascii=False) if args.json else review_text(found))
+                if args.hours:
+                    print(hours_text(found, network["accessSites"]["defaults"]))
             elif args.command == "export-tiles":
                 export(path, args.out, args.city)
             elif args.command == "package":

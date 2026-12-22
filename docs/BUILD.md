@@ -231,7 +231,64 @@ For a simple rectangular hall, use [`gabled_hall`](../harness/gabled_hall.py). T
 
 ### Ordinary buildings
 
-Every footprint without an architectural model gets a `fabric` record. It names a renderer **family** (`plaster`, `brick`, `timber`, `panel`, `rendered`, `office`, `hall`, `shopfront`, `service` or `canopy`), a roof, the `rule` that chose the family and the `evidence` behind it: **Observed** (a mapped or supplied wall material), **Derived** (a mapped building type or supplied use), **Estimated** (context, size, form or age) or **Synthetic** (a fallback, nothing known). A fallback rule also sets `review: true`. Rules are data. The built-in set lives in [fabric_rules.json](../harness/fabric_rules.json). A city adds its own in `building_fabric_file`. Area rules come first, then city rules, then the built-in ones, and the first rule that matches wins.
+Every footprint without an architectural model gets a `fabric` record. It names a renderer **family** (`plaster`, `brick`, `timber`, `panel`, the optional panel designs below, `rendered`, `office`, `hall`, `shopfront`, `service` or `canopy`), a roof, the `rule` that chose the family and the `evidence` behind it. The evidence can be **Observed** (a mapped or supplied wall material), **Derived** (a mapped building type or supplied use), **Estimated** (context, size, form or age) or **Synthetic** (a fallback, nothing known). A fallback rule also sets `review: true`. Rules are data. The built-in set lives in [fabric_rules.json](../harness/fabric_rules.json). A city adds its own in `building_fabric_file`. Area rules come first, then city rules, then the built-in ones, and the first rule that matches wins.
+
+The optional panel families default to a flat roof. Keep the structural fact `wall: panel` even when a local rule estimates a particular design. Without a local rule, a panel wall still selects `panel` and a documented renovation of a residential block still selects `rendered`.
+
+| Family | When to use it |
+| --- | --- |
+| `panel-balcony` | Projecting balconies above ground-floor windows. |
+| `panel-loggia` | Recessed loggias, with a perforated concrete stair screen on taller blocks. |
+| `panel-relief` | Patterned concrete balcony fronts on a stepped plan. |
+| `panel-tower` | A ten- or twelve-storey point block with one escape stair. Rectangular twelve-storey blocks place it on an end wall and have paired, slightly projecting loggias. Stepped plans keep their mapped returns. |
+| `panel-renovated` | A panel block with evidence of a retrofit. Insulation covers panel joints, the stair glazing has horizontal divisions and the loggias are enclosed. Put the local rule before the built-in renovation rule. |
+
+These are estimates of a facade. A storey count alone cannot identify a building series. Mapped wall colour and roof finishes take priority over the defaults.
+
+On five-storey `panel-relief` blocks the tile generator checks for a pair of recessed stairwells.
+The plan must be 31–35 m long and 14.4–16.7 m wide. Exactly one long face must step inward
+by at least 0.55 m at both quarter points relative to the centre and ends. The two recesses
+receive entrances and half-landing windows. Loggias face the other way and the end walls
+stay blank. Ambiguous plans keep their usual layout. This is a geometric estimate, independent
+of street names, the first vertex and ring direction. For all five families the door height
+is measured from the local pavement to avoid stretching doors on exposed foundations.
+
+When a survey records plaster over a panel wall, a city adapter can set `fabric.wall_finish` to `"plaster"` before tiling. This works with `panel-balcony`, `panel-loggia`, `panel-relief` and `panel-tower`. It covers concrete joints and aggregate while preserving the original windows, projecting or recessed balconies, relief and stair screens. Keep the wall and finish facts separate. Plaster alone does not establish that insulation or new glazing was installed.
+
+The render tile carries the finish and `fabric.wall_color`. A mapped `finish.wall_color` still takes priority. The distant shell uses the smooth `rendered` texture with the same base colour. Without a finish the original concrete surface remains.
+
+If both end walls have a distinct paint, set `fabric.gable_color` to a six-digit hex colour such as `"#ad6247"`. At near and medium detail this tints only blank exterior end panels. Windows, stairs and balcony fronts keep their original colours. The tint reuses the main wall texture and adds no texture layers. A mapped `finish.wall_color` overrides both colours. Stepped plans without identifiable ends and distant shells retain the main wall colour.
+
+If a colour repeats across the building, `fabric.balcony_color` paints the opaque balcony fronts at near and medium detail. `fabric.entrance_color` paints the surround behind the door at street level. Both accept six-digit hex colours and yield to mapped wall paint. Separately painted fronts split the wall at sill height to keep the glass clear. They use the existing texture and draw batch. Renovated blocks retain their uniform glazing and integrated panels.
+
+The viewer places windows and balconies along whole straight walls even when a survey divides them into short edges. At street level the building ID and bay determine the glazing pattern. Some stacks are fully enclosed. Others have one or two open balconies, sometimes with a partial windscreen that shares the night lighting of the window behind it. Projecting balconies have a narrow concrete lip. Renovated stacks keep their uniform glazing.
+
+At close range, exposed foundations can have small framed windows clear of the doors. The viewer chooses one estimated porch type for the whole building, including both automatic and supplied layouts.
+
+At near and medium detail the entire entrance bay has a solid ground floor. Stair windows and screens begin above the canopy. A recessed tower stair has a sill at that height. Basement window frames clear both sides of the porch.
+
+| Building | Entrance detail |
+| --- | --- |
+| `panel-balcony` | Open porch with one windbreak |
+| `panel-relief` below eight storeys | Shallow landing with short side walls |
+| `panel-relief` from eight storeys | Raised landing with three steps and handrails |
+| `panel-loggia` | Two deep concrete side walls |
+| `panel-tower` | Wide lobby with a glazed sidelight and a deep canopy |
+| `panel-renovated` | Glazed door with a thin metal canopy |
+
+Each entrance checks the ground and the building outline locally. A raised porch can fall back to a low step or just the framed door and canopy. The model has no measurements for ramps, adjacent paths or individual door designs. The porch details share the roof batch. Only the door and canopy remain at medium detail.
+
+For example, a fictional survey in Lindenmere found projecting balconies on five-storey slabs from 1962–1969. A rule in the profile's `rules` array can use that local finding. Placing it after `wall-brick` gives the built-in renovation rules priority. Missing dates and conflicting storey counts leave this rule unmatched.
+
+```json
+{
+  "id": "early-slabs", "after": "wall-brick", "family": "panel-balcony", "evidence": "Estimated",
+  "when": {
+    "kind": ["apartments"], "form": ["slab"], "wall": ["panel"], "floors": [5, 5],
+    "year": [1962, 1969], "not_finish_differs": [true], "not_floors_conflict": [true]
+  }
+}
+```
 
 A rule reads these facts. A missing fact fails any condition that needs it, so a rule about the year never fires on a building without one.
 
@@ -478,6 +535,26 @@ These are advanced inputs. Follow the linked loaders for their structures. Keep 
 
 The optional `clock` object takes an ISO `date` and an IANA `timeZone`. The centre of the district provides the default solar coordinates. The `traffic` option builds a directed lane network and turn movements from mapped roads. It does not predict actual congestion. Lane turn markings (`turn:lanes`) apply at the junction with the next street: a driveway or other access road on the way there does not take a marked lane's through movement, and it stays an extra option for the lane marked towards it. Run `./city access-exits <area>` to list street lanes whose only movement still leads into an access road, for example because of an explicit turn restriction.
 
+Signal heads are drawn where a city has a register of them (`traffic_controls_file`). Without one, set `"osm_signals": true` to [estimate them](../harness/osm_signals.py) from the signal-controlled junctions, stop lines and crossings mapped in OpenStreetMap. Every approach that has to stop gets a head at its right-hand kerb, and a signalled crossing gets a pair. The control is observed; the pole, its position and its direction are marked as estimates. Heads show the lane network's synthetic signal phases (`traffic`), and they are lit only while the lane simulation runs (a scene with lane sequences, or `?laneTraffic=1`). The estimated flow has no phases: it slows at a signal, and the heads stay dark. The build reports the counts as `signalInventory`. The two options exclude each other.
+
+Set `access_sites` to `true` to estimate how many cars each minor road gets from what it leads to. It needs `traffic`. The [parking stage](../harness/parking.py) reads mapped car parks and garage entrances. The [site stage](../harness/access_sites.py) groups connected access lanes, attaches the car parks and buildings they serve, and adds `accessSites` to the lane network with a `site` on each access lane. Each site has its arrivals on an average day, split by use, the rule that gave them, a status and the assumptions behind it. The build prints a summary by rule. The game does not read these values yet.
+
+Run `./city minor-roads <area>` to review them. Sites where nothing is known come first, then capped ones, then those that rest on a guess, with the busiest first in each group. Narrow the list with `--rule fallback`, `--assumption noParkingFactor` or `--way 1234`, or print every field with `--json`. Add `--hours` to `--way` to see the arrivals and departures of a working day, a Saturday and a Sunday. [Linden Row](../tests/fixtures/linden-row/area.json) is an invented district with a hotel forecourt, an office car park, a courtyard, an empty dead end, a shared garage and a supermarket to try it on:
+
+```sh
+./city build tests/fixtures/linden-row/area.json --tiles
+./city minor-roads linden-row
+```
+
+The [default rates](../harness/access_demand.json) are generic and name their basis. Some are guesses without a source, such as `noParkingFactor`, the 15% used for buildings with no mapped parking. Hotels are not reduced, because taxis stop at the door. The file also has the hours of the day for each use. A city replaces them under `defaults.patterns` with 24 `arrivals` and 24 `departures` from midnight, and a `week` with the levels of a working day, a Saturday and a Sunday. Replace the object's values for a city, and state a known number for a road by its OSM way:
+
+```json
+"access_sites": {
+  "defaults": {"values": {"noParkingFactor": 0.3}, "rates": {"shop": {"perSpace": 4.2}}},
+  "sites": [{"way": 1234, "arrivals_per_day": 60, "uses": {"hotel": 1}, "source": "Count on 3 March"}]
+}
+```
+
 The [game](../game/README.md#seasons) starts spring on March 15, summer on June 1, autumn on September 15 and winter on December 1 by default. To change the calendar, set `experience.seasons` in the area or city profile. Supply all four inclusive starts as distinct `MM-DD` dates that occur every year. Keep the seasons in cyclic order. Any season can span New Year, as summer does in this synthetic example.
 
 ```json
@@ -504,6 +581,8 @@ For scheduled service, add this object to the area. Use a GTFS ZIP with the text
 ```
 
 Use feeds with routes, trips, stops, explicit arrival and departure times, and calendar or calendar exceptions. Shapes are optional. Without a usable shape, the exported call stays unmatched. The schedule covers the supplied feed for the service date. Use a local subset when the feed is large.
+
+Where the OpenStreetMap stops carry the feed's `stop_id` in a tag, name that tag in the area's `transit` object, for example `"platform_ref_tag": "ref"`. The [lane sequences](MUNICIPAL.md) then link each call to its mapped platform. Shapes that only trams or trains use get no lane sequence: they stay on the timetable's shape.
 
 ## Check open water
 

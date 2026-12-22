@@ -336,6 +336,12 @@ export function matchHead(control, controller, crossings, project) {
   const dx = Math.sin(radians), dz = -Math.cos(radians);
   const pedestrian = /pedestrian|cycle/i.test(control.purpose ?? '');
   const options = [];
+  if (pedestrian && control.crossing) {
+    // Estimated at this very crossing (harness/osm_signals.py): no need to tell it from the cycle crossing beside it.
+    for (const crossing of crossings) if (crossing.id === control.crossing)
+      return crossing.paths.some(l => l.signal === controller) ? {controller, crossing, evidence: 'Mapped crossing'} : null;
+    return null;
+  }
   if (pedestrian) {
     for (const crossing of crossings) {
       if (!crossing.paths.some(l => l.signal === controller)) continue;

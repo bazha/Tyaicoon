@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "note": "Generic starting values for the traffic of minor roads (harness/access_sites.py). Arrivals per average weekday (Monday to Sunday); departures are the same number. A city replaces any value under access_sites.defaults in its area profile. Every value names its status and basis. Synthetic means a guess without a source. Patterns give the share of a day in each hour from midnight, in percent. Their week has the level of a working day, a Saturday and a Sunday, scaled so that the week averages 1.",
+  "references": {
+    "crow-381": "CROW publication 381 (2018, Netherlands), centre of a very strongly urban municipality. Movements in and out were halved. Only derived numbers are kept here.",
+    "tfnsw": "Transport for NSW (Australia): high-density housing in Sydney (2017 survey) and shopping centres (2011 report).",
+    "warsaw-2013": "Five Warsaw shopping centres counted on two Thursdays in September 2013, 17:30-18:30.",
+    "datteln-2024": "Traffic study for development plan 5b in Datteln (2024), tables 2 and 3: hourly curves for homes (MiD 2002) and city-centre offices (Ver_Bau). Their reuse terms are unclear, so no values are taken from them. A city that may use them can set them under access_sites.defaults.patterns. https://www.datteln.de/sites/default/files/2024-12/B-Plan_5b_Anlage_9_Verkehrsuntersuchung.pdf"
+  },
+  "rates": {
+    "housing": {"perSpace": 1.0, "per100M2": 1.4, "status": "Estimated", "basis": "Between crow-381 and tfnsw"},
+    "work": {"perSpace": 1.7, "per100M2": 1.5, "status": "Derived", "basis": "crow-381"},
+    "shop": {"perSpace": 3.5, "per100M2": 8.4, "status": "Estimated", "basis": "Between crow-381 and tfnsw; plausible against warsaw-2013"},
+    "hotel": {"perSpace": 1.5, "per100M2": 1.0, "status": "Estimated", "basis": "Space from crow-381; floor area assumes 45 m2 per room"},
+    "school": {"perSpace": 1.7, "per100M2": 0.5, "status": "Estimated", "basis": "Space from crow-381; floor area assumes 10 m2 per pupil"},
+    "care": {"perSpace": 2.2, "per100M2": 2.6, "status": "Derived", "basis": "crow-381 (hospital)"},
+    "public": {"perSpace": 2.0, "per100M2": 1.0, "status": "Synthetic", "basis": "No source found"}
+  },
+  "values": {
+    "noParkingFactor": {"value": 0.15, "status": "Synthetic", "basis": "Guess: share of the floor-area rate that drives in where no parking is mapped. Hotels are not reduced"},
+    "buildingsCapPerDay": {"value": 300, "status": "Synthetic", "basis": "Guess: limit for a site known only by its buildings, whose floor area can be overstated"},
+    "fallbackPerDay": {"value": 1, "status": "Synthetic", "basis": "Close to zero, with an occasional car where the map is incomplete"},
+    "areaPerSpaceM2": {"value": 25, "status": "Estimated", "basis": "Common gross area of a space with its share of the aisle"},
+    "storeyM": {"value": 3.2, "status": "Estimated", "basis": "The storey height of ordinary buildings (harness/ordinary_defaults.py)"}
+  },
+  "patterns": {
+    "housing": {
+      "arrivals": [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.5, 5.0, 6.0, 7.5, 9.5, 11.5, 12.0, 10.5, 8.0, 5.5, 4.0, 2.5, 1.5],
+      "departures": [0.0, 0.0, 0.0, 0.5, 1.0, 3.0, 8.5, 15.0, 14.0, 8.5, 5.5, 5.0, 5.0, 5.0, 5.0, 5.0, 5.5, 5.0, 4.0, 2.5, 1.5, 0.5, 0.0, 0.0],
+      "week": [1, 1.1, 0.75],
+      "weekend": {
+        "arrivals": [2.0, 1.5, 0.8, 0.4, 0.2, 0.2, 0.4, 0.8, 1.8, 3.4, 5.4, 7.3, 8.3, 6.8, 6.8, 7.8, 9.3, 9.3, 8.3, 6.4, 4.7, 3.4, 2.7, 2.0],
+        "departures": [0.8, 0.5, 0.3, 0.2, 0.3, 0.6, 1.3, 2.8, 5.0, 8.0, 9.0, 9.0, 7.5, 8.0, 9.0, 8.5, 7.5, 6.5, 5.5, 4.0, 2.5, 1.5, 0.9, 0.8]
+      },
+      "status": "Synthetic",
+      "basis": "Drawn, not measured: most leave around 7-9 and return around 16-19. For published curves see datteln-2024. The week follows crow-381"
+    },
+    "work": {
+      "arrivals": [0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 4.5, 18.0, 19.5, 11.5, 10.0, 10.5, 9.5, 7.5, 4.5, 2.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "departures": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 4.0, 6.5, 8.5, 10.0, 10.0, 8.5, 7.5, 10.5, 15.0, 12.0, 5.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+      "week": [1, 0.35, 0.1],
+      "status": "Synthetic",
+      "basis": "Drawn, not measured: 40% staff who come in the morning and leave in the late afternoon, and 60% short visits through the day, so that a car park is no fuller than its spaces. For published curves see datteln-2024. The week follows crow-381"
+    },
+    "shop": {
+      "arrivals": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 7.0, 9.0, 9.5, 9.0, 8.5, 9.0, 9.5, 9.5, 9.5, 7.0, 3.5, 1.5, 0.5, 0.0, 0.0],
+      "departures": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.2, 2.6, 4.9, 7.3, 8.9, 9.2, 8.8, 8.7, 9.1, 9.6, 9.8, 8.5, 5.9, 3.2, 1.4, 0.4, 0.1],
+      "week": [1, 1.25, 0.75],
+      "weekend": {
+        "arrivals": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.0, 7.0, 11.0, 12.5, 13.0, 13.0, 12.5, 11.0, 8.0, 5.0, 2.5, 0.5, 0.0, 0.0, 0.0, 0.0],
+        "departures": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.6, 4.3, 8.0, 11.0, 12.5, 12.9, 12.8, 12.0, 10.0, 7.2, 4.5, 2.1, 0.6, 0.1, 0.0, 0.0]
+      },
+      "status": "Synthetic",
+      "basis": "Guess: an afternoon peak and stays of about an hour"
+    },
+    "hotel": {
+      "arrivals": [1.5, 1.0, 0.5, 0.5, 1.0, 1.5, 2.5, 4.0, 5.0, 5.0, 5.0, 4.5, 4.5, 5.0, 6.5, 7.5, 7.5, 7.5, 7.0, 6.5, 5.5, 4.5, 3.5, 2.5],
+      "departures": [2.0, 1.5, 1.1, 1.1, 1.5, 1.9, 2.7, 3.9, 4.7, 4.8, 4.8, 4.3, 4.3, 4.6, 5.8, 6.7, 7.1, 7.0, 6.8, 6.4, 5.6, 4.7, 3.8, 2.9],
+      "week": [1, 1, 1],
+      "status": "Synthetic",
+      "basis": "Guess: a thin trickle all day, mostly short stops"
+    },
+    "school": {
+      "arrivals": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 48.0, 14.0, 3.0, 2.0, 3.0, 5.0, 5.0, 6.0, 5.0, 3.0, 1.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "departures": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.6, 31.8, 12.4, 3.9, 1.8, 2.2, 4.0, 9.4, 13.8, 8.9, 3.9, 2.1, 1.6, 1.6, 0.0, 0.0, 0.0, 0.0],
+      "week": [1, 0.1, 0.05],
+      "status": "Synthetic",
+      "basis": "Guess: a drop-off peak before school and a wider one after it"
+    },
+    "care": {
+      "arrivals": [0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 8.0, 13.0, 11.0, 10.0, 9.0, 7.0, 7.0, 8.0, 8.0, 6.0, 4.0, 3.0, 2.0, 1.5, 0.5, 0.0, 0.0, 0.0],
+      "departures": [1.0, 0.7, 0.5, 0.3, 0.1, 0.4, 2.2, 5.3, 7.4, 7.7, 7.3, 6.7, 6.3, 7.0, 8.1, 8.2, 7.3, 5.8, 4.7, 3.8, 3.1, 2.6, 2.0, 1.5],
+      "week": [1, 0.6, 0.55],
+      "status": "Synthetic",
+      "basis": "Guess: a morning peak, visits and shifts"
+    },
+    "public": {
+      "arrivals": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 7.0, 10.0, 11.0, 10.0, 8.0, 8.0, 10.0, 9.0, 8.0, 7.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0],
+      "departures": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 3.0, 6.1, 8.8, 9.8, 9.8, 8.8, 8.7, 9.1, 8.9, 8.2, 7.0, 5.3, 3.4, 1.6, 0.6, 0.1],
+      "week": [1, 0.8, 0.6],
+      "status": "Synthetic",
+      "basis": "Guess: daytime visits of one to two hours"
+    }
+  }
+}

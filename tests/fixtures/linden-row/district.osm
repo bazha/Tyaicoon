@@ -1,0 +1,303 @@
+<?xml version='1.0' encoding='utf-8'?>
+<osm version="0.6" generator="Tyaicoon synthetic fixture">
+  <!-- Linden Row is invented. Each driveway leads to a different kind of place (tests/test_linden_row.py). -->
+  <node id="1" lon="-25.0022804" lat="10.0000000" />
+  <node id="2" lon="-25.0017331" lat="10.0000000" />
+  <node id="3" lon="-25.0011858" lat="10.0000000" />
+  <node id="4" lon="-25.0009122" lat="10.0000000" />
+  <node id="5" lon="-25.0003649" lat="10.0000000" />
+  <node id="6" lon="-25.0000000" lat="10.0000000" />
+  <node id="7" lon="-24.9993615" lat="10.0000000" />
+  <node id="8" lon="-24.9984493" lat="10.0000000" />
+  <node id="9" lon="-24.9980844" lat="10.0000000" />
+  <node id="10" lon="-24.9977196" lat="10.0000000" />
+  <node id="11" lon="-25.0000000" lat="9.9985603" />
+  <node id="12" lon="-25.0000000" lat="10.0014397" />
+  <node id="13" lon="-25.0017331" lat="10.0002699" />
+  <node id="14" lon="-25.0015963" lat="10.0002699" />
+  <node id="15" lon="-25.0015689" lat="10.0001800" />
+  <node id="16" lon="-25.0012405" lat="10.0001800" />
+  <node id="17" lon="-25.0012405" lat="10.0003599" />
+  <node id="18" lon="-25.0015689" lat="10.0003599" />
+  <node id="19" lon="-25.0009122" lat="10.0004049" />
+  <node id="20" lon="-25.0005473" lat="10.0004049" />
+  <node id="21" lon="-25.0009304" lat="10.0003419" />
+  <node id="22" lon="-25.0004743" lat="10.0003419" />
+  <node id="23" lon="-25.0004743" lat="10.0005579" />
+  <node id="24" lon="-25.0009304" lat="10.0005579" />
+  <node id="25" lon="-25.0009122" lat="10.0006119" />
+  <node id="26" lon="-25.0004926" lat="10.0006119" />
+  <node id="27" lon="-25.0004926" lat="10.0007739" />
+  <node id="28" lon="-25.0009122" lat="10.0007739" />
+  <node id="29" lon="-25.0017331" lat="9.9994601" />
+  <node id="30" lon="-25.0011858" lat="9.9994601" />
+  <node id="31" lon="-25.0016784" lat="9.9991722" />
+  <node id="32" lon="-25.0012405" lat="9.9991722" />
+  <node id="33" lon="-25.0012405" lat="9.9992981" />
+  <node id="34" lon="-25.0016784" lat="9.9992981" />
+  <node id="35" lon="-25.0018973" lat="9.9991902" />
+  <node id="36" lon="-25.0017879" lat="9.9991902" />
+  <node id="37" lon="-25.0017879" lat="9.9997301" />
+  <node id="38" lon="-25.0018973" lat="9.9997301" />
+  <node id="39" lon="-25.0011128" lat="9.9991902" />
+  <node id="40" lon="-25.0010034" lat="9.9991902" />
+  <node id="41" lon="-25.0010034" lat="9.9997301" />
+  <node id="42" lon="-25.0011128" lat="9.9997301" />
+  <node id="43" lon="-25.0003649" lat="9.9996851" />
+  <node id="44" lon="-24.9993615" lat="10.0003599">
+    <tag k="amenity" v="parking_entrance" />
+    <tag k="parking" v="underground" />
+    <tag k="capacity" v="200" />
+  </node>
+  <node id="45" lon="-24.9997446" lat="10.0000540" />
+  <node id="46" lon="-24.9994345" lat="10.0000540" />
+  <node id="47" lon="-24.9994345" lat="10.0003059" />
+  <node id="48" lon="-24.9997446" lat="10.0003059" />
+  <node id="49" lon="-24.9992885" lat="10.0000540" />
+  <node id="50" lon="-24.9989784" lat="10.0000540" />
+  <node id="51" lon="-24.9989784" lat="10.0003059" />
+  <node id="52" lon="-24.9992885" lat="10.0003059" />
+  <node id="53" lon="-24.9989419" lat="10.0000540" />
+  <node id="54" lon="-24.9987595" lat="10.0000540" />
+  <node id="55" lon="-24.9987595" lat="10.0003059" />
+  <node id="56" lon="-24.9989419" lat="10.0003059" />
+  <node id="57" lon="-24.9993615" lat="9.9997301" />
+  <node id="58" lon="-24.9993615" lat="9.9993701" />
+  <node id="59" lon="-24.9995439" lat="9.9993251" />
+  <node id="60" lon="-24.9990878" lat="9.9993251" />
+  <node id="61" lon="-24.9990878" lat="9.9997301" />
+  <node id="62" lon="-24.9995439" lat="9.9997301" />
+  <node id="63" lon="-24.9990513" lat="9.9993251" />
+  <node id="64" lon="-24.9986865" lat="9.9993251" />
+  <node id="65" lon="-24.9986865" lat="9.9997301" />
+  <node id="66" lon="-24.9990513" lat="9.9997301" />
+  <node id="67" lon="-24.9984493" lat="10.0003599" />
+  <node id="68" lon="-24.9984128" lat="10.0002699" />
+  <node id="69" lon="-24.9981392" lat="10.0002699" />
+  <node id="70" lon="-24.9981392" lat="10.0004499" />
+  <node id="71" lon="-24.9984128" lat="10.0004499" />
+  <node id="72" lon="-24.9980844" lat="9.9996401" />
+  <node id="73" lon="-24.9980480" lat="9.9995951" />
+  <node id="74" lon="-24.9978655" lat="9.9995951" />
+  <node id="75" lon="-24.9978655" lat="9.9997031" />
+  <node id="76" lon="-24.9980480" lat="9.9997031" />
+  <!-- The main street -->
+  <way id="100">
+    <nd ref="1" />
+    <nd ref="2" />
+    <nd ref="3" />
+    <nd ref="4" />
+    <nd ref="5" />
+    <nd ref="6" />
+    <nd ref="7" />
+    <nd ref="8" />
+    <nd ref="9" />
+    <nd ref="10" />
+    <tag k="highway" v="tertiary" />
+    <tag k="name" v="Linden Row" />
+    <tag k="lanes" v="2" />
+    <tag k="maxspeed" v="50" />
+  </way>
+  <!-- A side street that goes on past the map -->
+  <way id="101">
+    <nd ref="11" />
+    <nd ref="6" />
+    <nd ref="12" />
+    <tag k="highway" v="residential" />
+    <tag k="name" v="Mill Lane" />
+    <tag k="maxspeed" v="30" />
+  </way>
+  <!-- Hotel forecourt, no parking mapped -->
+  <way id="110">
+    <nd ref="2" />
+    <nd ref="13" />
+    <nd ref="14" />
+    <tag k="highway" v="service" />
+    <tag k="service" v="driveway" />
+  </way>
+  <!-- Hotel -->
+  <way id="200">
+    <nd ref="15" />
+    <nd ref="16" />
+    <nd ref="17" />
+    <nd ref="18" />
+    <nd ref="15" />
+    <tag k="building" v="yes" />
+    <tag k="tourism" v="hotel" />
+    <tag k="name" v="Hotel Linden" />
+    <tag k="building:levels" v="6" />
+  </way>
+  <!-- Office car park with a mapped capacity -->
+  <way id="111">
+    <nd ref="4" />
+    <nd ref="19" />
+    <tag k="highway" v="service" />
+  </way>
+  <way id="112">
+    <nd ref="19" />
+    <nd ref="20" />
+    <tag k="highway" v="service" />
+    <tag k="service" v="parking_aisle" />
+  </way>
+  <!-- Office car park -->
+  <way id="201">
+    <nd ref="21" />
+    <nd ref="22" />
+    <nd ref="23" />
+    <nd ref="24" />
+    <nd ref="21" />
+    <tag k="amenity" v="parking" />
+    <tag k="parking" v="surface" />
+    <tag k="access" v="private" />
+    <tag k="capacity" v="60" />
+  </way>
+  <!-- Offices -->
+  <way id="202">
+    <nd ref="25" />
+    <nd ref="26" />
+    <nd ref="27" />
+    <nd ref="28" />
+    <nd ref="25" />
+    <tag k="building" v="office" />
+    <tag k="building:levels" v="5" />
+  </way>
+  <!-- Courtyard of flats with two gates, no parking mapped -->
+  <way id="113">
+    <nd ref="2" />
+    <nd ref="29" />
+    <nd ref="30" />
+    <nd ref="3" />
+    <tag k="highway" v="service" />
+  </way>
+  <!-- Flats around the courtyard -->
+  <way id="203">
+    <nd ref="31" />
+    <nd ref="32" />
+    <nd ref="33" />
+    <nd ref="34" />
+    <nd ref="31" />
+    <tag k="building" v="apartments" />
+    <tag k="building:levels" v="5" />
+  </way>
+  <way id="204">
+    <nd ref="35" />
+    <nd ref="36" />
+    <nd ref="37" />
+    <nd ref="38" />
+    <nd ref="35" />
+    <tag k="building" v="apartments" />
+    <tag k="building:levels" v="5" />
+  </way>
+  <way id="205">
+    <nd ref="39" />
+    <nd ref="40" />
+    <nd ref="41" />
+    <nd ref="42" />
+    <nd ref="39" />
+    <tag k="building" v="apartments" />
+    <tag k="building:levels" v="5" />
+  </way>
+  <!-- A dead end the map says nothing about -->
+  <way id="114">
+    <nd ref="5" />
+    <nd ref="43" />
+    <tag k="highway" v="service" />
+  </way>
+  <!-- Ramp to a garage shared by the buildings above it -->
+  <way id="115">
+    <nd ref="7" />
+    <nd ref="44" />
+    <tag k="highway" v="service" />
+  </way>
+  <!-- Hotel, offices and flats above the shared garage. They stand on the street. -->
+  <way id="206">
+    <nd ref="45" />
+    <nd ref="46" />
+    <nd ref="47" />
+    <nd ref="48" />
+    <nd ref="45" />
+    <tag k="building" v="hotel" />
+    <tag k="building:levels" v="6" />
+  </way>
+  <way id="207">
+    <nd ref="49" />
+    <nd ref="50" />
+    <nd ref="51" />
+    <nd ref="52" />
+    <nd ref="49" />
+    <tag k="building" v="office" />
+    <tag k="building:levels" v="6" />
+  </way>
+  <way id="208">
+    <nd ref="53" />
+    <nd ref="54" />
+    <nd ref="55" />
+    <nd ref="56" />
+    <nd ref="53" />
+    <tag k="building" v="apartments" />
+    <tag k="building:levels" v="6" />
+  </way>
+  <!-- Supermarket car park without a capacity, opposite the garage ramp -->
+  <way id="116">
+    <nd ref="7" />
+    <nd ref="57" />
+    <nd ref="58" />
+    <tag k="highway" v="service" />
+  </way>
+  <!-- Supermarket car park -->
+  <way id="209">
+    <nd ref="59" />
+    <nd ref="60" />
+    <nd ref="61" />
+    <nd ref="62" />
+    <nd ref="59" />
+    <tag k="amenity" v="parking" />
+    <tag k="parking" v="surface" />
+    <tag k="access" v="customers" />
+  </way>
+  <!-- Supermarket -->
+  <way id="210">
+    <nd ref="63" />
+    <nd ref="64" />
+    <nd ref="65" />
+    <nd ref="66" />
+    <nd ref="63" />
+    <tag k="building" v="supermarket" />
+    <tag k="shop" v="supermarket" />
+    <tag k="building:levels" v="1" />
+  </way>
+  <!-- Emergency access -->
+  <way id="117">
+    <nd ref="8" />
+    <nd ref="67" />
+    <tag k="highway" v="service" />
+    <tag k="service" v="emergency_access" />
+  </way>
+  <!-- School behind the emergency access -->
+  <way id="211">
+    <nd ref="68" />
+    <nd ref="69" />
+    <nd ref="70" />
+    <nd ref="71" />
+    <nd ref="68" />
+    <tag k="building" v="school" />
+    <tag k="building:levels" v="2" />
+  </way>
+  <!-- Private yard -->
+  <way id="118">
+    <nd ref="9" />
+    <nd ref="72" />
+    <tag k="highway" v="service" />
+    <tag k="access" v="private" />
+  </way>
+  <!-- Workshop in the private yard -->
+  <way id="212">
+    <nd ref="73" />
+    <nd ref="74" />
+    <nd ref="75" />
+    <nd ref="76" />
+    <nd ref="73" />
+    <tag k="building" v="industrial" />
+    <tag k="building:levels" v="1" />
+  </way>
+</osm>

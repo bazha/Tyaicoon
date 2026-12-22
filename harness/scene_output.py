@@ -38,7 +38,10 @@ def scene_of(state, config):
             "Synthetic": len(scene["buildings"]["features"])
         }
         if lanes:
+            rates = lanes.get("accessSites", {}).get("defaults")
             lanes = mark_synthetic(lanes, config["source"])
+            if rates:  # generic values from published sources: invented streets do not make them invented
+                lanes["accessSites"]["defaults"] = rates
             lanes["provenance"]["input"] = config["source"]["name"]
             lanes["provenance"].pop("osm", None)
     scene["metrics"]["geography"]["vectorCounts"] = dict(

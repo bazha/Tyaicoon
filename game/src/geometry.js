@@ -1428,7 +1428,9 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
           if (runs?.length) {
             // Roof fittings sit on the footprint's own roof, found by casting rays at a single mesh.
             // Raycasting a grouped mesh needs a material side for both wall and roof.
-            const mesh = ordinaryBuilding(feature, shape, base, elevation, () => [castSide.shell, castSide.shell], uvOrigin, {roofDetail: info.roofDetail});
+            // Keep the full roof for the rays while apartment porches follow the tile's distance.
+            const mesh = ordinaryBuilding(feature, shape, base, elevation, () => [castSide.shell, castSide.shell], uvOrigin,
+              {roofDetail: info.roofDetail, entranceDropBelow: dropBelow, walkEndAt: street.walkEndAt});
             addRoofRuns(mesh, runs, project, mesh.userData.roofDeckY, 1);
             const {position, uv, color, normal} = mesh.geometry.attributes;
             source = {positions: position.array, uvs: uv.array, colors: color.array};
@@ -1438,14 +1440,15 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
           } else {
             fabricOut.positions.length = fabricOut.uvs.length = fabricOut.colors.length = 0;
             source = fabricOut;
-            part = appendOrdinaryBuilding(feature, shape, base, elevation, fabricOut, uvOrigin, {dropBelow, roofGrid: info.roofGrid ?? 0, roofDetail: info.roofDetail});
+            part = appendOrdinaryBuilding(feature, shape, base, elevation, fabricOut, uvOrigin,
+              {dropBelow, roofGrid: info.roofGrid ?? 0, roofDetail: info.roofDetail, walkEndAt: street.walkEndAt});
             normals = part.surfaceNormals;
             normalsStart = part.surfaceStart;
           }
           // One wall and one roof material for all fabric; facade and roof finish are texture array layers.
           // A shopfront's walls are two ranges, the ground floor and the storeys above it (building-fabric.js).
           const groundEnd = part.groundEnd ?? part.wallEnd, split = groundEnd < part.wallEnd;
-          const [wallLayer, roofLayer, upperLayer] = fabric.layers(part.family, part.seed, part.roofFinish, part.wallColor, split);
+          const [wallLayer, roofLayer, upperLayer] = fabric.layers(part.family, part.seed, part.roofFinish, part.wallColor, split, part.wallFinish);
           const entry = {feature, modeledRoof: part.modeledRoof};
           const options = {normals, normalsStart, heightColor};
           use('fabric');
@@ -1520,7 +1523,9 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
   ground();
   addGeography(geography);
   const streetOptions = {uvOrigin, dropBelow, stripTolerance: info.stripTolerance, mergeUnpaved: !frame.v1 && info.mergeUnpaved !== false};
-  const street = computeStreetSpace(geography, project, elevation, roadDecks, streetOptions);
+  const collectWalkEnds = dropBelow < 1 && tile.buildings?.some(({properties: {fabric}}) =>
+    fabric?.apartment_entrances || fabric?.panel_entrances);
+  const street = computeStreetSpace(geography, project, elevation, roadDecks, {...streetOptions, collectWalkEnds});
   const adPaving = (tile.outdoor_advertising ?? []).flatMap(feature => {
     if (feature.properties.mount !== 'freestanding' || !feature.properties.renderable) return [];
     const [x, z] = project(feature.geometry.coordinates);

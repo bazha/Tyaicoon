@@ -699,3 +699,105 @@ export function fabricRoof(shape, name, height, {minGrid = 0, mergeCells = true,
   }
   return {rings, faces, faceSamples, ends, rise, axis: frame.axis, aboveEave, surfaceNormal, interior, clearance};
 }
+
+function validRectangles(rows, limit, minWidth, maxWidth, minDepth, maxDepth) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > limit) return false;
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 5) return false;
+    for (const value of row) if (!Number.isFinite(value)) return false;
+    const [, , width, depth] = row;
+    if (width < minWidth || width > maxWidth || depth < minDepth || depth > maxDepth || width < depth) return false;
+  }
+  return true;
+}
+
+export function validRoofFixtureRows(rows) {
+  return validRectangles(rows, 48, .4, 5, .4, 5);
+}
+
+export function validRoofMutedLids(indices, count) {
+  if (!Array.isArray(indices) || !indices.length || indices.length > count) return false;
+  let previous = -1;
+  for (const index of indices) {
+    if (!Number.isInteger(index) || index <= previous || index >= count) return false;
+    previous = index;
+  }
+  return true;
+}
+
+export function validRoofHousingRows(rows) {
+  return validRectangles(rows, 8, 4, 12, 2, 5);
+}
+
+export function validRoofCapRows(rows) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 8) return false;
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 3) return false;
+    for (const value of row) if (!Number.isFinite(value)) return false;
+    if (row[2] < .4 || row[2] > 1) return false;
+  }
+  return true;
+}
+
+// A separating edge of either convex polygon rules out contact. A ring segment
+// is a two-point polygon, so the same test catches even a hole inside a unit.
+function touches(a, b) {
+  const separates = (poly, other) => poly.some((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    return other.every(r => signedArea(p, q, r) < -1e-8);
+  });
+  return !separates(a, b) && !separates(b, a);
+}
+
+// Offsets are east and north in the footprint plane. Validate the entire set
+// before any distance filtering so a change of detail cannot change its validity.
+export function roofFixtures(rows, rings) {
+  return validRoofFixtureRows(rows) ? checkedFootprints(rows, rings) : null;
+}
+
+export function roofCaps(rows, rings, fixtures) {
+  if (!fixtures?.length || !validRoofCapRows(rows)) return null;
+  // The bounding square includes the full overhang. Reject only the optional
+  // caps if they would touch an existing unit, a courtyard or the perimeter.
+  const squares = rows.map(([east, north, diameter]) => [east, north, diameter, diameter, 0]);
+  return checkedFootprints(squares, rings, fixtures);
+}
+
+export function roofHousings(rows, rings, fixtures, caps) {
+  if (!fixtures?.length || !validRoofHousingRows(rows)) return null;
+  // The footprint includes the lip. Keep it off the 20 cm parapet as well
+  // as the other units, including any caps hidden at the current distance.
+  return checkedFootprints(rows, rings, caps ? fixtures.concat(caps) : fixtures, .2);
+}
+
+function rectangle(centre, axis, across, width, depth) {
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) =>
+    centre.clone().addScaledVector(axis, u * width / 2).addScaledVector(across, v * depth / 2));
+}
+
+function checkedFootprints(rows, rings, occupied = [], edgeGap = 0) {
+  const origin = new THREE.Box2().setFromPoints(rings[0]).getCenter(new THREE.Vector2());
+  const fixtures = occupied.slice();
+  for (const [east, north, width, depth, angle] of rows) {
+    const centre = new THREE.Vector2(origin.x + east, origin.y + north);
+    const radians = THREE.MathUtils.degToRad(angle);
+    const axis = new THREE.Vector2(Math.cos(radians), Math.sin(radians));
+    const across = new THREE.Vector2(-axis.y, axis.x);
+    const corners = rectangle(centre, axis, across, width, depth);
+    const bounds = new THREE.Box2().setFromPoints(corners);
+    const margin = edgeGap ? rectangle(centre, axis, across, width + 2 * edgeGap, depth + 2 * edgeGap) : corners;
+    const edges = edgeGap ? new THREE.Box2().setFromPoints(margin) : bounds;
+    for (const [i, ring] of rings.entries()) {
+      if (insidePolygon(centre, ring) !== (i === 0)) return null;
+      for (let j = 0; j < ring.length; j++) {
+        const p = ring[j], q = ring[(j + 1) % ring.length];
+        if (Math.max(p.x, q.x) < edges.min.x || Math.min(p.x, q.x) > edges.max.x ||
+          Math.max(p.y, q.y) < edges.min.y || Math.min(p.y, q.y) > edges.max.y) continue;
+        if (touches(margin, [p, q])) return null;
+      }
+    }
+    if (fixtures.some(other => bounds.intersectsBox(other.bounds) && touches(corners, other.corners))) return null;
+    fixtures.push({centre, corners, bounds, width, depth});
+  }
+  return occupied.length ? fixtures.slice(occupied.length) : fixtures;
+}

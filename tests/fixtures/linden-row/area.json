@@ -1,0 +1,26 @@
+{
+  "id": "linden-row",
+  "title": "Linden Row",
+  "bbox": [
+    -25.0022804,
+    9.9985603,
+    -24.9977196,
+    10.0014397
+  ],
+  "osm_file": "district.osm",
+  "source": {
+    "name": "Tyaicoon test district",
+    "url": "urn:tyaicoon:test:linden-row",
+    "license": "GPL-3.0-or-later",
+    "date": "2026-12-21",
+    "status": "Synthetic"
+  },
+  "traffic": true,
+  "access_sites": true,
+  "clock": {
+    "date": "2026-06-22",
+    "timeZone": "UTC"
+  },
+  "road_traffic_file": "../../../examples/harbor/traffic.json",
+  "tile_size_m": 125
+}

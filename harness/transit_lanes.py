@@ -969,6 +969,26 @@ def _shape_span(p):
 
 # ------------------------------------------------------------------------------------------------ the slice
 
+RAIL_MODES = {"tram", "metro", "subway", "rail", "funicular"}
+
+
+def _on_rails(mode):
+    """A mode of the timetable; `gtfs-N` is a GTFS route type without a name of its own, basic or extended."""
+    number = mode.removeprefix("gtfs-")
+    if not number.isdigit():
+        return mode in RAIL_MODES
+    kind = int(number)
+    return kind in {0, 1, 2, 5, 6, 7, 12} or kind // 100 in {1, 4, 9}
+
+
+def railed_shapes(transit):
+    """The shapes that only trams or trains run on. A road lane within `off_m` of their track is not their path: the
+    game keeps them on the timetable's shape, and cars still give way to them there."""
+    modes = defaultdict(set)
+    for trip in transit.get("trips", []):
+        modes[str(transit["patterns"][trip[4]]["shape"])].add(trip[2])
+    return {shape for shape, used in modes.items() if all(map(_on_rails, used))}
+
 
 def lane_slice(bundle, nodes=STAGE_NODES, rules=None, log=print):
     bundle = Path(bundle)
@@ -1009,7 +1029,11 @@ def lane_slice(bundle, nodes=STAGE_NODES, rules=None, log=print):
     )
     model = paved_model(bundle, ctx["scene"], ctx["network"], ctx["frame"], ctx["nodes_xy"], bbox_ll, STAGE1)
     shapes, skipped, connectors = {}, Counter(), {}
+    railed = railed_shapes(transit)
     for key, pts in sorted(transit["shapes"].items()):
+        if key in railed:
+            skipped["runs on rails, not on road lanes"] += 1
+            continue
         out, reason = shape_pieces(ctx, key, pts, by_shape.get(key, []), rules, connectors, model["paved"])
         if out is None:
             skipped[reason] += 1

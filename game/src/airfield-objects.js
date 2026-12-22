@@ -380,12 +380,14 @@ function signature(rows) {
   return `${rows.length}:${n}:${h >>> 0}`;
 }
 
-export function createAirfieldObjects({scene, manifest, project, render = () => {}, profile = null, search, elevation = null}) {
+export function createAirfieldObjects({scene, manifest, project, render = () => {}, profile = null, search, elevation = null, hide = null}) {
   const legend = manifest?.airfield_objects;
   const cap = objectBudget(search, profile);
   const poolCap = profile?.airfieldMastPools ?? 24;
-  const tiles = new Map();
-  const off = () => ({add() {}, remove() {}, setNight() {}, stats: () => ({enabled: false, rows: 0, instances: 0, drawn: 0, cap, drawCalls: 0}),
+  const tiles = new Map();            // tile key -> the rows kept (after `hide`)
+  const raw = new Map();              // tile key -> every row of the tile, before `hide`
+  let hideRow = typeof hide === 'function' ? hide : null, hidden = 0;
+  const off = () => ({add() {}, remove() {}, setNight() {}, setHide() {}, stats: () => ({enabled: false, rows: 0, instances: 0, drawn: 0, cap, drawCalls: 0}),
     dispose() {}, object: null});
   if (!legend || !cap) return off();
   const names = legend.kinds;
@@ -404,6 +406,7 @@ export function createAirfieldObjects({scene, manifest, project, render = () => 
   const pools = new Map();            // tile key -> number of mast pools handed to the street lighting
   const built = new Map();            // tile key -> {sig, solid, fence, triangles, bytes}
   let nightValue = 0, pending = false, disposed = false, drawn = 0, total = 0, kept = [], triangles = 0, bytes = 0;
+  const shown = list => (hideRow ? list.filter(row => !hideRow(row.id)) : list);
 
   function geometryOf(part) {
     if (part === 'far') {
@@ -508,24 +511,41 @@ export function createAirfieldObjects({scene, manifest, project, render = () => 
       if (!rows.length) return;
       const {elevation: own} = record.result ?? {};
       const ground = (x, z) => (own ? own(x, z) : 0);              // scene coordinates, like the tile's own elevation
-      const list = objectRows(rows, legend.columns, names, project, ground).map(row => ({...row, tile: record.key}));
+      const all = objectRows(rows, legend.columns, names, project, ground).map(row => ({...row, tile: record.key}));
+      const list = shown(all);
+      raw.set(record.key, all);
       tiles.set(record.key, list);
       total += list.length;
+      hidden += all.length - list.length;
       schedule();
     },
     remove(record) {
       pools.delete(record.key);
       const gone = tiles.get(record.key);
       if (!gone) return;
+      hidden -= raw.get(record.key).length - gone.length;
       tiles.delete(record.key);
+      raw.delete(record.key);
       total -= gone.length;
+      schedule();
+    },
+    // Hide the rows a predicate on the row id names (null shows them all again), those already loaded and those to come.
+    setHide(predicate) {
+      hideRow = typeof predicate === 'function' ? predicate : null;
+      total = 0; hidden = 0;
+      for (const [key, all] of raw) {
+        const list = shown(all);
+        tiles.set(key, list);
+        total += list.length;
+        hidden += all.length - list.length;
+      }
       schedule();
     },
     setNight(value) { nightValue = value; night.value = value; },
     stats: () => ({
       enabled: true, rows: total + (far?.length ?? 0), tiles: tiles.size - (tiles.has('far') ? 1 : 0), far: far?.length ?? 0, cap,
       drawn, drawCalls: [...built.values()].reduce((sum, entry) => sum + (entry.solid ? 1 : 0) + (entry.fence ? 1 : 0), 0), triangles, bytes,
-      night: nightValue, mastPools: [...pools.values()].reduce((sum, n) => sum + n, 0), poolCap,
+      night: nightValue, hidden, mastPools: [...pools.values()].reduce((sum, n) => sum + n, 0), poolCap,
     }),
     dispose() {
       disposed = true;
@@ -540,8 +560,10 @@ export function createAirfieldObjects({scene, manifest, project, render = () => 
       materials.texture.dispose();
       depth.dispose();
       tiles.clear();
+      raw.clear();
       pools.clear();
       total = 0;
+      hidden = 0;
     },
     object: group,
   };

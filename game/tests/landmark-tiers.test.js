@@ -58,19 +58,19 @@ test('element sizes: thin and long counts as thin, a mesh part is judged per det
   assert.equal(partElementSize({kind: 'mesh', vertices: [], faces: []}), null);
   // Two pieces in one mesh: a 5 m panel and a 0.3 m plate far from it.
   const {vertices, faces} = PARTS.panels;
-  const elements = meshElements(vertices, faces.flat());
+  const elements = meshElements(vertices.flat(), faces.flat());
   assert.equal(elements.count, 2);
   assert.deepEqual([...elements.triangleElement], [0, 0, 1, 1]);
   assert.ok(Math.abs(elements.sizes[0] - 5) < 1e-9 && Math.abs(elements.sizes[1] - 0.3) < 1e-9, [...elements.sizes].join());
   // Pieces that touch (a shared position within 1 mm) are one element; a triangle with a missing vertex belongs to none.
-  const touching = meshElements([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1.0004, 0, 0], [2, 0, 0], [1, 1, 0], [9, 9, 9]], [0, 1, 2, 3, 4, 5, 6, 7, 99]);
+  const touching = meshElements([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1.0004, 0, 0], [2, 0, 0], [1, 1, 0], [9, 9, 9]].flat(), [0, 1, 2, 3, 4, 5, 6, 7, 99]);
   assert.equal(touching.count, 1);
   assert.deepEqual([...touching.triangleElement], [0, 0, -1]);
   // A strip 40 m long and 0.15 m wide at an angle in plan and height is 0.15 m, whatever the frame.
   const along = [0.6, 0.3, 0.74], norm = Math.hypot(...along), across = [-0.74, 0, 0.6].map(v => v / Math.hypot(0.74, 0.6));
   const corner = (s, t) => along.map((v, i) => v / norm * s + across[i] * t);
   const strip = [[0, 0], [40, 0], [40, 0.15], [0, 0.15]].map(([s, t]) => corner(s, t));
-  const slanted = meshElements(strip, [0, 1, 2, 0, 2, 3]);
+  const slanted = meshElements(strip.flat(), [0, 1, 2, 0, 2, 3]);
   assert.ok(Math.abs(slanted.sizes[0] - 0.15) < 1e-6, String(slanted.sizes[0]));
   // Degenerate input falls back to the axis-aligned box: one point, two points, collinear points.
   assert.equal(orientedSecondExtent(new Float64Array([1, 2, 3]), 1), 0);
