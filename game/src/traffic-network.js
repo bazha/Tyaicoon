@@ -349,7 +349,7 @@ function* buildNetworkSteps(raw,profile,date,limits={},geometryOnly=false){
   // Only the parts of the input read after the build (coverage, platforms for stop curbs, controls for checks):
   // the rest is copied into the lanes, crossings and controllers above (REPORT.md section 13).
   const kept={version:raw.version,bbox:raw.bbox,coverage:raw.coverage,platforms:raw.platforms,controls:raw.controls};
-  const network={lanes,crossings,heads,clock,laneDemand,profile,raw:kept,project,unproject,near,snap,lamp,headAspect,pedestrian,constraints,limits};
+  const network={lanes,crossings,heads,clock,laneDemand,profile,date,accessSites:raw.accessSites,raw:kept,project,unproject,near,snap,lamp,headAspect,pedestrian,constraints,limits};
   network.historySize=Math.max(2,...(raw.turnRestrictions??[]).map(r=>r.ways.length));
   network.queues=queueService(network);
   return network;

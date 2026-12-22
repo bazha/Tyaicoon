@@ -64,3 +64,4 @@ self.onmessage = async ({data: {url, size, view, lit, releaseTextureData, overvi
     self.postMessage({ok: false, error: String(error?.message ?? error)});
   }
 };
+self.postMessage({ready: true});

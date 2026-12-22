@@ -309,6 +309,12 @@ def architecture(context, scene, args, *, signs_first=False):
         compile_stations(scene, *load_catalog(context.reference(profile)), models)
     if not signs_first:
         signs(context, scene, models)
+    if "settle_overlaps" in config:
+        from .model_overlaps import settings, settle_model
+
+        if settings(config["settle_overlaps"]):
+            for model in models:
+                settle_model(model, getattr(context, "build_cache", None))
     if models:
         scene["architecture"] = models
         if len({model["target"] for model in models}) != len(models):

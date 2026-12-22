@@ -123,7 +123,7 @@ export function createStreetMaterials() {
           alphaTest: kind.startsWith('face:') ? .5 : 0,
           roughness: 1,
           side: THREE.DoubleSide,
-          map: kind.startsWith('face:') ? signTexture(kind.slice(5)) : ['stone', 'lightSetts', 'pavement', 'cyclePavers', 'platform', 'asphalt', 'concrete', 'transit', 'cycle', 'gravel'].includes(kind) ? streetTexture(kind) : null,
+          map: kind.startsWith('face:') ? signTexture(kind.slice(5)) : texturedKinds.has(kind) ? streetTexture(kind) : null,
         }),
       );
       if (cleared.has(kind)) materials.get(kind).onBeforeCompile = clearedStreet;
@@ -138,6 +138,9 @@ export function createStreetMaterials() {
     return materials.get(kind);
   };
 }
+const texturedKinds = new Set(['stone', 'lightSetts', 'pavement', 'cyclePavers', 'platform', 'asphalt', 'concrete', 'transit', 'cycle', 'gravel']);
+// Every texture the shared street materials use, made ahead of them (terrain-palette.js keeps them).
+export function paintStreetTextures() { for (const kind of texturedKinds) streetTexture(kind); }
 // A batch can include paths and carriageways with the same finish. Keep their shared surface clear.
 const cleared = new Set(['asphalt', 'stone', 'lightSetts', 'pavement', 'concrete', 'gravel', 'earth', 'sand', 'lawn', 'unpaved',
   'marking', 'transit', 'cycle', 'cyclePavers']);

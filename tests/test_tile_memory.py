@@ -26,10 +26,10 @@ class Estimate(unittest.TestCase):
         return Ground(frame, frame.geographic([-metres, -metres, metres, metres]), merged)
 
     def test_the_ground_window_is_the_viewers(self):
-        # geometry.js tileGround: 64-texel blocks, one more on each side, of a raster of 2048 or 1.6 texels per metre.
-        self.assertEqual(self.ground().texels([0, 0, 125, 125]), 192 * 192)
-        self.assertEqual(self.ground(merged=True).texels([0, 0, 125, 125]), 384 * 384)
-        self.assertEqual(self.ground(metres=600).texels([475, 475, 600, 600]), 320 * 320)
+        # geometry.js tileGround: 16-texel blocks, one more on each side, of a raster of 2048 or 1.6 texels per metre.
+        self.assertEqual(self.ground().texels([0, 0, 125, 125]), 96 * 96)
+        self.assertEqual(self.ground(merged=True).texels([0, 0, 125, 125]), 240 * 240)
+        self.assertEqual(self.ground(metres=600).texels([475, 475, 600, 600]), 224 * 224)
         self.assertEqual(self.ground(metres=600).texels([600, 0, 725, 125]), 0)
 
     def test_everything_in_a_tile_adds_to_its_cost(self):

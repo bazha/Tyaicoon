@@ -5,6 +5,7 @@ import {laneOccupancy,networkService,scheduledLeaders} from './traffic-transit-o
 import {pointAlong,serviceIndex} from './transit-service.js';
 import {followIndex,liveShiftedIndex} from './transit-follow.js';
 import {createFollowTransit} from './transit-follow-traffic.js';
+import {trackCrossings} from './traffic-tracks.js';
 import {createTrafficFrames} from './traffic-frames.js';
 import {SETBACK_VERSION} from './transit-stop-clearance.js';
 import {compileLanePaths} from './transit-lane-path.js';
@@ -309,6 +310,7 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
     if(net.limits?.carBubble && net.limits?.transitFollow)
       followTransit=createFollowTransit(followIndex(liveShiftedIndex(serviceIndex(bubbleLanePaths?part:service,null,models),liveDelays),{...movement,warmUp:false,sliceMs:0}),net,
         {carsLead:net.limits?.bubbleBusHeld!==false,aheadSeconds:net.limits?.bubbleSweepS??8,laneSequences:bubbleLanePaths});
+    net.tracks=net.limits?.carBubble ? trackCrossings(net,bubbleLanePaths?part:service) : null;
     local=makeDrivers();localSample=null;
     if(bubbleCenter)local.setBubble(net.unproject(...bubbleCenter),radius);
   }

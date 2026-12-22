@@ -16,10 +16,10 @@
 //   - the jet bridges are structures, not vehicles: every bridge of the service table is drawn, at its mapped pose, from one
 //     pool of its own whatever the distance and the instance caps (they are few: one per contact stand); only their
 //     docking animation is limited to the stands that are in range and working;
-//   - eight draw calls at most, whatever the number of stands or vehicle kinds: the vehicles are three groups of parts that share
+//   - nine draw calls at most, whatever the number of stands or vehicle kinds: the vehicles are three groups of parts that share
 //     one InstancedMesh each (`lift`: stairs, belt loader, catering truck; `plain`: ground power unit, baggage tug, cart; `rare`:
 //     pushback tractor, follow-me car, bus, bowser; each instance names its part and the vertex shader collapses the others), and
-//     one each for the far boxes, the chock/cone markers, the beacons, the stand wash and the jet bridges; the stairs flight, the
+//     one each for the far boxes, the chock/cone markers, the beacons, the stand wash, the people and the jet bridges; the stairs flight, the
 //     belt, the catering box, the bridge tunnel and cab and the tow bar move in the vertex shader (the parts of the vehicles'
 //     groups are chosen so that no instance drags many more vertices than it draws: see TURNAROUND_GROUPS);
 //   - between NEAR_M (GSE_NEAR_M) and RANGE_M a vehicle is one flat box of its footprint (as the static layer's far level),
@@ -31,6 +31,12 @@
 //   - per frame only the nearest `active` stands that are in the view are sampled (the rest hold their last pose and are
 //     refreshed round-robin, `robin` a frame); the sampling buffers, matrices and instance arrays are reused: nothing is
 //     allocated in steady state.
+// PEOPLE. The marshal, the ramp crew and the passengers of a stand (apron-people.js, planned with the turnaround and sampled like the
+// equipment: a pure function of the clock) are one more InstancedMesh, `people`: a 60-triangle figure whose legs, arms and a marshal's
+// wands move in the vertex shader from a gait phase and a pose per instance, so a standing figure costs no animation and a paused clock
+// freezes every step. They are rebuilt every frame from the stands that are working and within PEOPLE_RANGE_M of the camera (a few
+// pixels beyond it), at most `budget.people` in all, nearest stand first; farther stands cost nothing. Figures are Synthetic.
+// The people of a plan are planned on first need (planner.ensurePeople, a few milliseconds), paced with the plans: one per PLAN_INTERVAL_S.
 // The static vehicles of the object layer that this layer replaces (stairs, belt loaders, baggage trains, ground power
 // units and the jet bridges of the served stands) are hidden through `objects.setHide` (airfield-objects.js).
 //
@@ -46,28 +52,32 @@
 // the static bus and bowser rows of the object layer stay; with them, only the rows of stands that have an access node are hidden.
 import * as THREE from 'three';
 import * as planner from './flight-turnaround.js';
+import {KIND, POSE, TONE, peopleBuffer, samplePeople} from './apron-people.js';
 import {createApronRoads} from './apron-roads.js';
 import {CART_GAP_M, GSE_FAR_M, GSE_NEAR_M, NIGHT_ON, VEHICLE, composeMatrix} from './airfield-objects.js';
 import {
-  BEACON_AT, BELT_PIVOT, BELT_TIP_Z, BRIDGE, CATERING, FAR_BOXES, FLIGHT_BASE_Y, FLIGHT_PLATFORM_Y, GROUP_OF, PALETTE, PUSH_TUG_FRONT_Z, TURNAROUND_FAR,
+  BEACON_AT, BELT_PIVOT, BELT_TIP_Z, BRIDGE, CATERING, FAR_BOXES, FLIGHT_BASE_Y, FLIGHT_PLATFORM_Y, GROUP_OF, PALETTE, PERSON, PUSH_TUG_FRONT_Z, TURNAROUND_FAR,
   TURNAROUND_GROUPS, buildTurnaroundGroup, buildTurnaroundPart,
 } from './airfield-object-shapes.js';
 
 export const RANGE_M = GSE_FAR_M, NEAR_M = GSE_NEAR_M;
-export const MAX_DRAW_CALLS = 8;
+export const MAX_DRAW_CALLS = 9;
 export const LEVEL_NEAR = 0, LEVEL_FAR = 1;
 const HYSTERESIS_M = 25;
 // Instances in all (vehicles, bridges, beacons, chocks and cones, the follow-me car) and the stands sampled each frame.
 // `instances`: detailed vehicles (inside NEAR_M); `far`: flat boxes of the vehicles beyond it (one instance each).
 export const BUDGET = {
-  desktop: {instances: 640, far: 640, active: 16, robin: 3, stands: 128, plans: 48, wash: 24},
-  phone: {instances: 192, far: 320, active: 6, robin: 2, stands: 64, plans: 16, wash: 8},
+  desktop: {instances: 640, far: 640, active: 16, robin: 3, stands: 128, plans: 48, wash: 24, people: 256},
+  phone: {instances: 192, far: 320, active: 6, robin: 2, stands: 64, plans: 16, wash: 8, people: 96},
 };
+// People are drawn only for stands this near the camera: beyond it a figure is a pixel or two and costs nothing.
+export const PEOPLE_RANGE_M = {desktop: 450, phone: 300};
 export const DYNAMIC_SHARE = 0.25;           // of the instances: beacons, markers and the follow-me car (compacted every frame)
 // A plan costs 2 to 15 ms (measured, Node): one a frame, the current occupancy before an upcoming one.
 export const PLAN_INTERVAL_S = 0.12, DERIVE_PER_FRAME = 2, PREPLAN_S = 300;
 export const TAIL_S = 240;                   // the tug drives home this long after the pushback ends
-export const STAND_RADIUS_M = 95;            // what one stand's equipment and bridge fit in, for the view test
+export const STAND_RADIUS_M = 95;
+export const PEOPLE_RADIUS_M = 130;           // the people of a stand stay within this of its nose-wheel stop (a pushback carries two of them with the aircraft)            // what one stand's equipment and bridge fit in, for the view test
 export const MAX_CARTS = 4, MARKERS_PER_STAND = 12;
 export const FOLLOW_LEAD_M = 60;
 const HOME_KINDS = ['stairs', 'beltloader', 'baggage', 'gpu', 'tug'];
@@ -92,7 +102,9 @@ export const budgetFor = profile => {
   const dynamic = Math.floor(instances * DYNAMIC_SHARE);
   const far = Number.isFinite(profile?.turnaroundFar) ? Math.max(0, Math.floor(profile.turnaroundFar)) : base.far;
   const wash = Number.isFinite(profile?.turnaroundWash) ? Math.max(0, Math.floor(profile.turnaroundWash)) : base.wash;
-  return {...base, instances, far, wash, dynamic, fixed: instances - dynamic};
+  const people = Number.isFinite(profile?.turnaroundPeople) ? Math.max(0, Math.floor(profile.turnaroundPeople)) : base.people;
+  const peopleRange = Number.isFinite(profile?.turnaroundPeopleRange) ? Math.max(0, profile.turnaroundPeopleRange) : isPhone(profile) ? PEOPLE_RANGE_M.phone : PEOPLE_RANGE_M.desktop;
+  return {...base, instances, far, wash, people, peopleRange, dynamic, fixed: instances - dynamic};
 };
 
 // ---------------------------------------------------------------------------------------------------- the service table
@@ -224,6 +236,7 @@ function makeStand(id, f, record, roaded = false) {
     isDepot: false, roaded, trip: [], followHandle: {pool: null, index: -1}, away: 0, tripDepot: null, tripSlot: null, tripPos: null,
     index: -1, id, x: f.stop[0], z: f.stop[1], headingDeg: f.heading_deg, sizeClass: f.size_class ?? 'C', bridgeFlag: f.bridge, field: f,
     home: record.home, bridge: record.bridge, homePose, weight, sphere: new THREE.Sphere(new THREE.Vector3(f.stop[0], 0, f.stop[1]), STAND_RADIUS_M),
+    peopleSphere: new THREE.Sphere(new THREE.Vector3(f.stop[0], 0, f.stop[1]), PEOPLE_RADIUS_M),
     // runtime
     slotted: false, level: -1, want: -1, levelFreed: false, mark: 0, ground: NaN, handles: {}, d2: 0,
     occupancies: null, active: null, plan: null, out: [], aircraft: null, planned: null, stale: false, sampledAt: NaN, forceSample: false,
@@ -756,6 +769,76 @@ function washMaterial(uniforms) {
   return material;
 }
 
+// The people: one figure, a gait in the vertex shader. Per instance `aFig` = (gait phase in cycles, pose, walk amplitude 0..1, wands 0|1) and
+// `aVest` = (jacket colour rgb, reflectivity 0..1); per vertex `aSeg` names the part (0 body, 1 and 2 legs, 3 and 4 arms, 5 and 6 wands). The legs
+// swing about the hip, opposite arms against them, and the body dips as the legs spread (PERSON.hipY), all from the phase: so the pose is a
+// pure function of the sim clock and a paused clock freezes the step. Pose 2 raises the arms and moves them alternately (a marshal's "come
+// ahead"), pose 3 crosses them overhead (stop). A jacket is a pure white vertex that takes `aVest`. At night a vest keeps a little light of its own
+// (retroreflective: it never goes black and never glows) and the wands are lit.
+export const PEOPLE_GAIT = {legSwing: 0.62, armSwing: 0.8, comeAhead: [2.2, 0.55, -0.3], stop: [2.85, 0.75]};
+const PERSON_BEGIN = `float fgPh = aFig.x, fgMv = aFig.z, fgPose = aFig.y, fgSw = sin(6.2831853 * fgPh);
+      float fgLeg = ${PEOPLE_GAIT.legSwing.toFixed(2)} * fgMv * fgSw;
+      float fgBob = ${PERSON.hipY.toFixed(2)} * (cos(fgLeg) - 1.0);
+      vec3 fgP = transformed;
+      if (aSeg > 0.5 && aSeg < 2.5) {
+        float a = aSeg < 1.5 ? fgLeg : -fgLeg, c = cos(a), s = sin(a);
+        vec3 r = fgP - vec3(0.0, ${PERSON.hipY.toFixed(2)}, 0.0);
+        fgP = vec3(r.x, r.y * c - r.z * s, r.y * s + r.z * c) + vec3(0.0, ${PERSON.hipY.toFixed(2)}, 0.0);
+      } else if (aSeg > 2.5) {
+        float side = (abs(aSeg - 3.0) < 0.5 || abs(aSeg - 5.0) < 0.5) ? 1.0 : -1.0, th, psi;
+        if (fgPose < 1.0) { th = -${PEOPLE_GAIT.armSwing.toFixed(2)} * side * fgLeg; psi = 0.06; }
+        else if (fgPose < 2.5) { th = ${PEOPLE_GAIT.comeAhead[0].toFixed(2)} + ${PEOPLE_GAIT.comeAhead[1].toFixed(2)} * side * fgSw; psi = ${PEOPLE_GAIT.comeAhead[2].toFixed(2)}; }
+        else { th = ${PEOPLE_GAIT.stop[0].toFixed(2)}; psi = ${PEOPLE_GAIT.stop[1].toFixed(2)}; }
+        psi *= side;
+        vec3 sh = vec3(side * ${PERSON.shoulder[0].toFixed(2)}, ${PERSON.shoulder[1].toFixed(2)}, 0.0), r = fgP - sh;
+        float c = cos(th), s = sin(th), c2 = cos(psi), s2 = sin(psi);
+        r = vec3(r.x, r.y * c - r.z * s, r.y * s + r.z * c);
+        r = vec3(r.x * c2 - r.y * s2, r.x * s2 + r.y * c2, r.z);
+        fgP = r + sh;
+      }
+      transformed = fgP + vec3(0.0, fgBob, 0.0);`;
+const PERSON_COLLAPSE = 'if (aSeg > 4.5 && aFig.w < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);';
+function personMaterial(uniforms) {
+  const material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.82, metalness: 0.02});
+  material.customProgramCacheKey = () => 'turnaround-person-v1';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uNight = uniforms.night;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float aSeg; attribute float aGlow; attribute vec4 aFig; attribute vec4 aVest;
+        varying float vRefl; varying float vWand;`)
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        float fgJacket = step(2.9, color.r + color.g + color.b);
+        vColor.rgb = mix(vColor.rgb + aVest.rgb * 0.08 * step(0.5, aSeg) * step(aSeg, 2.5), aVest.rgb, fgJacket);
+        vRefl = aVest.a * fgJacket; vWand = aGlow * aFig.w;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PERSON_BEGIN}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${PERSON_COLLAPSE}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight; varying float vRefl; varying float vWand;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float fgNight = smoothstep(${NIGHT_ON[0]}, ${NIGHT_ON[1]}, uNight);
+        totalEmissiveRadiance += vColor * (0.10 * vRefl + (0.07 + 0.30 * vRefl) * fgNight);
+        totalEmissiveRadiance += vec3(1.0, 0.6, 0.15) * vWand * (0.45 + 2.2 * fgNight);`);
+  };
+  return material;
+}
+function personDepthMaterial() {
+  const material = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking});
+  material.customProgramCacheKey = () => 'turnaround-person-depth-v1';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSeg; attribute vec4 aFig;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PERSON_BEGIN}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${PERSON_COLLAPSE}`);
+  };
+  return material;
+}
+// The jacket colours by `tone` (apron-people.js TONE): two hi-vis vests (lime, orange; reflective) and eight muted coats [r, g, b, reflective].
+const TONE_COLOURS = ['lime', 'orange', '#5b6b7a', '#7a5c50', '#4e6a55', '#8a8478', '#6e5a7a', '#a35a4a', '#3f4a5c', '#b0a090'].map((name, i) => {
+  const c = new THREE.Color(PALETTE[name] ?? name);
+  return [c.r, c.g, c.b, i < 2 ? 1 : 0];
+});
+
 // ------------------------------------------------------------------------------------------------------------- pools
 // The instances of one part: a mesh with `capacity` matrices and per-instance attributes, `count` of them in use. A static
 // pool hands out handles and keeps the used instances together by moving the last one into a freed place; a dynamic pool is
@@ -868,7 +951,7 @@ export function createTurnaroundLayer({
   const candidates = [], candidateD2 = [], selected = [], stale = [];
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), cam = new THREE.Vector3(), tmpPoint = new THREE.Vector3();
   const counters = {planned: 0, derived: 0, sampled: 0, written: 0, planBuilds: 0, followPlans: 0};
-  let last = {inRange: 0, selected: 0, active: 0, sampled: 0, planned: 0, derived: 0, staticInstances: 0, dynamicInstances: 0, beacons: 0, markers: 0, washes: 0, dropped: 0, nearInstances: 0, farInstances: 0};
+  let last = {inRange: 0, selected: 0, active: 0, sampled: 0, planned: 0, derived: 0, staticInstances: 0, dynamicInstances: 0, beacons: 0, markers: 0, washes: 0, people: 0, marshals: 0, dropped: 0, nearInstances: 0, farInstances: 0};
   let followCount = 0, rr = 0, deriveThisFrame = 0, wall = 0, lastPlanAt = -Infinity, planAllowed = false;
   // A plan costs up to 15 ms: at most one per PLAN_INTERVAL_S of wall time, whichever stand asks first (they ask nearest first).
   const takePlan = () => {
@@ -965,6 +1048,10 @@ export function createTurnaroundLayer({
     views = {};
     for (const [groupName, names] of Object.entries(TURNAROUND_GROUPS)) names.forEach((name, id) => { views[name] = partView(pools[groupName], id); });
     pools.beacon.mesh.onBeforeRender = renderer => renderer.getDrawingBufferSize(uniforms.res.value);
+    if (budget.people > 0) {
+      pools.people = createPool({name: 'people', geometry: buildTurnaroundPart('person'), material: personMaterial(uniforms), capacity: budget.people,
+        attributes: {aFig: 4, aVest: 4}, casts: !phone, depth: personDepthMaterial(), group});
+    }
     if (budget.wash > 0) {
       const flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
       flat.userData.triangles = 2;
@@ -1328,6 +1415,24 @@ export function createTurnaroundLayer({
     composeMatrix(p.matrix, i * 16, s.x + Math.sin(h) * centre, s.ground + 0.07, s.z - Math.cos(h) * centre, h, 0, across, 1, (front - back) / 2);
     p.attr.aFade.array[i] = fade;
   }
+  // The people of a working stand: the figures its plan puts out at `t`, one instance each (rebuilt every frame, nothing allocated: the buffer
+  // and the pool's arrays are reused). Returns false when the pool is full.
+  const peopleBuf = peopleBuffer(64);
+  const sampleFigures = plannerModule.samplePeople ?? samplePeople;
+  const peoplePending = plannerModule.peoplePending ?? planner.peoplePending, ensurePeople = plannerModule.ensurePeople ?? planner.ensurePeople;
+  function emitPeople(s, t) {
+    const p = pools.people;
+    sampleFigures(s.plan, t, peopleBuf, s.aircraft);
+    const fig = p.attr.aFig.array, vest = p.attr.aVest.array;
+    for (let k = 0; k < peopleBuf.count; k++) {
+      if (p.count >= p.capacity) return false;
+      const f = peopleBuf.items[k], i = p.count++, tone = TONE_COLOURS[f.tone] ?? TONE_COLOURS[TONE.PASSENGER];
+      composeMatrix(p.matrix, i * 16, f.x, s.ground + f.y, f.z, f.heading, 0, f.scale, f.scale, f.scale);
+      fig[4 * i] = f.phase; fig[4 * i + 1] = f.pose; fig[4 * i + 2] = f.move; fig[4 * i + 3] = f.kind === KIND.MARSHAL ? 1 : 0;
+      vest[4 * i] = tone[0]; vest[4 * i + 1] = tone[1]; vest[4 * i + 2] = tone[2]; vest[4 * i + 3] = tone[3];
+    }
+    return true;
+  }
   // The follow-me car of an arrival (flight-followme.js): for the occupancy whose taxi is on, when the airfield asks for one.
   function followFor(s, t) {
     if (!followMe || !s.occupancies) return null;
@@ -1454,7 +1559,7 @@ export function createTurnaroundLayer({
       if (level === LEVEL_NEAR) nearLeft -= s.weight;
       else if (s.weight > farLeft) break;
       else farLeft -= s.weight;
-      s.mark = frameMark; s.want = level; kept++;
+      s.mark = frameMark; s.want = level; s.d2 = d2; kept++;
     }
     last.dropped = n - kept;
     last.nearInstances = budget.fixed - nearLeft; last.farInstances = budget.far - farLeft;
@@ -1528,6 +1633,24 @@ export function createTurnaroundLayer({
     if (washPool && nightValue > NIGHT_ON[0]) for (let i = 0; i < selected.length && washPool.count < washPool.capacity; i++) emitWash(selected[i], seconds);
     if (washPool && (hadWash > 0 || washPool.count > 0)) washPool.dirty = true;
     last.washes = washPool ? washPool.count : 0;
+    // The people of the working stands near the camera, nearest first, within their own cap; none beyond PEOPLE_RANGE_M.
+    const peoplePool = pools.people ?? null, hadPeople = peoplePool ? peoplePool.count : 0, reach2 = budget.peopleRange * budget.peopleRange;
+    if (peoplePool) {
+      peoplePool.count = 0;
+      for (let i = 0; i < selected.length; i++) {
+        const s = selected[i];
+        if (s.isDepot || !s.active || !s.plan || s.d2 > reach2 || !frustum.intersectsSphere(s.peopleSphere)) continue;
+        if (peoplePending(s.plan)) {                                              // planned on first sight, from the same budget as the plans (one per PLAN_INTERVAL_S)
+          if (!takePlan()) continue;
+          ensurePeople(s.plan);
+        }
+        if (!emitPeople(s, seconds)) break;
+      }
+      if (hadPeople > 0 || peoplePool.count > 0) peoplePool.dirty = true;
+    }
+    last.people = peoplePool ? peoplePool.count : 0;
+    last.marshals = 0;
+    for (let i = 0; i < last.people; i++) if (peoplePool.attr.aFig.array[4 * i + 3] > 0.5) last.marshals++;
     last.beacons = pools.beacon.count; last.markers = pools.marker.count;
     const dynamicNow = pools.beacon.count + pools.marker.count;
     if (had > 0 || dynamicNow > 0) pools.beacon.dirty = pools.marker.dirty = true;
@@ -1538,7 +1661,7 @@ export function createTurnaroundLayer({
     last.derived = counters.derived;
     let drew = false;
     for (const p of Object.values(pools)) { if (p.dirty) drew = true; p.flush(); }
-    return resolveBridges() || drew || changed || pools.beacon.count > 0;
+    return resolveBridges() || drew || changed || pools.beacon.count > 0 || last.people > 0;
   }
   function relevel(s, level, t) {                                       // its handles were freed by the frame loop
     allocLevel(s, level);
@@ -1584,11 +1707,12 @@ export function createTurnaroundLayer({
       const bridges = bridgePool?.count ?? 0;
       const drawCalls = (group.visible ? meshes.filter(x => x.mesh.visible && x.count > 0).length : 0) + (bridgeGroup.visible && bridges > 0 ? 1 : 0);
       const parts = Object.values(views ?? {}), shared = ['lift', 'plain', 'rare'].map(key => p[key]).filter(Boolean);
-      const own = meshes.filter(x => !shared.includes(x)).reduce((sum, x) => sum + x.count * x.triangles, 0) + bridges * (bridgePool?.triangles ?? 0);
-      const triangles = parts.reduce((sum, x) => sum + x.count * x.triangles, 0) + own;                       // what is drawn
-      const processed = shared.reduce((sum, x) => sum + x.count * x.triangles, 0) + own;                       // what the vertex shader runs over
+      const people = p.people?.count ?? 0, peopleDrawn = people * (PERSON.tris - PERSON.wandTris) + last.marshals * PERSON.wandTris;   // wands only for a marshal
+      const own = meshes.filter(x => !shared.includes(x) && x !== p.people).reduce((sum, x) => sum + x.count * x.triangles, 0) + bridges * (bridgePool?.triangles ?? 0);
+      const triangles = parts.reduce((sum, x) => sum + x.count * x.triangles, 0) + own + peopleDrawn;          // what is drawn
+      const processed = shared.reduce((sum, x) => sum + x.count * x.triangles, 0) + own + people * PERSON.tris;   // what the vertex shader runs over
       return {
-        enabled: true, stands: bound.stands.length, ...last, plans: plans.size, planBuilds: counters.planBuilds, followPlans: counters.followPlans,
+        enabled: true, stands: bound.stands.length, ...last, peopleCap: budget.people, peopleRange: budget.peopleRange, plans: plans.size, planBuilds: counters.planBuilds, followPlans: counters.followPlans,
         sampledTotal: counters.sampled, instances: last.staticInstances + last.dynamicInstances, cap: budget.instances, fixedCap: budget.fixed, dynamicCap: budget.dynamic,
         bridges, farCap: budget.far, sampleLimit: budget.active, drawCalls, maxDrawCalls: MAX_DRAW_CALLS, triangles, processedTriangles: processed,
         hiddenRows: bound.hide.size, night: nightValue, depots: bound.depots.length, roads: !!decoded.roads,

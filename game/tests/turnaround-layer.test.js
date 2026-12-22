@@ -846,8 +846,8 @@ test('a stand with no access node keeps its static bus and bowser rows, and road
   assert.equal(withRoads.depots.reduce((n, d) => n + d.weight, 0), DEPOT_PARKED.bus + DEPOT_PARKED.bowser + DEPOT_PARKED.catering);
 });
 
-test('the vehicles share three meshes: eight draw calls in all, on desktop and phone, and the triangles drawn stay within the budget', () => {
-  assert.equal(MAX_DRAW_CALLS, 8);
+test('the vehicles share three meshes: nine draw calls in all with the people, on desktop and phone, and the triangles drawn stay within the budget', () => {
+  assert.equal(MAX_DRAW_CALLS, 9);
   const names = Object.values(TURNAROUND_GROUPS).flat();
   assert.deepEqual(new Set(names), new Set(['stairs', 'belt', 'catering', 'gpu', 'tug', 'cart', 'pushTug', 'followme', 'bus', 'bowser']));
   for (const group of Object.keys(TURNAROUND_GROUPS)) {
@@ -877,6 +877,105 @@ test('the vehicles share three meshes: eight draw calls in all, on desktop and p
     assert.ok(instances > 20);
     layer.dispose();
   }
+});
+
+test('people: one figure mesh, capped per profile, drawn only near the camera and counted in stats', () => {
+  assert.equal(BUDGET.desktop.people, 256);
+  assert.equal(BUDGET.phone.people, 96);
+  assert.equal(budgetFor(null).people, 256);
+  assert.equal(budgetFor(PHONE).people, 96);
+  assert.equal(budgetFor({turnaroundPeople: 10}).people, 10);
+  assert.ok(budgetFor(null).peopleRange > budgetFor(PHONE).peopleRange && budgetFor(PHONE).peopleRange === 300 && budgetFor(null).peopleRange === 450);
+  const o = occupanciesOf(compiled, 'S3')[0], stop = standById('S3').stop;
+  for (const profile of [null, PHONE]) {
+    const scene = new THREE.Scene(), layer = layerFor({scene, profile});
+    const near = cameraAt(stop[0] - 25, 6, stop[1] + 25, [stop[0], 1, stop[1]]);
+    let drawn = 0, marshals = 0;
+    runDay(layer, near, o.start - 60, o.start + 600, 1, () => {
+      const st = layer.stats();
+      assert.equal(st.peopleCap, budgetFor(profile).people);
+      assert.ok(st.people <= st.peopleCap && st.drawCalls <= MAX_DRAW_CALLS);
+      drawn = Math.max(drawn, st.people); marshals = Math.max(marshals, st.marshals);
+    });
+    assert.ok(drawn >= 3, `${drawn} figures drawn at the stand`);
+    assert.ok(marshals >= 1, 'the marshal is drawn with a wand pose');
+    const meshes = scene.children.flatMap(g => g.children).filter(m => m.isInstancedMesh);
+    const people = meshes.find(m => m.geometry.getAttribute('aFig'));
+    assert.ok(people && people.count === layer.stats().people && people.instanceMatrix.count <= budgetFor(profile).people);
+    assert.ok(meshes.length <= MAX_DRAW_CALLS);
+    // from far away: the same stand draws nobody and costs nothing
+    const far = cameraAt(stop[0] - 700, 60, stop[1] + 700, [stop[0], 1, stop[1]]);
+    runDay(layer, far, o.start + 600, o.start + 640, 1, () => assert.equal(layer.stats().people, 0));
+    // paused clock: the same time again gives the same figures
+    layer.frame(near, o.start + 300, false);
+    const snap = () => Array.from(people.instanceMatrix.array.slice(0, 16 * layer.stats().people)).join();
+    const a = snap();
+    layer.frame(near, o.start + 300, false);
+    assert.equal(snap(), a);
+    layer.dispose();
+  }
+  const layer = layerFor({profile: {turnaroundPeople: 4}});
+  const near = cameraAt(stop[0] - 25, 6, stop[1] + 25, [stop[0], 1, stop[1]]);
+  runDay(layer, near, o.start + 100, o.start + 400, 5, () => assert.ok(layer.stats().people <= 4));
+  layer.dispose();
+});
+
+test('people: stands entering people range are planned one a frame and the plans stay lazy beyond it', () => {
+  const layer = layerFor(), ids = airport.stands.map(s => s.id);
+  const sky = cameraAt(270, 120, -100, [270, 0, -100]);
+  const ready = () => ids.filter(id => { const p = layer.inspect(id)?.plan; return p?.active && !planner.peoplePending(p); }).length;
+  let before = 0, grew = 0;
+  for (let t = 43500; t < 43500 + 60; t += 1) {
+    layer.frame(sky, t, false);
+    const now = ready();
+    assert.ok(now - before <= 1, `${now - before} stands planned their people in one frame`);
+    if (now > before) grew++;
+    before = now;
+  }
+  assert.ok(grew >= 2, `${grew} stands got their people`);
+  // Far away nothing is ever computed.
+  const far = layerFor(), distant = cameraAt(270, 150, -900, [270, 0, -100]);   // 800 m away: planned for the equipment, beyond people range
+  runDay(far, distant, 43500, 43560, 1);
+  const plans = ids.map(id => far.inspect(id)?.plan).filter(p => p?.active);
+  assert.ok(plans.length >= 2, `${plans.length} plans built at 800 m`);
+  assert.ok(plans.every(p => planner.peoplePending(p)), 'and none computed its people');
+  layer.dispose(); far.dispose();
+});
+
+test('people: on the practice aerodrome every marshal has 2 m of room and a clear line to the nose-wheel stop', () => {
+  const polyDist = (p, poly) => {
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dz = b[1] - a[1];
+      const u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dz));
+    }
+    return best;
+  };
+  const inside = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  let checked = 0;
+  const layer = layerFor();
+  for (const stand of airport.stands) {
+    const o = occupanciesOf(compiled, stand.id)[0];
+    if (!o) continue;
+    const eye = cameraAt(stand.stop[0] - 25, 6, stand.stop[1] + 25, [stand.stop[0], 1, stand.stop[1]]);
+    runDay(layer, eye, o.start - 400, o.start - 1, 5);
+    const plan = layer.inspect(stand.id)?.plan, m = plan && planner.ensurePeople(plan).marshal;
+    if (!m) { if (plan?.active) assert.ok(plan.notes.some(n => /marshal/.test(n)) || !o.arrives, `${stand.id}: no marshal and no note`); continue; }
+    const out = [], stop = [plan.frame.x, plan.frame.z];
+    for (let t = m.from + 30; t <= plan.start; t += 1) {
+      planner.sampleTurnaround(plan, t, out, null);
+      for (const p of out) {
+        if (!p.visible) continue;
+        const fp = planner.vehicleFootprint(p.kind, p.x, p.z, p.heading, p.carts);
+        assert.ok(!inside([m.x, m.z], fp) && polyDist([m.x, m.z], fp) >= 2 - 1e-6, `${stand.id}: ${p.kind} within 2 m of the marshal at ${t - plan.start}`);
+        for (let k = 0; k <= 60; k++) assert.ok(!inside([m.x + (stop[0] - m.x) * k / 60, m.z + (stop[1] - m.z) * k / 60], fp), `${stand.id}: ${p.kind} on the line of sight at ${t - plan.start}`);
+      }
+    }
+    checked++;
+  }
+  assert.ok(checked >= 3, `${checked} practice stands checked`);
+  layer.dispose();
 });
 
 test('a trip vehicle is detailed or a far box by its own distance, and one on the road is sampled when its stand is out of view', () => {

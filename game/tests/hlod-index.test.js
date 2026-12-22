@@ -174,7 +174,7 @@ function parentInWorker(parent, info) {
   const source = `
     import {parentPort} from 'node:worker_threads';
     globalThis.self = globalThis;
-    globalThis.postMessage = (message, transfer) => parentPort.postMessage(message, transfer);
+    globalThis.postMessage = (message, transfer) => message.ready || parentPort.postMessage(message, transfer);
     parentPort.on('message', data => globalThis.onmessage({data}));
     await import(${JSON.stringify(new URL('../src/tile-worker.js', import.meta.url).href)});
   `;

@@ -78,8 +78,8 @@ function streetProfiles() {
   });
 }
 
-function startPageScript(postcard, clock) {
-  let code = null;
+function startPageScript(postcard, clock, scene) {
+  let code = null, request = null;
   return {
     name: 'start-page',
     async transformIndexHtml(html, context) {
@@ -96,14 +96,17 @@ function startPageScript(postcard, clock) {
         const extra = postcard ? `import {paintPostcard} from './src/postcard-page.js'; paintPostcard(${JSON.stringify(postcard).replaceAll('<','\\u003c')},page,${JSON.stringify(profiles)},${process.env.VITE_CITY_TRAVEL==='1'});` : '';
         const transfer = process.env.VITE_CITY_TRAVEL==='1'
           ? "import {showTransfer} from './src/journey-cover.js'; if(page.game) showTransfer(new URLSearchParams(location.search));" : '';
-        const result = await build({bundle: true, write: false, minify: true, format: 'iife', target: 'es2020',
-          stdin: {contents: `import {applyStartPage} from './src/start-page.js'; const page=applyStartPage(document, window, ${JSON.stringify(profiles)}); ${transfer} ${extra}`,
-            resolveDir: root, loader: 'js'}});
-        code = result.outputFiles[0].text.trim();
+        const inline = async contents => (await build({bundle: true, write: false, minify: true, format: 'iife', target: 'es2020',
+          stdin: {contents, resolveDir: root, loader: 'js'}})).outputFiles[0].text.trim();
+        request = await inline(`import {requestScene} from './src/scene-request.js'; requestScene(window, ${JSON.stringify(scene)});`);
+        code = await inline(`import {applyStartPage} from './src/start-page.js'; const page=applyStartPage(document, window, ${JSON.stringify(profiles)}); ${transfer} ${extra}`);
       }
       const pairs = JSON.stringify(streetProfiles()).replaceAll('<','\\u003c');
-      return [{tag: 'script', children: code, injectTo: 'body-prepend'},
-        {tag: 'script', children: '(' + showStreetPair.toString() + ')(' + pairs + ');', injectTo: 'body'}];
+      // The request goes before the style sheet, since a script behind one waits until it has downloaded, and after the
+      // character set, which browsers look for in the first 1024 bytes only.
+      return {html: html.replace(/<meta charset=[^>]*>/i, tag => `${tag}\n    <script>${request}</script>`),
+        tags: [{tag: 'script', children: code, injectTo: 'body-prepend'},
+          {tag: 'script', children: '(' + showStreetPair.toString() + ')(' + pairs + ');', injectTo: 'body'}]};
     },
   };
 }
@@ -169,7 +172,7 @@ export default defineConfig(async ({command,mode}) => {
     worker: {rollupOptions: {output: {inlineDynamicImports: true}}},
     define: {__CREDIT_PEOPLE__:JSON.stringify(await buildCredits(root)),
       ...(build ? {__TILE_GENERATOR__: JSON.stringify(generatorHash()), __BUILD__: JSON.stringify(build)} : {})},
-    plugins: [demoSite(),startPageScript(opening, initialClock),
+    plugins: [demoSite(),startPageScript(opening, initialClock, scene),
       process.env.VITE_CITY_TRAVEL==='1' && {name:'city-travel',
         transformIndexHtml:()=>[{tag:'meta',attrs:{name:'tyaicoon-city',content:'1'},injectTo:'head'}]},
        ...(build ? [{

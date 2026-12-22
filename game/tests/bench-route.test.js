@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DISTRICT_DISTANCE_M, FAR_DISTANCE_CAP_M, NIGHT_HOUR, STREET_DISTANCE_M, deriveTiledStops, parseBenchStops, resolveBenchStops, waitForSettled,
+  DISTRICT_DISTANCE_M, FAR_DISTANCE_CAP_M, NIGHT_HOUR, NOON_HOUR, STREET_DISTANCE_M, deriveTiledStops, parseBenchStops, resolveBenchStops, waitForSettled,
 } from '../src/bench-route.js';
 import {buildReport, reportHeadline} from '../src/perf-report.js';
 
@@ -51,12 +51,12 @@ test('a list of more than twelve stops is cut', () => {
   assert.match(problems[0], /only the first 12/);
 });
 
-test('a tiled manifest without stops gets home, street, district, far and home at night', () => {
+test('a tiled manifest without stops gets home, street, district, far, home at noon and home at night', () => {
   const route = resolveBenchStops(tiledManifest, experience(), project, {tiled: true});
   assert.equal(route.source, 'derived');
-  assert.deepEqual(route.stops.map(stop => stop.name), ['home', 'street', 'district', 'far', 'home-night']);
-  assert.deepEqual(route.stops.map(stop => stop.distance), [800, STREET_DISTANCE_M, DISTRICT_DISTANCE_M, FAR_DISTANCE_CAP_M, 800]);
-  assert.deepEqual(route.stops.map(stop => stop.hour), [null, null, null, null, NIGHT_HOUR]);
+  assert.deepEqual(route.stops.map(stop => stop.name), ['home', 'street', 'district', 'far', 'home-noon', 'home-night']);
+  assert.deepEqual(route.stops.map(stop => stop.distance), [800, STREET_DISTANCE_M, DISTRICT_DISTANCE_M, FAR_DISTANCE_CAP_M, 800, 800]);
+  assert.deepEqual(route.stops.map(stop => stop.hour), [null, null, null, null, NOON_HOUR, NIGHT_HOUR]);
   for (const stop of route.stops) {
     assert.deepEqual(stop.target, {x: 120, z: -40}, 'every stop looks at the home target');
     assert.equal(stop.azimuth, -30 * rad);
@@ -68,13 +68,13 @@ test('the derived route never goes beyond 6 km, even from a whole-city home view
   const route = resolveBenchStops(tiledManifest, experience({home: {...experience().home, distance: 30000}}), project, {tiled: true});
   assert.ok(Math.max(...route.stops.map(stop => stop.distance)) <= FAR_DISTANCE_CAP_M);
   assert.equal(route.stops[0].distance, FAR_DISTANCE_CAP_M);
-  assert.deepEqual(route.stops.map(stop => stop.name), ['home', 'street', 'district', 'far', 'home-night']);
+  assert.deepEqual(route.stops.map(stop => stop.name), ['home', 'street', 'district', 'far', 'home-noon', 'home-night']);
   assert.equal(route.stops.at(-1).distance, FAR_DISTANCE_CAP_M);
 });
 
 test('a small zoom range drops the stops it squeezes together', () => {
   const stops = deriveTiledStops(experience({maxDistance: 1000}));
-  assert.deepEqual(stops.map(stop => stop.name), ['home', 'street', 'district', 'home-night']);
+  assert.deepEqual(stops.map(stop => stop.name), ['home', 'street', 'district', 'home-noon', 'home-night']);
   assert.equal(stops[2].distance, 1000);
 });
 

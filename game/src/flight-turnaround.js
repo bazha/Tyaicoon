@@ -19,6 +19,7 @@
 // clearances. Each number is a named constant. Nothing here is fetched from a source.
 import {airframeStations, resolveAirframe} from './airframe-service.js';
 import {ACCESS_SPEED_MPS, LANE_OFFSET_M, ROAD_SPEED_MPS} from './apron-roads.js';
+import {MAX_FILE, FILE_JITTER, POSE, STAIRS_SPEED_MPS, WALK_SPEED_MPS, flowCount, hash3, makeRoute, reverseRoute, trackPosition} from './apron-people.js';
 
 // ---------------------------------------------------------------------------------------------- constants
 // Vehicle motion.
@@ -83,7 +84,7 @@ const CONE_WINGTIP_M = 1.5, CONE_TAIL_BACK_M = 2.5, CONE_NOSE_AHEAD_M = 2.5, CON
 const CONE_TAILPLANE_M = 1.2, CONE_ENGINE_BEHIND_M = 1.5, ENGINE_LENGTH_PER_DIAMETER = 1.45, CONE_CLEAR_M = 0.4;
 const TIP_CHORD_FRACTION = 0.55;              // the wingtip's mid chord, as a fraction of the length from the nose
 const MARSHAL_AHEAD_M = 14;                   // ahead of the nose tip, on the stand axis
-const CREW_SIDE_M = 0.9, STAIRS_FOOT_BESIDE_M = 2.5, STAIRS_FOOT_OUT_M = 0.6;
+const STAIRS_FOOT_OUT_M = 0.6;
 
 // Vehicles that come from a depot along the apron service roads (apron-roads.js), ESTIMATES like everything here. They are drawn
 // only while they are on a trip or parked at the stand (`visible` of the sampled pose): the rendering layer draws the parked ones
@@ -1468,50 +1469,383 @@ function splitWindows(windows, arrives, departs, fraction) {
   return arrives ? {arr: w, dep: null} : {arr: null, dep: w};
 }
 
-// The spot of a crew member beside a vehicle at its service pose, on the side farther from the aircraft, facing it.
-function crewSpot(plan, kind, carts, from, to, at) {
-  const {frame, st} = plan, pose = servicePose(kind, st, carts);
-  if (!pose) return null;
-  const [vl, vw] = kind === 'baggage' ? [0, SIZE.cart[1]] : SIZE[kind];
-  const T = frame.world(pose.T[0], pose.T[1]), hv = frame.h + pose.yaw, s = Math.sin(hv), c = Math.cos(hv);
-  const lat = vw / 2 + CREW_SIDE_M;
-  let best = null, bestGap = -1;
-  for (const sign of [1, -1]) {
-    const p = [T[0] + sign * lat * c, T[1] + sign * lat * s];
-    const q = frame.local(p[0], p[1]);
-    const gap = Math.min(...obstacleRects(st).slice(0, 3).map(r => gapTo(r, q)));
-    if (gap > bestGap) { best = p; bestGap = gap; }
+// ---------------------------------------------------------------------------------------------------- people
+// The people of a stand (apron-people.js describes the data and samples it). Everything is Synthetic, a plan of how a turnaround
+// looks, built once, after the conflict pass and the props. A figure is placed only where nothing is: every candidate spot (and
+// the walk to it) is checked against the footprints of the vehicles at every moment one of them moves near the stand, against
+// the aircraft's fuselage, wing and tailplane and against the jet bridge, and the first free candidate is kept; a figure with no
+// free candidate is left out with a note.
+const MARSHAL_LATERAL_M = [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6];   // the marshal's sideways shifts from the stand axis, left first
+const MARSHAL_AHEAD_RANGE_M = 24, MARSHAL_AHEAD_STEP_M = 2, MARSHAL_CLEAR_M = 2;   // how far beyond his usual place he may go along the axis, in what steps; his room
+const MARSHAL_SIDE_M = 14;                    // the marshal walks in from, and out to, this far to the side of the stand axis
+const MARSHAL_COME_S = 30, MARSHAL_STOP_LEAD_S = 3, MARSHAL_STOP_S = 8;   // the wands: come ahead from this long before the stop; stop signal
+const PEOPLE_RECT_MARGIN_M = 0.25, PEOPLE_MARGIN_M = 0.35, PEOPLE_STEP_S = 0.5, PEOPLE_SHUFFLE_CHECK_S = 5;
+const BRIDGE_PEOPLE_RADIUS_M = 2.4;           // the tunnel and rotunda of a jet bridge, as seen by a person
+const CREW_OUT_M = 0.9, CAB_OUT_M = 0.4;      // beside a vehicle: where a crew member works, and the door he steps out of
+const NOSE_SIDE_M = 1.0, NOSE_AHEAD_M = 1.2;  // the pushback crew's place beside the nose: outside the fuselage, ahead of the nose wheel
+const WING_WALKER_OUT_M = 2.2, PUSH_AWAY_M = 14, PUSH_HOLD_S = 3, PEOPLE_WING_LEAD_S = 22, SPAWN_OUT_M = 16;
+const FOOT_AGENT_ABAFT_M = 1.1, LANE_M = 0.8;
+const WALK_AHEAD_M = 30;                      // with no bus the passengers walk this far towards the terminal side (ahead of the nose) and are gone
+const WALK_OUT_M = 22;                        // ... or, where baggage carts stand in that way, this far straight out from the stairs foot
+const PAX_PER_M = 3.2, PAX_MIN = 24, PAX_MAX = 140;   // the passengers shown at a stand: this per metre of the aircraft's length, between the limits
+const FUSELAGE_STEPS_M = 0.8;                 // spacing of the points a file's route is checked at
+// The flight of stairs of a stairs vehicle (airfield-object-shapes.js stairsFlight): the platform is 1.9 m deep from the aircraft, the
+// six steps are 0.82 m deep and 0.36 m high in the model, which the layer stretches in height so that the platform stands at the sill.
+const STAIRS_BASE_Y = 0.45, STAIRS_PLATFORM_Y = 2.7, STAIRS_STEP_RISE = 0.36, STAIRS_STEP_RUN = 0.82, STAIRS_STEPS = 6, STAIRS_PLATFORM_M = 1.9;
+const STAIRS_HIGH_MIN = 0.7, STAIRS_HIGH_MAX = 2.2;
+const INTEGRAL_STAIRS_SLOPE = 1.4, INTEGRAL_LANDING_M = 0.4;   // an aircraft's own stairs: this many metres of run per metre of height
+const BUS_DOOR_AT_M = -0.9, BUS_HALF_WIDTH_M = SIZE.bus[1] / 2;   // the door of the bus model sits this far along its length (-0.9 m from the centre, towards the front, which faces aft)
+const peopleSeedOf = ctx => Math.floor(hashString(`${ctx.seed}|${ctx.id}|people`) * 4294967296) | 0;
+
+const standLeg = (t0, t1, [x, z], face, pose = POSE.FREE, d0 = 0) => ({type: 'stand', t0, t1, x0: x, z0: z, x1: x, z1: z, face, pose, d0});
+const walkLeg = (t0, t1, [x0, z0], [x1, z1], d0 = 0) => ({type: 'walk', t0, t1, x0, z0, x1, z1, face: NaN, pose: POSE.FREE, d0});
+const trackOf = (role, at, key, legs, extra = null) => ({role, at, key, from: legs[0].t0, to: legs.at(-1).t1, legs, ...extra,
+  x: legs.find(l => l.type === 'stand')?.x0 ?? legs[0].x0, z: legs.find(l => l.type === 'stand')?.z0 ?? legs[0].z0,
+  heading: legs.find(l => l.type === 'stand')?.face ?? 0});
+
+// A ramp crew member: steps out of the vehicle's cab at `door`, walks to `spot` and works there looking at `look` (stand, or shuffle
+// between `spot` and `other` while the time allows), walks back and steps in. Spots are [f, l] of the aircraft frame.
+function crewTrack(plan, key, at, from, to, spec) {
+  const w = p => plan.frame.world(p[0], p[1]), D = w(spec.door), P = w(spec.spot), L = w(spec.look);
+  const tin = dist(D, P) / WALK_SPEED_MPS, workFrom = from + tin, workTo = to - tin;
+  if (workTo - workFrom < 8) return null;
+  const face = bearing(L[0] - P[0], L[1] - P[1]), legs = [walkLeg(from, workFrom, D, P)];
+  if (spec.other) {
+    const O = w(spec.other), hold = 10 + 14 * key, period = 2 * hold + 2 * dist(P, O) / WALK_SPEED_MPS, cycles = Math.floor((workTo - workFrom) / period);
+    if (cycles >= 1) {
+      legs.push({type: 'shuffle', t0: workFrom, t1: workFrom + cycles * period, x0: P[0], z0: P[1], x1: O[0], z1: O[1], hold, face, pose: POSE.FREE, d0: dist(D, P)});
+      legs.push(standLeg(workFrom + cycles * period, workTo, P, face, POSE.FREE, dist(D, P)));
+    }
   }
-  return {x: best[0], z: best[1], heading: wrap(bearing(T[0] - best[0], T[1] - best[1])), from, to, at};
+  if (legs.length === 1) legs.push(standLeg(workFrom, workTo, P, face, POSE.FREE, dist(D, P)));
+  legs.push(walkLeg(workTo, to, P, D, dist(D, P)));
+  return trackOf('crew', at, key, legs);
+}
+
+// The aircraft frame's obstacles for a person, the vehicles and the bridge, over time: which of the candidates (each {from, to, times,
+// probe(t, hit)}) never touch one. `probe` calls hit(x, z, ignoreStairs) for every place the candidate may be at `t`.
+function freeCandidates(plan, ctx, cands) {
+  const {frame, st} = plan, stop = [frame.x, frame.z];
+  const rects = obstacleRects(st).slice(0, 3).map(r => inflate(r, PEOPLE_RECT_MARGIN_M));
+  let lo = Infinity, hi = -Infinity;
+  for (const c of cands) { lo = Math.min(lo, c.from); hi = Math.max(hi, c.to); }
+  if (!(hi >= lo)) return cands.map(() => true);
+  const times = [];
+  for (const a of plan.actors) for (const p of a.pieces) {
+    if (p.type === 'rest') continue;
+    const w = activeSpan(p, stop, STAND_ZONE_M);
+    if (!w) continue;
+    const a0 = Math.max(lo, w[0]), a1 = Math.min(hi, w[1]);
+    if (a1 < a0) continue;
+    for (let t = a0; t < a1; t += PEOPLE_STEP_S) times.push(t);
+    times.push(a0, a1);
+  }
+  const b = plan.bridge;
+  if (b) {
+    if (b.docks) for (const t0 of [b.dockStart, b.undockStart]) for (let t = Math.max(lo, t0); t <= Math.min(hi, t0 + BRIDGE_DOCK_S); t += PEOPLE_STEP_S) times.push(t);
+    times.push(lo);
+  }
+  for (const c of cands) times.push(c.from, c.to, ...c.times);
+  times.sort((x, y) => x - y);
+  const ok = cands.map(() => true), scan = makeScanner(plan), out = scan.out, bounds = scan.bounds, geo = {};
+  let ignore = false;
+  const hit = (x, z, margin = PEOPLE_MARGIN_M, vehiclesOnly = false) => {
+    if (!vehiclesOnly) {
+      const q = frame.local(x, z);
+      for (const r of rects) if (inside(r, q)) return true;
+    }
+    for (let i = 0; i < out.length; i++) {
+      const o = out[i];
+      if (o.visible === false || (ignore && o.kind === 'stairs')) continue;
+      const bd = bounds[i], dx = x - bd[0], dz = z - bd[1], reach = bd[2] + margin;
+      if (dx * dx + dz * dz > reach * reach) continue;
+      if (covers(o, x, z, margin)) return true;
+    }
+    if (!vehiclesOnly && b?.rotunda) {
+      const t = scan.time;
+      bridgeGeometry(b, bridgeProgress(b, t), geo);
+      const tx = b.rotunda[0] + geo.length * Math.sin(geo.yaw), tz = b.rotunda[1] - geo.length * Math.cos(geo.yaw);
+      const sx = tx - b.rotunda[0], sz = tz - b.rotunda[1], len2 = sx * sx + sz * sz;
+      const u = len2 > 0 ? clamp01(((x - b.rotunda[0]) * sx + (z - b.rotunda[1]) * sz) / len2) : 0;
+      if (Math.hypot(x - b.rotunda[0] - sx * u, z - b.rotunda[1] - sz * u) < BRIDGE_PEOPLE_RADIUS_M + PEOPLE_MARGIN_M) return true;
+    }
+    return false;
+  };
+  const test = (x, z, skipStairs, margin, vehiclesOnly) => { ignore = !!skipStairs; return hit(x, z, margin, vehiclesOnly); };
+  let last = NaN;
+  for (const t of times) {
+    if (t === last) continue;
+    last = t;
+    scan.at(t); scan.time = t;
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i];
+      if (!ok[i] || t < c.from - 1e-6 || t > c.to + 1e-6) continue;
+      if (c.probe(t, test)) ok[i] = false;
+    }
+  }
+  return ok;
+}
+
+// A candidate of a track for freeCandidates: it is where its legs say, at the times its legs begin and end and, while it walks, every
+// PEOPLE_STEP_S (a shuffle every PEOPLE_SHUFFLE_CHECK_S).
+function trackCandidate(track, extra = null) {
+  const times = [], p = {x: 0, z: 0};
+  for (const leg of track.legs) {
+    times.push(leg.t0, leg.t1 - 1e-3);
+    const step = leg.type === 'walk' ? PEOPLE_STEP_S : leg.type === 'shuffle' ? PEOPLE_SHUFFLE_CHECK_S : 0;
+    if (step) for (let t = leg.t0; t < leg.t1; t += step) times.push(t);
+  }
+  return {from: track.from, to: track.to, times, track, probe: (t, hit) => trackPosition(track, t, p) && (hit(p.x, p.z, false) || !!extra && extra(t, hit))};
+}
+// The first candidate of each list that is free (the lists are alternatives for one figure); null for a list with none.
+function firstFree(plan, ctx, lists) {
+  const flat = [];
+  lists.forEach((list, i) => list.forEach(track => flat.push({track, i})));
+  const ok = freeCandidates(plan, ctx, flat.map(f => trackCandidate(f.track, f.track.extra)));
+  const chosen = lists.map(() => null);
+  flat.forEach((f, k) => { if (ok[k] && !chosen[f.i]) chosen[f.i] = f.track; });
+  return chosen;
+}
+
+// The marshal: walks in from the side, waits at the stand axis ahead of the nose, signals the aircraft in (wands up and down, then crossed
+// at the stop), lowers them, and walks off to the side when the chocks are on.
+function marshalCandidates(plan, ctx, key) {
+  const {frame, st, S} = ctx, list = [];
+  const t0 = S - MARSHAL_LEAD_S, sign = key < 0.5 ? 1 : -1, stopW = [frame.x, frame.z];
+  // The places, best first: along the axis ahead of the nose first, then to the pilot's left (+l) and right by the smallest amount.
+  const places = [];
+  for (const lateral of MARSHAL_LATERAL_M) for (let ahead = 0; ahead <= MARSHAL_AHEAD_RANGE_M; ahead += MARSHAL_AHEAD_STEP_M) places.push([ahead, lateral]);
+  for (const [ahead, lateral] of places) {
+    const side = lateral > 0 ? 1 : lateral < 0 ? -1 : sign;
+    const spot = [st.nose + MARSHAL_AHEAD_M + ahead, lateral], from = [spot[0], lateral + side * MARSHAL_SIDE_M];
+    const P = frame.world(spot[0], spot[1]), F = frame.world(from[0], from[1]);
+    const face = wrap(frame.h + Math.PI), tin = dist(F, P) / WALK_SPEED_MPS;
+    const stopAt = S - MARSHAL_STOP_LEAD_S, lowerAt = stopAt + MARSHAL_STOP_S, leaveAt = S + CHOCKS_ON_S;
+    const legs = [walkLeg(t0, t0 + tin, F, P), standLeg(t0 + tin, S - MARSHAL_COME_S, P, face, POSE.FREE, dist(F, P))];
+    legs.push(standLeg(S - MARSHAL_COME_S, stopAt, P, face, POSE.COME_AHEAD, dist(F, P)),
+      standLeg(stopAt, lowerAt, P, face, POSE.STOP, dist(F, P)),
+      standLeg(lowerAt, Math.max(lowerAt, leaveAt), P, face, POSE.FREE, dist(F, P)),
+      walkLeg(Math.max(lowerAt, leaveAt), Math.max(lowerAt, leaveAt) + tin, P, F, dist(F, P)));
+    const track = trackOf('marshal', 'marshal', key, legs.filter(l => l.t1 > l.t0));
+    // Until the aircraft stops he needs room around him (MARSHAL_CLEAR_M from every parked vehicle) and a clear line of sight to the nose-wheel stop.
+    const arrived = t0 + tin, line = Math.max(2, Math.ceil(dist(P, stopW) / FUSELAGE_STEPS_M));
+    track.extra = (t, hit) => {
+      if (t < arrived || t > S) return false;
+      if (hit(P[0], P[1], false, MARSHAL_CLEAR_M, true)) return true;                  // within MARSHAL_CLEAR_M of a vehicle's footprint
+      for (let k = 1; k <= line; k++) if (hit(P[0] + (stopW[0] - P[0]) * k / line, P[1] + (stopW[1] - P[1]) * k / line, false, PEOPLE_MARGIN_M, true)) return true;
+      return false;
+    };
+    list.push(track);
+  }
+  return list;
+}
+
+// Where a crew member of a machine works, as alternatives in the aircraft frame, best first: {door, spot, look, other}.
+function crewSpecs(plan, kind, carts, passengers) {
+  const {st} = plan, half = st.fuselage / 2, pose = servicePose(kind, st, carts);
+  if (!pose) return [];
+  const [Tf, Tl] = pose.T, specs = [];
+  const gapOf = p => Math.min(...obstacleRects(st).slice(0, 3).map(r => gapTo(r, p)));
+  if (kind === 'stairs') {
+    const f = st.door1.f, foot = half + STAIRS_GAP_M + SIZE.stairs[0] + 0.9;
+    if (passengers) specs.push({door: [f - 1.6, half + 0.95], spot: [f - FOOT_AGENT_ABAFT_M, foot], look: [f + 3, foot], other: [f - FOOT_AGENT_ABAFT_M - 1.2, foot]});
+    for (const sign of [-1, 1]) specs.push({door: [Tf + sign * 1.6, half + 0.95], spot: [Tf + sign * (SIZE.stairs[1] / 2 + CREW_OUT_M), Tl], look: [Tf, Tl], other: null});
+  } else if (kind === 'beltloader') {
+    const order = [1, -1].sort((a, b) => gapOf([Tf + b * 2.0, Tl - 2.0]) - gapOf([Tf + a * 2.0, Tl - 2.0]));
+    for (const sign of order) specs.push({door: [Tf + sign * 1.55, Tl - 2.7], spot: [Tf + sign * 2.0, Tl - 2.0], look: [Tf, Tl + 0.5], other: [Tf + sign * 2.0, Tl + 0.8]});
+  } else if (kind === 'gpu') {
+    const out = Tl - SIZE.gpu[1] / 2 - CREW_OUT_M;
+    for (const sign of [1, -1]) specs.push({door: [Tf - sign * 2.0, out - 0.1], spot: [Tf, out], look: [Tf, -half], other: [Tf + sign * 1.6, out]});
+    const end = SIZE.gpu[0] / 2 + CREW_OUT_M;                                   // beside an end of the unit when another vehicle stands outside it
+    for (const sign of [1, -1]) specs.push({door: [Tf + sign * (end + 0.6), Tl - 0.7], spot: [Tf + sign * end, Tl], look: [Tf, Tl], other: null});
+  }
+  return specs;
+}
+
+// The jacket-and-trousers figure that leaves a cab or goes to a place beside the aircraft, tracked by `lists` in firstFree.
+function planCrew(plan, ctx, people, seed) {
+  const lists = [], meta = [];
+  const passengers = people.passengers.length > 0;
+  plan.actors.forEach((a, index) => {
+    if (a.depot) return;
+    const windows = [];
+    if (a.kind === 'gpu' && a.events.length >= 2) {
+      const [e0, e1] = [a.events[0], a.events.at(-1)];
+      windows.push([e0.t + e0.shift, e1.t + e1.shift]);
+    } else if (a.kind === 'stairs' || a.kind === 'beltloader') for (const w of a.raise) windows.push(w);
+    windows.forEach((w, k) => {
+      const key = hash3(seed, 11 + index, k);
+      const tracks = crewSpecs(plan, a.kind, a.carts, passengers && a.kind === 'stairs').map(s => crewTrack(plan, key, a.kind, w[0], w[1], s)).filter(Boolean);
+      if (tracks.length) { lists.push(tracks); meta.push(a.kind); }
+    });
+  });
+  return {lists, meta};
+}
+
+// The pushback crew: a person beside the nose wheel (on the tug's radio) and a wing walker at one wingtip, on opposite sides. They step out
+// of the tug / come in from the side shortly before the push, walk with the aircraft while it is pushed and, once it stops, wait, and walk
+// away to the side. `side` is +1 on the aircraft's left, -1 on its right.
+function pushCrewCandidates(plan, ctx, seed) {
+  const {frame, st, E} = ctx, tug = plan.actors.find(a => a.kind === 'tug' && a.events.length), out = {nose: [], wing: []};
+  if (!tug || !ctx.departs) return out;
+  const half = st.fuselage / 2, arrive = tug.events[0].t + tug.events[0].shift, pushEnd = E + plan.pushSeconds;
+  const w = p => frame.world(p[0], p[1]);
+  const build = (at, key, from, doorP, spotP, side, viaP = null) => {
+    const D = w(doorP), P = w(spotP), V = viaP ? w(viaP) : null, way = V ? dist(D, V) + dist(V, P) : dist(D, P), tin = way / WALK_SPEED_MPS;
+    if (E - from < tin + 4) return null;
+    const faceRel = side > 0 ? -Math.PI / 2 : Math.PI / 2, face = wrap(frame.h + faceRel), walkS = PUSH_AWAY_M / WALK_SPEED_MPS;
+    const legs = V ? [walkLeg(from, from + dist(D, V) / WALK_SPEED_MPS, D, V), walkLeg(from + dist(D, V) / WALK_SPEED_MPS, from + tin, V, P, dist(D, V))] : [walkLeg(from, from + tin, D, P)];
+    legs.push(standLeg(from + tin, E, P, face, POSE.FREE, way));
+    legs.push({type: 'bound', t0: E, t1: pushEnd, tPush: E, x0: P[0], z0: P[1], f: spotP[0], l: spotP[1], faceRel, face, d0: way, pose: POSE.FREE});
+    legs.push({type: 'away', t0: pushEnd, t1: pushEnd + PUSH_HOLD_S + walkS, tEnd: pushEnd, hold: PUSH_HOLD_S, f: spotP[0], l: spotP[1], df: 0, dl: side * PUSH_AWAY_M,
+      faceRel, d0: 0, pose: POSE.FREE});
+    return trackOf('crew', at, key, legs.filter(l => l.t1 > l.t0));
+  };
+  const first = hash3(seed, 31, 0) < 0.5 ? 1 : -1, tipF = st.nose - TIP_CHORD_FRACTION * st.length, wl = st.span / 2 + WING_WALKER_OUT_M;
+  for (const side of [first, -first]) {
+    const nose = build('tug', hash3(seed, 32, 0), arrive, [Math.max(TOW_BAR_M + SIZE.tug[0] / 2 - 0.5, st.nose + 0.6), side * (SIZE.tug[1] / 2 + CAB_OUT_M)],
+      [NOSE_AHEAD_M, side * (half + NOSE_SIDE_M)], side, [st.nose + 0.6, side * (half + NOSE_SIDE_M)]);
+    if (nose) out.nose.push(nose);
+    const wing = build('wing', hash3(seed, 33, 0), E - PEOPLE_WING_LEAD_S, [tipF, -side * (wl + SPAWN_OUT_M)], [tipF, -side * wl], -side);
+    if (wing) out.wing.push(wing);
+  }
+  return out;
+}
+
+// The passengers' sessions with their direction: the stairs' windows, as passengerSessions has them, arrival's first.
+function labelledSessions(plan, ctx) {
+  const stairs = plan.actors.find(a => a.kind === 'stairs' && a.raise.length);
+  const {S, hi, arrives, departs, st} = ctx;
+  let windows = stairs?.raise, rise = stairs?.rise;
+  if (!windows) {
+    if (!st.integralStairs) return [];
+    rise = RISE_S.stairs;
+    windows = layout({aStart: S + DELAY_S.stairs, bEnd: hi - LEAVE_SLACK_S - ctx.busReserve, arrives, departs,
+      holdA: HOLD_S.stairs[0], holdB: HOLD_S.stairs[1], rise, gapNeed: SESSION_GAP_S});
+  }
+  const {arr, dep} = splitWindows(windows, arrives, departs, HOLD_S.stairs[0] / (HOLD_S.stairs[0] + HOLD_S.stairs[1]));
+  const sessions = [];
+  if (arr) sessions.push({direction: 'off', from: arr[0] + rise, to: arr[1] - rise});
+  if (dep) sessions.push({direction: 'on', from: dep[0] + rise, to: dep[1] - rise});
+  return sessions.filter(s => s.to > s.from);
+}
+
+// The steps of a stairs vehicle (or an aircraft's own stairs) as route points [f, l, y, speed], from the door to the foot.
+function stairsPoints(st) {
+  const half = st.fuselage / 2, f = st.door1.f, sill = st.door1.sill;
+  if (st.integralStairs) {
+    const run = sill * INTEGRAL_STAIRS_SLOPE;
+    return {points: [[f, half + 0.35, sill, STAIRS_SPEED_MPS], [f, half + 0.35 + INTEGRAL_LANDING_M, sill, STAIRS_SPEED_MPS], [f, half + 0.35 + INTEGRAL_LANDING_M + run, 0, WALK_SPEED_MPS]],
+      end: half + 0.35 + INTEGRAL_LANDING_M + run, skip: 0};
+  }
+  const high = Math.max(STAIRS_HIGH_MIN, Math.min(STAIRS_HIGH_MAX, (sill - STAIRS_BASE_Y) / (STAIRS_PLATFORM_Y - STAIRS_BASE_Y)));
+  const y = top => STAIRS_BASE_Y + (top - STAIRS_BASE_Y) * high;
+  const l0 = half + STAIRS_GAP_M + STAIRS_PLATFORM_M, points = [[f, half + 0.35, y(STAIRS_PLATFORM_Y), STAIRS_SPEED_MPS], [f, l0 + 0.15, y(STAIRS_PLATFORM_Y), STAIRS_SPEED_MPS]];
+  for (let i = 0; i < STAIRS_STEPS; i++) points.push([f, l0 + STAIRS_STEP_RUN * (i + 0.5), y(STAIRS_PLATFORM_Y - STAIRS_STEP_RISE * (i + 1)), STAIRS_SPEED_MPS]);
+  const end = l0 + STAIRS_STEP_RUN * STAIRS_STEPS;
+  points.push([f, end + 0.4, 0, WALK_SPEED_MPS]);
+  return {points, end: end + 0.4, skip: 1};
+}
+
+// The files of passengers between the door and the bus (or, at a stand with no bus, out ahead). See the header of apron-people.js.
+function planFlows(plan, ctx, seed, notes) {
+  const sessions = labelledSessions(plan, ctx), flows = [];
+  if (!sessions.length || plan.bridge?.docks) return flows;
+  const {frame, st} = plan, half = st.fuselage / 2, f = st.door1.f;
+  const w = p => frame.world(p[0], p[1]);
+  const buses = plan.actors.filter(a => a.kind === 'bus' && a.raise.length && a.geo?.pose);
+  const wanted = Math.max(PAX_MIN, Math.min(PAX_MAX, Math.round(PAX_PER_M * st.length)));
+  const stairs = stairsPoints(st), testSkip = stairs.points.length;
+  const lane = (half + STAIRS_GAP_M + SIZE.stairs[0] + (half + STAIRS_GAP_M + SIZE.stairs[0] + STAIRS_FOOT_OUT_M + BUS_FOOT_GAP_M)) / 2;
+  const laneL = st.integralStairs ? stairs.end + 1.0 : lane;
+  const routeFor = (bus, variant = 0) => {
+    const points = stairs.points.map(p => [...w([p[0], p[1]]), p[2], p[3]]);
+    const add = (ff, ll, y = 0, speed = WALK_SPEED_MPS) => points.push([...w([ff, ll]), y, speed]);
+    if (bus) {
+      const T = bus.geo.pose.T, doorF = T[0] + BUS_DOOR_AT_M, near = T[1] - BUS_HALF_WIDTH_M;
+      if (!st.integralStairs) { add(f + 1.5, laneL); add(doorF - 0.7, laneL); } else add(doorF - 0.7, near - 1.2);
+      add(doorF, near - 0.5);                                                   // at the door of the bus: the figure shrinks away there, never inside the body
+      return {points, enter: points.length - 1};
+    }
+    if (variant === 0) { add(f + 1.5, laneL); add(f + WALK_AHEAD_M, laneL); } else add(f + 1.5, laneL + WALK_OUT_M);
+    return {points, enter: points.length - 1};
+  };
+  const probeOf = (route, w0, w1) => {
+    const pts = [], skip = testSkip;
+    for (let i = 0; i < route.enter; i++) {
+      const [x0, z0] = route.points[i], [x1, z1] = route.points[i + 1], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / FUSELAGE_STEPS_M));
+      for (let k = 0; k <= n; k++) pts.push([x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n, i < skip - 1]);
+    }
+    return {from: w0, to: w1, times: [(w0 + w1) / 2], probe: (t, hit) => { for (const p of pts) if (hit(p[0], p[1], p[2])) return true; return false; }};
+  };
+  const make = (session, bus, index, share, active, variant = 0) => {
+    const {points, enter} = routeFor(bus, variant);
+    const forward = makeRoute(points);
+    const route = session.direction === 'off' ? forward : reverseRoute(forward);
+    const D = route.duration;
+    let w0 = session.from, w1 = session.to;
+    if (bus) {
+      const win = bus.raise.find(r => r[1] > w0 && r[0] < w1);
+      if (!win) return null;
+      w0 = Math.max(w0, win[0] + 0.5); w1 = Math.min(w1, win[1] - 0.5);
+    }
+    if (!(w1 - w0 > D + 2)) return null;
+    const count = Math.max(1, Math.ceil(wanted / active)), perBus = Math.max(1, Math.floor(MAX_FILE / active));
+    const minStep = D / Math.max(1, perBus - 1 - 2 * FILE_JITTER);
+    const step = Math.max(minStep, (w1 - w0 - D) / Math.max(1, count));
+    const n = flowCount(w0, w1, D, step, count);
+    if (n <= 0) return null;
+    const doorRamp = 0.5, farRamp = bus ? 0.45 : 1.2;
+    const flow = {direction: session.direction, from: session.from, to: session.to, w0, w1, bus: bus ? index : -1, n, step, count,
+      seed: seed ^ Math.imul(index + 1, 0x9E3779B1) ^ (session.direction === 'off' ? 0 : 0x5bd1e995),
+      startRamp: session.direction === 'off' ? doorRamp : farRamp, endRamp: session.direction === 'off' ? farRamp : doorRamp,
+      path: (session.direction === 'off' ? points.slice(0, stairs.points.length) : points.slice(0, stairs.points.length).reverse()).map(p => [p[0], p[1]]),
+      route, probe: probeOf({points, enter}, w0, w1)};
+    return flow;
+  };
+  const candidates = [];
+  for (const session of sessions) {
+    if (buses.length) {
+      const active = buses.filter(b => b.raise.some(r => r[1] > session.from && r[0] < session.to)).length;
+      buses.forEach((bus, index) => { const flow = active ? make(session, bus, index, 1, active) : null; if (flow) candidates.push(flow); });
+    } else for (const variant of [0, 1]) { const flow = make(session, null, 0, 1, 1, variant); if (flow) { flow.group = session.direction + session.from; candidates.push(flow); } }
+  }
+  const ok = freeCandidates(plan, ctx, candidates.map(c => c.probe));
+  const done = new Set(), failed = new Map();
+  candidates.forEach((flow, i) => {
+    delete flow.probe;
+    const key = flow.group ?? i;
+    if (done.has(key)) return;                                                 // a walking fallback keeps its first free variant
+    if (ok[i]) { flows.push(flow); done.add(key); failed.delete(key); } else failed.set(key, flow);
+    delete flow.group;
+  });
+  for (const flow of failed.values()) notes.push(`people: no ${flow.direction === 'off' ? 'deplaning' : 'boarding'} file, its way is not clear`);
+  return flows;
+}
+
+// People are planned lazily: a plan keeps the planning context of its people here until `ensurePeople(plan)` runs, once, when the
+// first figure is wanted (the layer asks only for stands within sight of the camera, one per frame). The result is what planning them
+// inside planTurnaround gave (deterministic from the same plan and seed); `plan.people` is empty until then, and so are the people notes in
+// `plan.notes`. A status, a pose sample or a plan that is never looked at at close range does not pay for them.
+const PEOPLE_PENDING = new WeakMap();
+export const peoplePending = plan => PEOPLE_PENDING.has(plan);
+export function ensurePeople(plan) {
+  const ctx = PEOPLE_PENDING.get(plan);
+  if (ctx) { PEOPLE_PENDING.delete(plan); plan.people = planPeople(plan, ctx); }
+  return plan.people;
 }
 
 function planPeople(plan, ctx) {
-  const {frame, st, S, E, arrives, departs} = ctx, people = emptyPeople();
-  if (arrives && !plan.bridge) {
-    const [x, z] = frame.world(st.nose + MARSHAL_AHEAD_M, 0);
-    people.marshal = {x, z, heading: wrap(frame.h + Math.PI), from: S - MARSHAL_LEAD_S, to: S + CHOCKS_ON_S};
-  }
-  const stairsServe = plan.actors.find(a => a.kind === 'stairs' && a.windows.length);
-  for (const a of plan.actors) {
-    const add = (from, to, at) => { const spot = crewSpot(plan, a.kind, a.carts, from, to, at); if (spot) people.crew.push(spot); };
-    if (a.kind === 'gpu' && a.events.length >= 2) {
-      const [e0, e1] = [a.events[0], a.events.at(-1)];
-      add(e0.t + e0.shift, e1.t + e1.shift, 'gpu');
-    } else if (a.kind === 'stairs' || a.kind === 'beltloader') {
-      for (const w of a.raise) add(w[0], w[1], a.kind);
-    } else if (a.kind === 'tug' && a.events.length) add(a.events[0].t + a.events[0].shift, a.pushStart, 'tug');
-  }
-  // Passengers walk door 1 -> down the stairs -> a point beside the stairs' foot, only at a remote stand with stairs.
-  if (stairsServe && !plan.bridge?.docks) {
-    const half = st.fuselage / 2, f = st.door1.f;
-    const foot = half + STAIRS_GAP_M + SIZE.stairs[0] + STAIRS_FOOT_OUT_M;
-    const down = [[f, half + 0.3], [f, half + STAIRS_GAP_M + SIZE.stairs[0] * 0.5], [f, half + STAIRS_GAP_M + SIZE.stairs[0]],
-      [f + STAIRS_FOOT_BESIDE_M, foot]].map(p => frame.world(p[0], p[1]));
-    const {arr, dep} = splitWindows(stairsServe.raise, arrives, departs, HOLD_S.stairs[0] / (HOLD_S.stairs[0] + HOLD_S.stairs[1]));
-    const rise = stairsServe.rise;
-    if (arr) people.passengers.push({path: down, from: arr[0] + rise, to: arr[1] - rise, direction: 'off'});
-    if (dep) people.passengers.push({path: down.slice().reverse(), from: dep[0] + rise, to: dep[1] - rise, direction: 'on'});
-  }
+  const people = emptyPeople(), notes = [], seed = peopleSeedOf(ctx);
+  people.passengers = planFlows(plan, ctx, seed, notes);
+  const {lists, meta} = planCrew(plan, ctx, people, seed);
+  const mk = hash3(seed, 21, 0), cand = {marshal: ctx.arrives ? marshalCandidates(plan, ctx, mk) : [], push: pushCrewCandidates(plan, ctx, seed)};
+  const all = [cand.marshal, ...lists, cand.push.nose, cand.push.wing];
+  const chosen = firstFree(plan, ctx, all);
+  if (cand.marshal.length) { people.marshal = chosen[0]; if (!chosen[0]) notes.push('people: marshal left out, no free place ahead of the nose'); }
+  lists.forEach((l, i) => { if (chosen[1 + i]) people.crew.push(chosen[1 + i]); else notes.push(`people: no free place for the ${meta[i]} crew`); });
+  for (const i of [1 + lists.length, 2 + lists.length]) if (chosen[i]) people.crew.push(chosen[i]);
+  plan.notes.push(...notes);
   return people;
 }
 
@@ -1554,7 +1888,7 @@ function decorate(plan, ctx, af) {
   const tug = plan.actors.find(a => a.kind === 'tug');
   const tugReady = tug?.events.length ? tug.events[0].t + tug.events[0].shift : E - TUG_READY_S;
   plan.status = planPhases(plan, ctx, tugReady);
-  plan.people = planPeople(plan, ctx);
+  PEOPLE_PENDING.set(plan, ctx);                                                 // the people are planned on first need (ensurePeople)
   const chocksFrom = S + CHOCKS_ON_S, chocksTo = departs ? tugReady - CHOCKS_OFF_BEFORE_TUG_S : E;
   if (chocksTo - chocksFrom >= MIN_PROP_S) plan.props.push(...planChocks(plan, af, chocksFrom, chocksTo));
   let leave = hi;

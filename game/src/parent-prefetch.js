@@ -232,8 +232,13 @@ export function workerFetch(createWorker) {
       if (data.error !== undefined) request.reject(new Error(data.error));
       else request.resolve(data.buffer);
     };
-    worker.onerror = event => {
+    const started = worker;
+    // The next download starts a fresh worker: one whose script never loaded answers nothing.
+    started.onerror = started.onmessageerror = event => {
       event.preventDefault?.();
+      if (worker !== started) return;
+      started.terminate();
+      worker = null;
       fail(new Error(event.message || 'Prefetch worker failed'));
     };
     return worker;
@@ -250,6 +255,12 @@ export function workerFetch(createWorker) {
       ensure().postMessage({id, url});
     });
   }
+  // What the worker downloaded so far (startup.js downloadTotals), or null when it never started.
+  fetchBody.report = () => worker ? new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, {resolve, reject});
+    worker.postMessage({id, report: true});
+  }) : Promise.resolve(null);
   fetchBody.dispose = () => {
     fail(Object.assign(new Error('Prefetch cancelled'), {name: 'AbortError'}));
     worker?.terminate();

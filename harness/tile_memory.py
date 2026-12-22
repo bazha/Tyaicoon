@@ -47,7 +47,7 @@ WEIGHTS = {
 FEATURE_POINTS = 16
 HEAP_PER_FILE_BYTE = 3
 TEXELS_PER_METRE = 1.6
-TEXEL_BLOCK = 64
+TEXEL_BLOCK = 16  # game/src/hlod.js GROUND_BLOCK
 
 
 class Ground:
@@ -72,16 +72,19 @@ class Ground:
         x0, z0, x1, z1 = square
         return max(0, x0 - self.x0), max(0, z0 - self.z0), min(self.width, x1 - self.x0), min(self.depth, z1 - self.z0)
 
-    def texels(self, square):
-        """Texels of the window under a tile, widened and aligned as in game/src/geometry.js tileGround."""
+    def window(self, square):
+        """Width and height in texels of the window under a tile, widened and aligned as in game/src/hlod.js groundWindow."""
 
         def side(a, b, length):
             size = math.ceil(length * self.scale)
-            start = max(0, math.floor(a / length * size / TEXEL_BLOCK - 1) * TEXEL_BLOCK)
-            return min(size, math.ceil(b / length * size / TEXEL_BLOCK + 1) * TEXEL_BLOCK) - start
+            start = max(0, math.floor(a / length * size / TEXEL_BLOCK + 1e-6) - 1) * TEXEL_BLOCK
+            return min(size, (math.ceil(b / length * size / TEXEL_BLOCK - 1e-6) + 1) * TEXEL_BLOCK) - start
 
         x0, z0, x1, z1 = self.clip(square)
-        return side(x0, x1, self.width) * side(z0, z1, self.depth) if x1 - x0 > 1e-6 and z1 - z0 > 1e-6 else 0
+        return (side(x0, x1, self.width), side(z0, z1, self.depth)) if x1 - x0 > 1e-6 and z1 - z0 > 1e-6 else (0, 0)
+
+    def texels(self, square):
+        return math.prod(self.window(square))
 
 
 def _lines(geometry):

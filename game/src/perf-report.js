@@ -30,9 +30,9 @@ export function reportHeadline(summary) {
 }
 
 // input: {result: runBench's result, snapshot: perf.snapshot(), build: {commit, time}, label, profile, scene: {url, version,
-// hash}, tiles, clock, userAgent, date}. Returns the compact summary that is shown, copied and shared.
+// hash}, tiles, clock, startup (startup.js startupSummary), userAgent, date}. Returns the compact summary that is shown, copied and shared.
 export function buildReport({result, snapshot = null, build = null, label = null, profile = null, scene = {}, tiles = null,
-  clock = null, userAgent = null, date = new Date().toISOString(), error = null} = {}) {
+  clock = null, startup = null, userAgent = null, date = new Date().toISOString(), error = null} = {}) {
   const segments = (result?.segments ?? []).map(segment => pick(segment, SEGMENT_KEYS));
   const summary = {
     report: REPORT_VERSION,
@@ -60,6 +60,7 @@ export function buildReport({result, snapshot = null, build = null, label = null
     js_heap: result?.js_heap ?? null,
     renderer_memory: result?.renderer_memory ?? null,
     milestones_ms: result?.milestones_ms ?? null,
+    startup,
     ...(error ? {error: String(error)} : {}),
   };
   return {...reportHeadline(summary), ...summary};
@@ -163,18 +164,22 @@ function showProgress(doc, duration = 'about 30 s') {
 }
 
 // Flies the route and shows the report. `viewer` is runBench's viewer; `context()` returns what the report names
-// about this page once the route is done: {build, label, profile, scene, tiles, clock}.
+// about this page once the route is done: {build, label, profile, scene, tiles, clock, startup (may be a promise)}.
 export async function runReport(perf, viewer, context, env = globalThis) {
   const progress = showProgress(env.document, viewer?.stops?.length ? 'about a minute or two' : 'about 30 s');
   let wake = null;
   try { wake = await env.navigator?.wakeLock?.request?.('screen'); } catch { /* the screen may dim */ }
   let summary;
+  const details = async () => {
+    const {startup, ...rest} = context();
+    return {...rest, startup: await Promise.resolve(startup).catch(() => null)};
+  };
   try {
     const result = await runBench(perf, viewer);
-    summary = buildReport({result, snapshot: perf.snapshot(), userAgent: env.navigator?.userAgent, ...context()});
+    summary = buildReport({result, snapshot: perf.snapshot(), userAgent: env.navigator?.userAgent, ...await details()});
   } catch (error) {
     console.error('Performance report failed', error);
-    summary = buildReport({snapshot: perf.snapshot(), userAgent: env.navigator?.userAgent, error: error?.message ?? error, ...context()});
+    summary = buildReport({snapshot: perf.snapshot(), userAgent: env.navigator?.userAgent, error: error?.message ?? error, ...await details()});
   }
   progress.remove();
   try { await wake?.release?.(); } catch { /* already released */ }

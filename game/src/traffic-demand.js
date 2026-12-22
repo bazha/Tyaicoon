@@ -29,7 +29,7 @@ function distances(lanes, key, targets, allowPredecessor) {
   for (const lane of queue) lane[key] = 0;
   for (const lane of queue) {
     for (const prev of lane.incoming) {
-      if (allowPredecessor(prev) && prev[key] === Infinity) {
+      if (allowPredecessor(prev, lane) && prev[key] === Infinity) {
         prev[key] = lane[key] + 1;
         queue.push(prev);
       }
@@ -59,23 +59,47 @@ export function prepareTripRoutes(net) {
   const street = l => l.privateTraffic && !l.accessOnly;
   const streets = eligible.filter(street);
   const localEnds = eligible.filter(l => local(l) && !l.next.some(m => m.lane.privateTraffic));
-  distances(eligible, 'destinationSteps', localEnds, local);
+  // With access sites (traffic-access.js) an arrival stays on its own site. One without a dead end, such as a loop from
+  // the street and back, ends where it is deepest.
+  if (net.accessSites) {
+    distances(eligible, 'destinationSteps', [...localEnds, ...loopEnds(eligible.filter(local), localEnds)],
+      (prev, lane) => local(prev) && prev.site === lane.site);
+  } else distances(eligible, 'destinationSteps', localEnds, local);
   distances(eligible, 'outboundSteps', streets, local);
   const streetEnds = streets.filter(l => !l.next.some(m => street(m.lane)));
   distances(eligible, 'exitSteps', streetEnds, street);
   return eligible;
 }
 
-export function tripOptions(car, lane, moves, destinationDraw) {
+function loopEnds(lanes, ends) {
+  const ended = new Set(ends.map(l => l.site)), depth = new Map(), deepest = new Map();
+  const queue = lanes.filter(l => !ended.has(l.site) && l.incoming.some(p => p.privateTraffic && !p.accessOnly));
+  for (const lane of queue) depth.set(lane, 0);
+  for (const lane of queue) {
+    if (depth.get(lane) > (depth.get(deepest.get(lane.site)) ?? -1)) deepest.set(lane.site, lane);
+    for (const {lane: next} of lane.next) if (next.privateTraffic && next.site === lane.site && !depth.has(next)) {
+      depth.set(next, depth.get(lane) + 1);
+      queue.push(next);
+    }
+  }
+  return deepest.values();
+}
+
+// `scheduled`: the network has access sites, so a car leaves the street only for the arrival it was given.
+export function tripOptions(car, lane, moves, destinationDraw, scheduled = false) {
   if (lane.accessOnly) {
     const key = car.localDestination || !Number.isFinite(lane.outboundSteps) ? 'destinationSteps' : 'outboundSteps';
     return moves.filter(m => m.lane[key] < lane[key] && (key === 'outboundSteps' || m.lane.accessOnly));
   }
   const publicMoves = moves.filter(m => !m.lane.accessOnly);
+  if (scheduled && car.turnIn) {
+    const entrance = moves.filter(m => m.lane.site === car.turnIn.site.id);
+    if (entrance.length) return entrance;
+  }
   const seeking = car.travel >= car.tripMetres;
   if (seeking || !publicMoves.length) {
     const localEnds = moves.filter(m => m.lane.accessOnly && Number.isFinite(m.lane.destinationSteps));
-    if (localEnds.length && (!publicMoves.length || destinationDraw < .025)) return localEnds;
+    if (localEnds.length && (!publicMoves.length || !scheduled && destinationDraw < .025)) return localEnds;
     const towardExit = publicMoves.filter(m => m.lane.exitSteps < lane.exitSteps);
     if (towardExit.length) return towardExit;
   }

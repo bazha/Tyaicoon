@@ -2,6 +2,7 @@ import {terminalRouting} from './traffic-stands.js';
 import {clamp,fraction,stopInset,sampleLane} from './traffic-network.js';
 import {trafficBody} from './road-flow.js';
 import {prepareTripRoutes,tripOptions} from './traffic-demand.js';
+import {createAccessDemand} from './traffic-access.js';
 import {receivingSpace} from './traffic-queues.js';
 import {approachConflict,bodyOverlap,clearAdvance,privateAdvance,clearOfMovements,collisionIndex,connectorExit,crossingClaimBlocked,junctionBlocked,junctionBodies,junctionMovement,longitudinalObstacle,movementSweep,privateBody,scheduledBodies,scratchBody,bodyArena,sweptBusIndex} from './traffic-collisions.js';
 
@@ -11,6 +12,7 @@ import {clearStopMetre,sweepArrival,sweptIds} from './transit-sweep.js';
 import {BACK_STEP_M,PAST_M,WATCH_S,createDeadlockRelease} from './traffic-deadlock.js';
 import {createKnotRecovery,MOVED_M,REVERSE_STEP_M,SEPARATION_M} from './knot-recovery.js';
 import {interpolateTransitRig} from './transit-footprints.js';
+import {insetOffTracks,onTracks,trackHold} from './traffic-tracks.js';
 import {createTransitPriority} from './transit-priority.js';
 
 // A clipped network can end at a signal. There is no outgoing movement to
@@ -73,7 +75,7 @@ function pickMovement(car,lane,network) {
   // of trips choosing that destination; keep the lane where the layout permits.
   const exits=new Map();
   const destinationDraw=fraction('destination/'+car.id+'/'+lane.to);
-  const choices=tripOptions(car,lane,eligible,destinationDraw);
+  const choices=tripOptions(car,lane,eligible,destinationDraw,Boolean(network.accessSites));
   const open=network.standQueue?.size ? choices.filter(m=>!network.standQueue.has(m.lane)) : choices;
   for(const move of open.length?open:choices){
     const key=move.lane.way+'/'+move.lane.direction;
@@ -137,7 +139,7 @@ function neighbors(list,car,lane=car.lane){
 }
 export function laneChange(car,rows,net,time,holdingInset=stopInset){
   const blocked=car.wait>=12 && car.speed<.35;
-  if(car.changing || car.committed || car.connector && car.m<connectorExit(car.connector.old,car.lane)+car.length/2 ||
+  if(car.changing || car.committed || car.turnIn || car.connector && car.m<connectorExit(car.connector.old,car.lane)+car.length/2 ||
       car.m<(blocked?6:10) || car.lane.length-car.m<(blocked?car.length:22) ||
       car.speed<1 && !blocked || time<car.consider)return;
   const aspect=net.lamp(car.lane,time);
@@ -249,16 +251,19 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   const tickBodies=bodyArena();
   const {profile}=net;
   const eligible=prepareTripRoutes(net);
+  // Cars of the minor roads come and go by the schedule of their sites, where the network has them.
+  const access=createAccessDemand(net);
   // New trips enter at open network approaches or leave the tip of a local
   // access branch. Splitting a long street must not create another origin.
   const ports=eligible.filter(l=>!l.incoming.some(p=>p.privateTraffic) &&
-    (!l.accessOnly || Number.isFinite(l.outboundSteps)));
+    (!l.accessOnly || !access && Number.isFinite(l.outboundSteps)));
   let cars=[],tick=null,serial=0,desiredPopulation=0;
   // The opt-in lane preview seeds local roads and admits cars at the boundary.
   // Vehicles near the camera or in the protected set may not be culled on contact.
   // The normal timetable renderer does not start this simulation.
   const bubbleOn=Boolean(net.limits?.carBubble);
   let bubble=null,bubbleSet=new Set(),bubbleLanes=bubbleOn?[]:eligible,bubblePorts=bubbleOn?[]:ports;
+  const tracks=bubbleOn?net.tracks??null:null;
   const bubbleStats={fed:0,dropped:0,removedByTransit:0,reseeds:0,removedWhy:{},overlapInViewS:0,patienceReleases:0,carOverlapPairS:0,busDrains:0};
   // A lead car can retry a blocked movement after a wait. The signal gate
   // and physical transit clearance still apply even on an aged request.
@@ -273,7 +278,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   let filledAt=null;
   function setBubble(lonLat,radius){
     if(!bubbleOn)return;
-    if(!lonLat){bubble=null;bubbleSet=new Set();bubbleLanes=[];bubblePorts=[];return;}
+    if(!lonLat){bubble=null;bubbleSet=new Set();bubbleLanes=[];bubblePorts=[];access?.setActive(l=>bubbleSet.has(l));return;}
     const [x,z]=net.project(lonLat);
     if(bubble && bubble.r===radius && Math.hypot(x-bubble.x,z-bubble.z)<25)return;
     const jump=!bubble || !filledAt || bubble.r!==radius || Math.hypot(x-filledAt.x,z-filledAt.z)>radius/2;
@@ -282,7 +287,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     if(net.limits?.mobileLanes)transit.setArea?.(x,z,radius,jump);
     bubbleLanes=eligible.filter(l=>{const [mx,mz]=midOf(l);return Math.hypot(mx-x,mz-z)<=radius;});
     bubbleSet=new Set(bubbleLanes);
-    bubblePorts=bubbleLanes.filter(l=>portSet.has(l) || l.incoming.some(p=>p.privateTraffic && !bubbleSet.has(p)));
+    bubblePorts=bubbleLanes.filter(l=>portSet.has(l) || !(access && l.accessOnly) && l.incoming.some(p=>p.privateTraffic && !bubbleSet.has(p)));
+    access?.setActive(l=>bubbleSet.has(l));
     if(tick!==null && updateStands(tick) && !jump)desiredPopulation=Math.min(population(net.clock(tick).level,tick),carCap);
     if(jump && tick!==null){
       // A paused clock won't take the next simulation step. Publish the new neighbourhood
@@ -377,8 +383,9 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   }
   function driverStopInset(lane,length){
     const base=mappedStopInset(lane,length);
-    if(!bubbleOn || lane.junctionInset!=null)return base;
-    return Math.max(base,Math.min(lane.length-length/2-.5,length/2+clearInset(lane)));
+    const inset=!bubbleOn || lane.junctionInset!=null ? base :
+      Math.max(base,Math.min(lane.length-length/2-.5,length/2+clearInset(lane)));
+    return tracks ? insetOffTracks(tracks,lane,length,inset) : inset;
   }
   function mappedStopInset(lane,length){
     // A short turning approach can end inside the through vehicle's
@@ -435,7 +442,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   // refused placement is simply not made; boundary entries refill toward the demand table. Off: today's seed.
   const seedOutside=Boolean(net.limits?.seedOutsideIntent);
   let seedRefused=0,lastSeed=null;
-  function spawn(lane,m,id,entrySpeed,bodies,buses,time,spatial,seedPaths=null){
+  function spawn(lane,m,id,entrySpeed,bodies,buses,time,spatial,seedPaths=null,localDestination=undefined){
     const body=profile.models?.length?trafficBody(profile,id):null;
     const desired=desiredSpeed(lane,id,profile), assertive=fraction('gap/'+id)<(profile.behaviour?.laneChange?.discretionaryShare??.2);
     // Existing traffic has already accelerated. Boundary entries start rolling,
@@ -450,6 +457,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     const c={id,lane,m,speed:Math.min(desired,speed),desired,assertive,length:body?.length??4.6,width:body?.width??1.8,
       power,headway,cornerSpeed:4.0+2.7*fraction('turn/'+id),
       travel:0,tripMetres:250+fraction('trip/'+id)*700,history:[lane.way],visits:0,wait:0,consider:0};
+    if(localDestination ?? (access && lane.accessOnly && access.inbound(lane,time,id)))c.localDestination=true;
     c.next=pickMovement(c,lane,net);
     // A dense queue belongs on the parallel general lane. A moving
     // start in a shared lane also needs room for a bus to brake behind it.
@@ -458,6 +466,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     // Seed traffic and boundary entries begin upstream of the control box.
     // They will cross it through ordinary clearance arbitration.
     if(c.next && (lane.junctionInset!=null || tapers.has(lane)) && remaining<driverStopInset(lane,c.length))return;
+      if(onTracks(tracks,lane,m,c.length))return;
     const pose=privateBody(c,m,time,tickBodies.take());
     // Do not seed or admit a vehicle whose nearest legal connector opens
     // directly into an approaching transit movement. The entry can retry.
@@ -476,7 +485,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       if(bodyOverlap(pose,obstacle))return;
     bodies.add(pose);cars.push(c);
   }
-  function spacing(lane,level){
+  function spacing(lane,level,t){
+    if(access && lane.accessOnly)return access.headway(lane,t);
     return clamp(112.5/(.012+level)/lane.load,18,4500)/lane.demandScale;
   }
   // In the bubble with the far-traffic table (net.farDemand, traffic-far-demand.js): a lane's headway and entry
@@ -485,20 +495,21 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   // A shared link needs room for a moving start and a clear junction
   // at both ends. Existing cars can use shorter links to continue a trip.
   function bubbleHeadway(lane,t){
+    if(access && lane.accessOnly)return access.headway(lane,t);
     const r=farDemand()?.read(lane,t);
     if(net.standQueue?.has(lane) || lane.shared && lane.length<65)return Infinity;
-    return r?clamp(1/Math.max(r.perMetre,1/4500),6.5,4500):spacing(lane,net.laneDemand(lane,t));
+    return r?clamp(1/Math.max(r.perMetre,1/4500),6.5,4500):spacing(lane,net.laneDemand(lane,t),t);
   }
   function population(level,t=tick??0){
     if(farDemand())return bubbleLanes.reduce((n,l)=>n+l.length/bubbleHeadway(l,t),0);
-    return bubbleLanes.reduce((n,l)=>n+l.length/spacing(l,level),0);
+    return bubbleLanes.reduce((n,l)=>n+l.length/spacing(l,level,t),0);
   }
   // The device profile's bound on lane-simulated cars (`net.limits.cars`, REPORT.md sections 21 and 25): new cars
   // enter only below it. Without a bound the population is as before.
   const carCap=net.limits?.cars>0?net.limits.cars:Infinity;
   const cappedPopulation=level=>Math.min(population(level),carCap);
   function seed(at){
-    cars=[];holds.clear();serial=0;tick=at;tickBodies.reset();
+    cars=[];holds.clear();access?.reset();serial=0;tick=at;tickBodies.reset();
     if(recoveryOn)recovery=createKnotRecovery();
     updateStands(at);
     const level=net.clock(at).level;desiredPopulation=farDemand()?Math.min(population(level,at),carCap):cappedPopulation(level);
@@ -523,14 +534,14 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       // Signal queues are already part of the link mean. A moving start
       // uses the flowing fraction. Form a stopped queue only on the entry
       // of a closed controller, never on a short internal crossing link.
-      const table=farDemand()?.read(l,at);
+      const table=access && l.accessOnly?null:farDemand()?.read(l,at);
       const signal=table && net.lamp(l,at);
       const queued=signal && signal!=='green' && !l.signalRoots && table.movingPerMetre<table.perMetre;
       const motion=queued ? undefined : table?.movingPerMetre;
       const places=[];
       const headway=bubbleOn
         ? Math.max(bubbleHeadway(l,at),motion==null ? 0 : 1/Math.max(motion,1/4500))
-        : spacing(l,net.laneDemand(l,at));
+        : spacing(l,net.laneDemand(l,at),at);
       for(let m=6+fraction(l.id)*headway;m<l.length-5;m+=headway){
         if(l.incoming.length>1 && m<12 || l.next.length>1 && l.length-m<14)continue;
         places.push(m);
@@ -602,6 +613,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         return t-c.contactSince<8;});
       bubbleStats.removedByTransit+=before-cars.length;
     }
+    if(access){access.due(t-step,t);access.turnIn(cars,car=>legalMovements(car,car.lane,net));}
     let inWay=null;
     if(unyieldOn)for(const [bus,ids] of transit.blockingCars())for(const id of ids)
       ((inWay??=new Map()).get(id)??inWay.set(id,new Set()).get(id)).add(bus);
@@ -650,13 +662,52 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       if(!spatial.intents.query(start,left+exitClearanceMetres))return Infinity;
       return approachConflict(car,t,advancePlanned,Math.min(66,left+exitClearanceMetres),spatial.intents,spatial.heads,true,ignoreFor(car));
     };
+    const trackStops=new Map(),arrivals=new Map();
+    // Seconds until a tram is on this stretch of lane.
+    function tramArrival(lane,span){
+      if(arrivals.has(span))return arrivals.get(span);
+      const at=sampleLane(lane,clamp((span.from+span.to)/2,0,lane.length));
+      const body={x:at.x,z:at.z,dx:at.dx,dz:at.dz,length:span.to-span.from,width:2};
+      let seconds=Infinity;
+      for(const b of tramBodies.nearby(body))if(bodyOverlap(body,b,0)>0){seconds=0;break;}
+      if(seconds)for(const b of spatial.intents.nearby(body))
+        if(tracks.trams.has(b.id) && bodyOverlap(body,b,0)>0)
+          seconds=Math.min(seconds,Math.max(0,b.aheadM-b.length/2)/Math.max(1,spatial.heads.get(b.id)?.moving??1));
+      arrivals.set(span,seconds);
+      return seconds;
+    }
+    const tramBodies=collisionIndex();
+    if(tracks)for(const body of afterBuses)if(tracks.trams.has(body.id))tramBodies.add(body);
+    // A junction without a light right behind the tracks: the car takes its way through before it goes onto them, since
+    // there is no room to wait in between.
+    function passJunction(car,seconds){
+      const {lane,next}=car,held=(holds.get(lane.to)??[]).filter(r=>r.until>t),mine=held.find(r=>r.id===car.id && r.lane===lane);
+      // Once let in, it is not stopped again half way: everybody else already waits for it.
+      if(mine?.granted){mine.until=Math.max(mine.until,t+seconds);return true;}
+      // Only the first car of the lane: one behind it would hold the junction against the car it cannot pass.
+      if(rows.get(lane.id)?.some(b=>b.id!==car.id && b.m>car.m && b.m<lane.length))return false;
+      const list=held.filter(r=>r.id!==car.id);
+      if(list.some(r=>movementsConflict(car,r)))return false;
+      const waited=car.wait>=PATIENCE_S*2,insist=waited && (car.wait-PATIENCE_S*2)%40<10;
+      if(!waited && near.get(lane.to)?.some(b=>b.id!==car.id && !b.committed && movementsConflict(car,b) &&
+        (net.lamp(b.lane,t)??'green')==='green' && hasPriority(b,car,net,t)))return false;
+      const inset=driverStopInset(lane,car.length),at={...car,m:Math.max(car.m,lane.length-inset)};
+      const path=[...movementSweep(at,t,advancePlanned,Math.min(25,lane.length-at.m+connectorExit(lane,next.lane)+car.length/2+.5),null,tickBodies)];
+      const taken=crossingClaimBlocked(path,claims) || crossingClaimBlocked(path,bodies,true);
+      // After a long wait nobody else is let in for a while, so the junction empties for this car.
+      if(!taken || insist)holds.set(lane.to,[...list,{lane,next,id:car.id,granted:!taken,until:t+(taken?1:seconds+4)}]);
+      return !taken;
+    }
+    const holdRules={advance:advancePlanned,rowsOn:lane=>rows.get(lane.id),lamp:net.lamp,arrival:tramArrival,gap:standstill,
+      open:passJunction,
+      standing:(lane,length)=>lane.length-Math.max(driverStopInset(lane,length),length/2)};
     for(const c of cars){
       if(c.changing && t-c.changing.start-(c.changing.blocked??0)>=4)c.changing=null;
       if(!bubbleOn || c.wait>=6)laneChange(c,rows,net,t,driverStopInset);
       // A following bus must let its leader finish a permitted crossing.
       // clearAdvance still tests actual vehicle bodies on every step.
       const clearingSignal=c.lane.signalRoots && c.enteredSignal===c.lane.signal.id;
-      const conflict=bubbleOn && (c.holdsBus>=t-2 || clearingSignal) ? Infinity : intentConflict(c);
+      const conflict=bubbleOn && (c.holdsBus>=t-2 || clearingSignal || onTracks(tracks,c.lane,c.m,c.length)) ? Infinity : intentConflict(c);
       if(Number.isFinite(conflict) && (!bubbleOn || c.wait<9)){
         const line=c.lane.length-Math.max(driverStopInset(c.lane,c.length),c.length/2+busYieldSetback);
         const stop=Math.max(c.m,Math.min(line,c.m+conflict-2.1));
@@ -700,6 +751,10 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       if(c.wait>=(bubbleOn && c.committed?committedClaimS:3)){const body=privateBody(c,c.m,t-step,tickBodies.take());body.occupied=true;claims.add(body);}
       else for(const {body} of clearancePath(c))claims.add(body);
     }
+    if(tracks)for(const c of cars){
+      const stop=trackHold(c,tracks,t,holdRules);
+      if(stop!=null)trackStops.set(c,stop);
+    }
     // B2 (transit-sweep.js sweepArrival): not admitted while a moving vehicle sweeps the car's clearance path first.
     function b2Blocks(car){
       const r=sweepArrival(clearancePath(car),car.speed,car.b2Wait??0,spatial.intents,spatial.heads);
@@ -734,6 +789,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
           // Why it is not let in, and for whom it waits: for a car that has stood a while, and for the diagnostic.
           const refuse=waits || c.wait>=WATCH_S ? (rule,ids=[],why='admission')=>{
             waits?.refuse(c.id,rule,ids,why);if(ids.length)waitsFor.set(c.id,ids);} : null;
+          if(trackStops.has(c)){refuse?.('waits in front of the tram tracks',[],'transit');continue;}
           if(c.wait>=5 && (!canClearExit(c,c.next) || net.standQueue?.has(c.next.lane)) && !c.changing && t>=(c.reconsider??0)){
             c.reconsider=t+3;
             const old=c.next.lane;
@@ -763,8 +819,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
           // Counting floor (bubbleMode 'follower'): pure followers, signals as gates, no other junction logic.
           if(net.limits?.bubbleMode==='follower'){grants.add(c);continue;}
           if(c.wait<9 && !within && (intentStops.has(c) || checkBus && junctionMovement(c) && junctionBlocked(c,t,busMovements,ignoreFor(c)))){yieldToBus.add(c);refuse?.('gives way to a bus',[],'transit');continue;}
-          if(reserved.some(r=>movementsConflict(c,r))){
-            refuse?.('conflicting movement still reserved',reserved.filter(r=>movementsConflict(c,r)).map(r=>r.id));continue;}
+          if(reserved.some(r=>r.id!==c.id && movementsConflict(c,r))){
+            refuse?.('conflicting movement still reserved',reserved.filter(r=>r.id!==c.id && movementsConflict(c,r)).map(r=>r.id));continue;}
           // Before entering a divided junction, look through its internal
           // links and allow five metres beyond the outbound connector.
           if(c.next.lane.signalRoots && !l.signalRoots){
@@ -976,6 +1032,10 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         const headroom=stopAt-c.m+standstill;
         if(headroom<gap){gap=headroom;lead=0;limit='transit';ahead=undefined;}
       }
+      if(trackStops.has(c)){
+        const g=trackStops.get(c)-c.m+standstill;
+        if(g<gap){gap=g;lead=0;limit='transit';ahead=undefined;}
+      }
       if((c.next && !c.committed && !grants.has(c) && (controlled || near.has(lane.to))) ||
           waitAtTerminalSignal(c,net,t)){
         const g=stopAt-c.m+standstill;
@@ -1019,6 +1079,13 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         const span=front.length*Math.abs(b.dx*a.dx+b.dz*a.dz)+front.width*Math.abs(b.dz*a.dx-b.dx*a.dz);
         gap=Math.min(gap,physical-(span+c.length)/2);
       }
+      // An arrival stops at the inner end of its site and is gone (traffic-access.js). On a stub shorter than the car it
+      // drives on, so that it does not stand in the street.
+      const parking=access && c.localDestination && !c.next && lane.accessOnly && (lane.length>c.length+1 || c.connector?.old.accessOnly);
+      if(parking){
+        const g=end-c.length/2-c.m+standstill;
+        if(g<gap){gap=g;lead=0;limit='arriving';ahead=undefined;}
+      }
       const target=c.next?.turn && c.next.turn!=='through' && end-c.m<14?Math.min(c.desired,c.cornerSpeed):c.desired;
       const accel=acceleration(c.speed,target,gap,lead,c.headway,c.power);
       const nextSpeed=Math.max(0,c.speed+step*accel);
@@ -1041,6 +1108,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         const ids=requested>.01 && d<requested*.5?touching:limit==='junction'?waitsFor.get(c.id) ?? (front?.history?[front.id]:null):limit==='leader' && ahead!=null?[ahead]:null;
         if(ids?.length)held.set(c.id,{car:c,for:ids});
       }
+      if(parking && c.wait>=2 && end-c.length/2-c.m<2.5){done.add(c);access.arrive();continue;}
       bodies.add(privateBody(c,c.m,t,tickBodies.take()));
       if(grants.has(c) && c.m>=stopAt-.05 && !c.committed){
         c.committed=true;
@@ -1060,7 +1128,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         holds.set(lane.to,[...list,{lane,next:c.next,id:c.id,until:t+clamp((c.length+2)/Math.max(3,c.speed),.9,3.8)}]);
       }
       if(c.m>=end){
-        if(!c.next){done.add(c);continue;}
+        if(!c.next){done.add(c);if(access && c.localDestination)access.arrive();continue;}
         if(bubbleOn && !bubbleSet.has(c.next.lane) && !protectedIds.has(c.id)){done.add(c);bubbleStats.dropped++;continue;}
         if(!admit(c.next.lane,c.m-end,c.length,c.width)){
           c.m=end-.001;c.speed=0;c.braking=true;
@@ -1133,6 +1201,12 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         if(bubbleOn)bubbleStats.fed+=cars.length-before;
       }
     }
+    access?.leave((lane,id)=>{
+      const m=Math.min(5,lane.length/2),before=cars.length;
+      if(before>=carCap || !admit(lane,m,6,1.8))return false;
+      spawn(lane,m,id,1,bodies,buses,t,spatial,null,false);
+      return cars.length>before;
+    });
     if(held.size>1)deadlock.look(t,held,{cars,buses:busMovements,ahead:spatial.intents,advance:advancePlanned});
     if(recoveryOn)recoverKnots(t,yieldToBus,intentStops);
     if(releaseOn)releaseKnots(t,yieldToBus,intentStops);
@@ -1214,7 +1288,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     if(net.limits?.mobileLanes)return;
     // Lane references and movement choices are immutable. Copy mutable driver state.
     checkpoints.set(tick,{cars:cars.map(c=>({...c,history:[...c.history],changing:c.changing?{...c.changing}:null})),
-      holds:new Map(holds),population:desiredPopulation,previousTransit,transit:transit.snapshot()});
+      holds:new Map(holds),access:access?.snapshot(),population:desiredPopulation,previousTransit,transit:transit.snapshot()});
     const limit=checkpointLimit();
     while(checkpoints.size>limit)checkpoints.delete(checkpoints.keys().next().value);
   }
@@ -1231,6 +1305,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         tick=Math.max(...keys);const cached=checkpoints.get(tick);
         cars=cached.cars.map(c=>({...c,history:[...c.history],changing:c.changing?{...c.changing}:null}));
         holds.clear();for(const [id,end] of cached.holds)holds.set(id,end);
+        access?.restore(cached.access);
         desiredPopulation=cached.population;
         previousTransit=cached.previousTransit;transit.restore(tick,cached.transit);
         updateStands(tick);
@@ -1323,7 +1398,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   // A seek: restore a checkpoint or re-seed when the target is behind or more than 600 s ahead, else step there.
   const seekTo=seconds=>update(seconds);
   return {poses,stepToward,seekTo,pack,transitStates:()=>transit.snapshot(),get seedRefused(){return seedRefused;},get sweepStats(){return sweepStats;},get recoveryStats(){return recovery?.stats??null;},
-    get releaseStats(){return releaseStats;},get bubbleStats(){return {...bubbleStats,priority:priority?.report()??null,deadlocks:deadlock?.stats??null,cars:cars.length,lanes:bubbleLanes.length};},setBubble,get desiredPopulation(){return desiredPopulation;},
+    get releaseStats(){return releaseStats;},get bubbleStats(){return {...bubbleStats,priority:priority?.report()??null,deadlocks:deadlock?.stats??null,access:access?{...access.stats}:null,cars:cars.length,lanes:bubbleLanes.length};},setBubble,get desiredPopulation(){return desiredPopulation;},
     setView(list){view=list?.length?list:null;},setProtected(ids){protectedIds=new Set(ids??[]);},isVisible:(x,z)=>visible(x,z),get lastSeed(){return lastSeed;},get tick(){return tick;},get generation(){return generation;},transitFrame(seconds){
     update(seconds);
     const frame=transit.frame();

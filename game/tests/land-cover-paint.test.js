@@ -73,3 +73,15 @@ test('winter clearing marks operational pavement separately from roads, lawns an
   assert.equal(isPaintClass(CLEARED_CLASS), false);
   assert.equal(Math.round(CLEARED_CLASS / 40), 0);
 });
+
+test('a tile paints only the parcels that reach its window', () => {
+  const log = [];
+  // The window is pixels 40-56 of a map 160 wide; each square is 16 wide. The one at .4 begins eight pixels beside it, where
+  // a line at a sharp corner could still reach in.
+  const at = [0, .06, .3, .4, .5, .8].map(x => square('lawn', x));
+  rasterParcels(at, [0, 0, 1, 1], 160, 160, recorder(log), [40, 144, 16, 16]);
+  assert.deepEqual(log, [['fill', log[0][1]], ['fill', log[0][1]], ['fill', log[2][1]], ['fill', log[2][1]]]);
+  const whole = [];
+  rasterParcels(at, [0, 0, 1, 1], 160, 160, recorder(whole));
+  assert.equal(whole.length, 12);
+});

@@ -31,7 +31,17 @@ taxiways, so the table also carries a small road graph, `service["roads"]` (docs
   LANE_JOIN_MAX_M long, lies on the apron and its corridor clears every aircraft envelope, every lead-in zone, the taxi zones
   and the buildings and water; a segment that does not clear is dropped, never routed round. The head points are the nodes of
   the lane and the stands' own road nodes. A lane that no mapped road or other lane joins is linked to the nearest other
-  component by one `access` edge when a clear segment of at most LINK_MAX_M exists.
+  component by one `access` edge when a clear segment of at most LINK_MAX_M exists;
+- `link` edges, Synthetic, the GAP-CLOSING rule (`_close_gaps`): the mapped roads of a real airport often fall into several
+  components (a road mapped in pieces, a stretch missing across an apron), and a stand on a component that holds no depot is
+  never served. After the access edges and lanes, every component that holds a stand node but is not the component serving the
+  most stands is joined to that one (and to the components already joined to it) by a straight connector between the closest
+  pair of nodes, at most LINK_GAP_MAX_M long, or by a two-segment dog-leg where the straight one is blocked. Minimum-spanning
+  style: the fewest connectors (one a component), shortest first, the connector clear of every aircraft envelope before a
+  shorter one that is not. A connector lies on the mapped apron or taxi pavement (where an apron is mapped), runs through no
+  building or water, no runway, no lead-in zone, and does not run along a taxiway; where it crosses a taxi centre line it is
+  cut and flagged `crossing`, where it passes under an aircraft's envelope the piece is flagged `place`, exactly as for the
+  mapped roads. A component that cannot be joined stays apart; its stands are listed in `summary.gaps` with the reason.
 
 `depots` (Synthetic unless a fuel store is mapped) are the places where idle vehicles park and trips start and end, each with
 a parking footprint clear of every road corridor, aircraft envelope, lead-in zone, taxi zone, building and the other depots,
@@ -41,14 +51,17 @@ nearest the road network. Bowser: beside the road node nearest a mapped fuel sto
 of fuel; Observed position) within FUEL_REACH_M, else the road node near the apron edge that is farthest from the stands.
 Catering: the road node near the apron edge farthest from the terminals. A kind with no valid place is omitted and counted.
 
-The block is computed over the whole extract, for every stand of it, whatever window holds the stand (node numbers differ from
-one window to another, so `merge_service` takes the block whole from one table). Everything is deterministic and independent of
-the order of the features. See `encode_roads` for the encoded block.
+The block is computed over the whole extract, for every stand of it, whatever window holds the stand. Windows cut from clipped
+extracts see different roads, and node numbers differ from one window to another: `merge_roads` joins their encoded blocks by
+coordinate (see there). Everything is deterministic and independent of the order of the features. See `encode_roads` for the
+encoded block.
 """
 
+import json
 import math
 from collections import Counter, defaultdict
 
+import numpy as np
 from shapely import STRtree, union_all
 from shapely.geometry import LineString, Point
 from shapely.ops import nearest_points
@@ -68,7 +81,9 @@ from .airfield_objects import (
 from .airfield_stands import NOSE_WHEEL_FRACTION, WING_MARGIN_M, envelope, lead_zone
 
 VERSION = 1
-KINDS = ("mapped", "derived", "access")
+BASE_KINDS = ("mapped", "derived", "access")
+LINK_KIND = 3
+KINDS = (*BASE_KINDS, "link")           # `link` is published only when a gap-closing connector exists (the other tables stay as they were)
 DEPOT_KINDS = ("bus", "bowser", "catering")
 EDGE_COLUMNS = ("a", "b", "kind", "oneway", "crossing", "place")
 STAND_COLUMNS = ("stand", "node")
@@ -97,6 +112,11 @@ HEAD_CLUSTER_DEG = 20.0                 # stands whose headings differ by no mor
 LANE_JOIN_MAX_M = 150.0                 # a derived lane segment between two head points is at most this long
 LINK_MAX_M = 300.0                      # a lane component links to another road component across at most this
 LINK_TRIES = 200
+LINK_GAP_MAX_M = 150.0                  # a gap-closing connector is at most this long: LANE_JOIN_MAX_M, the longest head-to-head join the harness trusts
+LINK_GAP_TRIES = 120                    # the nearest node pairs of two components tried for a straight connector
+LINK_DOGLEG_PAIRS = 12                  # the nearest pairs tried for a dog-leg when no straight connector is clear
+LINK_DOGLEG_OFFSETS_M = (10.0, 20.0, 40.0, 80.0)   # a dog-leg's corner lies this far to either side of the segment's middle
+LINK_EDGE_TOL_M = 3.0                   # a mapped apron's drawn edge is this loose: a connector may leave the pavement by this much
 APRON_STAND_M = 5.0                     # a stop position this near an apron belongs to it
 APRON_EDGE_M = 25.0                     # a depot node "near the apron edge" is within this of the apron outline
 DEPOT_SNAP_M = 45.0                     # a parking spot reaches its road node by a hop this long at most
@@ -108,6 +128,11 @@ FUEL_REACH_M = 500.0                    # a mapped fuel store this near a road n
 ROADS_MAX_NODES = 1500                  # the block's node cap; the mapped edges nearest the served stands are kept
 NODE_QUANTUM = 2                        # node positions are rounded to this many decimals of a metre
 NODE_RESERVE = 64                  # nodes kept free for access, lanes and depots when the cap bites
+MERGE_SNAP_M = 0.05                     # merging windows: nodes this near one another are one node (the windows' own roundings differ by ~2 cm)
+MERGE_SPLIT_M = 0.10                    # merging windows: a node this near the inside of another edge splits that edge
+MERGE_DEPOT_APART_M = 15.0              # merging windows: a depot of a kind the best window lacks is taken from another one at least this far
+                                        # from every chosen depot (the longest depot vehicle is 12 m)
+M_PER_DEG_LAT, M_PER_DEG_LON_EQ = 110574.0, 111320.0
 
 
 def _quant(p):
@@ -320,6 +345,21 @@ class _Context:
         self.stand_zone = union_all([envelope(s) for s in self.served]) if self.served else None
         self._heads = {}
         self.flank = set()                          # the stands whose head points are beside the wingtip
+        self._link_area = False
+
+    @property
+    def link_area(self):
+        """Where a gap-closing connector may run: the mapped aprons and the taxi and runway pavement, grown by LINK_EDGE_TOL_M;
+        None when no apron is mapped (then the pavement is not known and nothing is required)."""
+        if self._link_area is False:
+            if not self.aprons:
+                self._link_area = None
+            else:
+                shapes = [*self.aprons, *(core.buffer(TAXI_MARGIN_M) for core, _, _ in self.taxi_cores)]
+                if self.runways is not None:
+                    shapes.append(self.runways)
+                self._link_area = prep(union_all(shapes).buffer(LINK_EDGE_TOL_M))
+        return self._link_area
 
     def heads(self, stand):
         """The head points of a stand, best first: on the stand axis, from `head_offset` back towards the nose in steps of
@@ -598,6 +638,158 @@ def _link(ctx, graph, notes):
     notes["linkedLanes"] = linked
 
 
+def _leg(ctx, p, q):
+    """The pieces [(a, b, crossing, place)] of the straight connector leg p-q, or the reason it is refused. The pieces are cut as the
+    mapped roads are (at most ROAD_SPLIT_M, a crossing piece whole)."""
+    line = LineString([p, q])
+    if ctx.link_area is not None and not ctx.link_area.contains(line):
+        return "off the apron"
+    if ctx.leads.hits(_corridor(p, q)):
+        return "on a lead-in line"
+    pieces = _screen(ctx, p, q)
+    if isinstance(pieces, str):
+        return pieces
+    if not pieces or pieces[0][0] != p or pieces[-1][1] != q or any(x[1] != y[0] for x, y in zip(pieces, pieces[1:])):
+        return "broken by a tiny piece"
+    out = []
+    for a, b, crossing in pieces:
+        points = [a, b] if crossing else _cut(a, b)
+        for u, v in zip(points, points[1:]):
+            out.append((u, v, crossing, int(ctx.envelopes.hits(LineString([u, v])))))
+    return out
+
+
+def _dogleg_corners(p, q):
+    """The corners a dog-leg p-w-q is tried with, shortest first: the two right-angle corners and points to either side of the
+    middle, within the length limit."""
+    d = _dist(p, q)
+    if d <= 0:
+        return []
+    mx, my = (p[0] + q[0]) / 2, (p[1] + q[1]) / 2
+    nx, ny = -(q[1] - p[1]) / d, (q[0] - p[0]) / d
+    found = {_quant((p[0], q[1])), _quant((q[0], p[1]))}
+    for h in LINK_DOGLEG_OFFSETS_M:
+        for side in (1, -1):
+            found.add(_quant((mx + side * h * nx, my + side * h * ny)))
+    found -= {p, q}
+    return sorted((w for w in found if _dist(p, w) + _dist(w, q) <= LINK_GAP_MAX_M), key=lambda w: (round(_dist(p, w) + _dist(w, q), 3), w))
+
+
+def _straight(ctx, p, q, reasons):
+    """The straight connector p-q as (place, length, pieces), or None (the refusal is counted in `reasons`)."""
+    pieces = _leg(ctx, p, q)
+    if isinstance(pieces, str):
+        reasons[pieces] += 1
+        return None
+    return (int(any(x[3] for x in pieces)), round(_dist(p, q), 3), pieces)
+
+
+def _dogleg(ctx, p, q, reasons):
+    """The shortest clear dog-leg p-w-q as (place, length, pieces), a connector clear of every envelope first; None when no
+    corner of `_dogleg_corners` is clear."""
+    best = None
+    for w in _dogleg_corners(p, q):
+        legs = []
+        for u, v in ((p, w), (w, q)):
+            leg = _leg(ctx, u, v)
+            if isinstance(leg, str):
+                reasons[leg] += 1
+                break
+            legs.append(leg)
+        else:
+            both = legs[0] + legs[1]
+            key = (int(any(x[3] for x in both)), round(_dist(p, w) + _dist(w, q), 3))
+            if best is None or key < best[:2]:
+                best = (*key, both)
+    return best
+
+
+def _gap_candidate(ctx, graph, comp, target):
+    """(best connector or None, nearest node distance, refusal reasons) of the component `comp` to the nodes `target`: the straight
+    connectors of the LINK_GAP_TRIES nearest node pairs within LINK_GAP_MAX_M, then, when none is clear of every aircraft
+    envelope, the dog-legs of the LINK_DOGLEG_PAIRS nearest pairs. A connector clear of every envelope wins over a shorter one
+    that is not. The connector is (place, length, pieces) with its two nodes added: (place, length, pieces, a, b)."""
+    anchors = {n for (a, b), e in graph.edges.items() if e[0] != 2 for n in (a, b)}
+    mine = sorted(n for n in comp if n in anchors) or sorted(comp)
+    theirs = sorted(n for n in target if n in anchors) or sorted(target)
+    reasons = Counter()
+    if not mine or not theirs:
+        return None, math.inf, reasons
+    a, b = np.array(mine, dtype=float), np.array(theirs, dtype=float)
+    dist = np.hypot(a[:, None, 0] - b[None, :, 0], a[:, None, 1] - b[None, :, 1])
+    nearest = float(dist.min())
+    order = sorted(((round(float(dist[i, j]), 3), i, j) for i, j in zip(*np.nonzero(dist <= LINK_GAP_MAX_M))))
+    best = None
+    for d, i, j in order[:LINK_GAP_TRIES]:
+        found = _straight(ctx, mine[i], theirs[j], reasons)
+        if found and (best is None or found[:2] < best[:2]):
+            best = (*found, mine[i], theirs[j])
+        if best is not None and best[0] == 0:
+            break
+    if best is None or best[0]:
+        for d, i, j in order[:LINK_DOGLEG_PAIRS]:
+            found = _dogleg(ctx, mine[i], theirs[j], reasons)
+            if found and found[1] <= LINK_GAP_MAX_M and (best is None or found[:2] < best[:2]):
+                best = (*found, mine[i], theirs[j])
+    return best, nearest, reasons
+
+
+def _close_gaps(ctx, graph, stand_nodes, notes):
+    """Join every road component that holds a stand node to the component that serves the most stands (the one the depots are
+    placed in), by connectors of kind `link`: a minimum-spanning growth, each step adding the connector that is clear of the
+    aircraft's places first, then the shortest, between any component still apart and the component grown so far. Nothing is
+    recorded when there is no gap. `notes["gaps"]`: components before and after, the connectors and their length, and the
+    stands left in a component that none could join, with the reason."""
+    served = set(stand_nodes.values())
+    comps = graph.components()
+    holders = {c[0]: c for c in comps if served.intersection(c)}
+    if len(holders) < 2:
+        return
+    main_key = min(holders, key=lambda k: (-len(served.intersection(holders[k])), k))
+    main = holders.pop(main_key)
+    pending = dict(holders)
+    best, near, why = {}, {}, {}
+    for key, comp in pending.items():
+        best[key], near[key], why[key] = _gap_candidate(ctx, graph, comp, main)
+    links, length, stranded = 0, 0.0, {}
+    while pending:
+        ready = [(best[k][:2], k) for k in pending if best[k] is not None]
+        if not ready:
+            break
+        _, key = min(ready)
+        place, total, pieces, p, q = best[key]
+        fresh = {n for u, v, *_ in pieces for n in (u, v)} - set(graph.nodes())
+        if len(graph.nodes()) + len(fresh) > ROADS_MAX_NODES:
+            stranded[key] = (pending.pop(key), "node cap reached")
+            continue
+        for u, v, crossing, over in pieces:
+            graph.add(u, v, LINK_KIND, 0, crossing, over)
+        links += 1
+        length += sum(_dist(u, v) for u, v, *_ in pieces)
+        grown = set(pending.pop(key)) | {n for u, v, *_ in pieces for n in (u, v)}
+        for k, comp in pending.items():                     # the nodes grown since are new targets of the others
+            found, nearest, reasons = _gap_candidate(ctx, graph, comp, grown)
+            if found and (best[k] is None or found[:2] < best[k][:2]):
+                best[k] = found
+            near[k] = min(near[k], nearest)
+            why[k] += reasons
+    for key, comp in pending.items():
+        if near[key] > LINK_GAP_MAX_M:
+            reason = "no road within link reach"
+        elif why[key]:
+            reason = f"no clear connector, mostly {why[key].most_common(1)[0][0]}"
+        else:
+            reason = "no clear connector"
+        stranded[key] = (comp, reason)
+    members = {}
+    for key, (comp, reason) in sorted(stranded.items()):
+        for sid, node in stand_nodes.items():
+            if node in set(comp):
+                members[sid] = reason
+    notes["gaps"] = dict(before=len(comps), after=len(graph.components()), links=links, lengthM=round(length, 1),
+                         stranded=dict(sorted(members.items())))
+
+
 # ------------------------------------------------------------------------------------------------ depots
 
 
@@ -766,6 +958,7 @@ def airfield_roads(features, stands, aprons, taxis, runways, terminals, taxi_zon
         stand_nodes[s.id] = head
         del reasons[s.id]
     _link(ctx, graph, notes)
+    _close_gaps(ctx, graph, stand_nodes, notes)
     if not graph.edges:
         return None
     depots = _depots(ctx, graph, features, stand_nodes, notes)
@@ -792,11 +985,52 @@ def _prune(graph, stand_nodes, notes):
 # ------------------------------------------------------------------------------------------------ the encoded block
 
 
+def _reach(count, edges, depots, stands):
+    """(components, reachable, reachableClear) of an encoded graph: `count` nodes, `edges` [a, b, kind, oneway, crossing, place]
+    rows, `depots` rows led by the depot kind's index and the node, `stands` [stand, node] rows. The stands reached by each depot
+    kind along the one-way edges, with every edge and without the `place` edges."""
+    forward, clear = defaultdict(set), defaultdict(set)
+    parent = list(range(count))
+
+    def find(n):
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+
+    for a, b, _, oneway, _, place in edges:
+        forward[a].add(b)
+        if not oneway:
+            forward[b].add(a)
+        if not place:
+            clear[a].add(b)
+            if not oneway:
+                clear[b].add(a)
+        parent[find(a)] = find(b)
+
+    def reaching(graph_of):
+        found = {}
+        for kind, name in enumerate(DEPOT_KINDS):
+            seen = {r[1] for r in depots if r[0] == kind}
+            todo = sorted(seen)
+            while todo:
+                n = todo.pop()
+                for m in graph_of[n]:
+                    if m not in seen:
+                        seen.add(m)
+                        todo.append(m)
+            found[name] = sum(1 for _, node in stands if node in seen)
+        return found
+
+    return len({find(n) for n in range(count)}), reaching(forward), reaching(clear)
+
+
 def encode_roads(records, wgs84):
     """The `roads` block of the service table from `airfield_roads` records; `wgs84(x, y)` gives (lon, lat).
 
     {version, nodes [[lon, lat]], edges {columns [a, b, kind, oneway, crossing, place], rows}, stands {columns [stand, node], rows},
-    depots {columns [kind, node, lon, lat, heading], rows}, kinds, depotKinds, summary}. `a` and `b` index `nodes`, `kind` indexes
+    depots {columns [kind, node, lon, lat, heading], rows}, kinds, depotKinds, summary}. `kinds` is `mapped, derived, access`, and
+    `link` (appended, so no index shifts) only when a gap-closing connector exists. `a` and `b` index `nodes`, `kind` indexes
     `kinds` and `kind` of a depot `depotKinds`. A two-way edge has a < b; a one-way edge runs from a to b. Nodes are sorted by
     (lon, lat), edges by (a, b), stands by id, depots by kind and node. None when `records` is None."""
     if not records:
@@ -829,47 +1063,13 @@ def encode_roads(records, wgs84):
     depots = [[DEPOT_KINDS.index(d["kind"]), of[d["node"]], *lonlat(d["x"], d["y"]), d["heading"]] for d in records["depots"] if d["node"] in of]
     depots.sort(key=lambda r: (r[0], r[1], r[2], r[3]))
     notes = records["notes"]
-    forward = defaultdict(set)
-    parent = list(range(len(unique)))
-
-    def find(n):
-        while parent[n] != n:
-            parent[n] = parent[parent[n]]
-            n = parent[n]
-        return n
-
-    clear = defaultdict(set)
-    for a, b, _, oneway, _, place in edges:
-        forward[a].add(b)
-        if not oneway:
-            forward[b].add(a)
-        if not place:
-            clear[a].add(b)
-            if not oneway:
-                clear[b].add(a)
-        parent[find(a)] = find(b)
-
-    def reaching(graph_of):
-        found = {}
-        for kind, name in enumerate(DEPOT_KINDS):
-            seen = {r[1] for r in depots if r[0] == kind}
-            todo = sorted(seen)
-            while todo:
-                n = todo.pop()
-                for m in graph_of[n]:
-                    if m not in seen:
-                        seen.add(m)
-                        todo.append(m)
-            found[name] = sum(1 for _, node in stands if node in seen)
-        return found
-
-    reach, reach_clear = reaching(forward), reaching(clear)
+    components, reach, reach_clear = _reach(len(unique), edges, depots, stands)
     place_edges = [e for e in records["edges"] if e[5]]
     by_kind = Counter(KINDS[e[2]] for e in edges)
     summary = dict(
         nodes=len(unique), edges=len(edges), byKind={k: by_kind[k] for k in KINDS if by_kind[k]},
         lengthM={k: round(length[k], 1) for k in KINDS if length[k]}, crossings=sum(e[4] for e in edges),
-        components=len({find(n) for n in range(len(unique))}),
+        components=components,
         stands=dict(served=notes["served"], withAccess=len(stands), byMappedRoad=notes["reachedByMap"], atFlank=notes["atFlank"],
                     unreached=dict(sorted(Counter(records["unreached"].values()).items()))),
         unreached=[[s, r] for s, r in sorted(records["unreached"].items())],
@@ -883,7 +1083,287 @@ def encode_roads(records, wgs84):
         derived=notes.get("derived", dict(lanes=0, segments=0, dropped={})), linkedLanes=notes.get("linkedLanes", 0))
     if "capped" in notes:
         summary["capped"] = notes["capped"]
-    return dict(version=VERSION, kinds=list(KINDS), depotKinds=list(DEPOT_KINDS), nodes=[list(p) for p in unique],
+    if "gaps" in notes:                               # only where a component held stands and no depot: absent on a gap-free airfield
+        gaps = notes["gaps"]
+        summary["gaps"] = dict(componentsBefore=gaps["before"], componentsAfter=gaps["after"], links=gaps["links"],
+                               lengthM=gaps["lengthM"], stranded=[[s, r] for s, r in sorted(gaps["stranded"].items())],
+                               strandedByReason=dict(sorted(Counter(gaps["stranded"].values()).items())))
+    kinds = list(KINDS if any(e[2] == LINK_KIND for e in edges) else BASE_KINDS)
+    return dict(version=VERSION, kinds=kinds, depotKinds=list(DEPOT_KINDS), nodes=[list(p) for p in unique],
                 edges=dict(columns=list(EDGE_COLUMNS), rows=edges), stands=dict(columns=list(STAND_COLUMNS), rows=stands),
                 depots=dict(columns=list(DEPOT_COLUMNS), rows=depots), summary=summary)
 
+
+
+# ------------------------------------------------------------------------------------------------ the merge of windows
+
+
+def _metres(frame, lon, lat):
+    lon0, lat0, scale = frame
+    return (lon - lon0) * scale, (lat - lat0) * M_PER_DEG_LAT
+
+
+def merge_roads(blocks, served=None):
+    """One `roads` block from the encoded blocks of several windows of one airfield (tables of `encode_roads`). The union:
+
+    - nodes are joined by position (windows round and project on their own: nodes within MERGE_SNAP_M are one; the smallest
+      (lon, lat) of them names the node) and an edge is split at a node of another window that lies on it (within MERGE_SPLIT_M
+      of its inside), so that roads cut at different places by different windows meet again. Collinear overlaps then become
+      the same edge;
+    - edges are one per endpoint pair: the lowest kind (`mapped` before `derived`, `access`, `link`), `crossing` and `place`
+      the larger (a window that saw more of the aircraft or the taxiways flags what the others cannot). A one-way edge stays
+      one-way only if every window that has the pair says so in the same direction;
+    - a stand takes the access node most windows give it (then the smaller position); an `access` edge left as a dead end
+      nobody uses is dropped;
+    - depots: one window's set, the one whose depots reach the most stands in the merged graph (summed over the three kinds, then
+      counted again without the `place` edges; then the more depots, then the smaller encoding); a kind it lacks comes from the next window that has it, when its parking place is at least
+      MERGE_DEPOT_APART_M from every depot already chosen;
+    - the summary is recomputed from the merged graph where the table allows (nodes, edges, lengths from the positions, crossings,
+      components, stands with access and the reach of each depot kind, `place`, depots); what only a build knows (`mapped`,
+      `derived`, `linkedLanes`, `capped` and the stand counts `byMappedRoad` and `atFlank`) is the largest value any window
+      reports, and `summary.merged` says so.
+
+    NO connector is added: the gap-closing rule (`_close_gaps`) needs the aircraft envelopes, lead-in zones, taxi zones,
+    buildings and aprons that the table does not carry. Each window closes the gaps it sees; a gap that only the union
+    shows stays open, and its stands are listed in `summary.gaps` (reason "not joined to a depot component"). When the union adds
+    nothing to the first of the blocks (in order of their JSON), that block is returned unchanged. `served` is the set of served
+    stand ids of the merged service table (default: the stands the blocks know). None when `blocks` is empty."""
+    blocks = [b for b in blocks if b]
+    keyed = sorted({json.dumps(b, sort_keys=True, separators=(",", ":")): b for b in blocks}.items())
+    blocks = [b for _, b in keyed]
+    if not blocks:
+        return None
+    first = blocks[0]
+    for b in blocks:
+        if b.get("version") != first.get("version") or b["edges"]["columns"] != first["edges"]["columns"] \
+                or b["stands"]["columns"] != first["stands"]["columns"] or b["depots"]["columns"] != first["depots"]["columns"] \
+                or b["depotKinds"] != first["depotKinds"]:
+            raise ValueError("roads blocks of different versions cannot be merged")
+    if len(blocks) == 1:
+        return first
+    # 1. Nodes by position.
+    coords = sorted({tuple(n) for b in blocks for n in b["nodes"]})
+    lat0 = (min(c[1] for c in coords) + max(c[1] for c in coords)) / 2
+    frame = (min(c[0] for c in coords), lat0, M_PER_DEG_LON_EQ * math.cos(math.radians(lat0)))
+    xy = {c: _metres(frame, *c) for c in coords}
+    parent = {c: c for c in coords}
+
+    def find(c):
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+
+    cells = defaultdict(list)
+    for c in coords:
+        cells[(math.floor(xy[c][0] / MERGE_SNAP_M), math.floor(xy[c][1] / MERGE_SNAP_M))].append(c)
+    for c in coords:
+        cx, cy = (math.floor(xy[c][0] / MERGE_SNAP_M), math.floor(xy[c][1] / MERGE_SNAP_M))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for o in cells.get((cx + dx, cy + dy), ()):
+                    if o != c and math.hypot(xy[c][0] - xy[o][0], xy[c][1] - xy[o][1]) <= MERGE_SNAP_M:
+                        ra, rb = find(c), find(o)
+                        if ra != rb:
+                            parent[max(ra, rb)] = min(ra, rb)
+    rep = {c: find(c) for c in coords}
+    # 2. Edges in terms of the joined nodes, split at the nodes that lie on them.
+    raw = []                                        # (u, v, kind index, oneway, crossing, place)
+    for b in blocks:
+        position = [rep[tuple(n)] for n in b["nodes"]]
+        for a, c, kind, oneway, crossing, place in b["edges"]["rows"]:
+            u, v = position[a], position[c]
+            if u != v:
+                raw.append((u, v, KINDS.index(b["kinds"][kind]), oneway, crossing, place))
+    points = sorted({n for e in raw for n in e[:2]})
+    pxy = {n: xy[n] for n in points}
+    tree = STRtree([Point(pxy[n]) for n in points]) if points else None
+    pairs = {}
+    for u, v, kind, oneway, crossing, place in raw:
+        chain = [u, v]
+        line = LineString([pxy[u], pxy[v]])
+        on = []
+        for i in tree.query(line, predicate="dwithin", distance=MERGE_SPLIT_M):
+            n = points[int(i)]
+            if n in (u, v) or math.hypot(pxy[n][0] - pxy[u][0], pxy[n][1] - pxy[u][1]) <= MERGE_SNAP_M \
+                    or math.hypot(pxy[n][0] - pxy[v][0], pxy[n][1] - pxy[v][1]) <= MERGE_SNAP_M:
+                continue
+            on.append((round(line.project(Point(pxy[n])), 4), n))
+        if on:
+            chain = [u, *(n for _, n in sorted(on)), v]
+        for x, y in zip(chain, chain[1:]):
+            key = (x, y) if x < y else (y, x)
+            slot = pairs.setdefault(key, dict(kind=kind, two=False, fwd=False, back=False, crossing=0, place=0))
+            slot["kind"], slot["crossing"], slot["place"] = min(slot["kind"], kind), max(slot["crossing"], crossing), max(slot["place"], place)
+            if not oneway:
+                slot["two"] = True
+            elif (x, y) == key:
+                slot["fwd"] = True
+            else:
+                slot["back"] = True
+    # 3. Stands: the node most windows give.
+    votes = defaultdict(Counter)
+    for b in blocks:
+        position = [rep[tuple(n)] for n in b["nodes"]]
+        for sid, node in b["stands"]["rows"]:
+            votes[sid][position[node]] += 1
+    stand_at = {sid: min(c, key=lambda n: (-c[n], n)) for sid, c in votes.items()}
+    depot_sets = []
+    for b in blocks:
+        position = [rep[tuple(n)] for n in b["nodes"]]
+        depot_sets.append([(row[0], position[row[1]], row[2], row[3], row[4]) for row in b["depots"]["rows"]])
+    keep = set(stand_at.values()) | {d[1] for ds in depot_sets for d in ds}
+    # Dead ends: an `access` edge to a node that nothing else uses.
+    while True:
+        degree = Counter(n for key in pairs for n in key)
+        stub = [key for key, e in pairs.items() if e["kind"] == KINDS.index("access")
+                and any(degree[n] == 1 and n not in keep for n in key)]
+        if not stub:
+            break
+        for key in stub:
+            del pairs[key]
+    used = sorted({n for key in pairs for n in key})
+    index = {n: i for i, n in enumerate(used)}
+    edges = []
+    for (x, y), e in sorted(pairs.items(), key=lambda kv: (index[kv[0][0]], index[kv[0][1]])):
+        i, j = index[x], index[y]
+        if e["two"] or (e["fwd"] and e["back"]):
+            edges.append([i, j, e["kind"], 0, e["crossing"], e["place"]])
+        elif e["fwd"]:
+            edges.append([i, j, e["kind"], 1, e["crossing"], e["place"]])
+        else:
+            edges.append([j, i, e["kind"], 1, e["crossing"], e["place"]])
+    edges.sort(key=lambda e: (e[0], e[1]))
+    stands = [[sid, index[n]] for sid, n in sorted(stand_at.items()) if n in index]
+    # 4. Depots: the best window's set, then the kinds it lacks.
+    reach, clear = defaultdict(set), defaultdict(set)
+    for a, c, _, oneway, _, place in edges:
+        for graph_of in ((reach,) if place else (reach, clear)):
+            graph_of[a].add(c)
+            if not oneway:
+                graph_of[c].add(a)
+
+    def stands_from(nodes, graph_of):
+        seen, todo = set(nodes), sorted(nodes)
+        while todo:
+            n = todo.pop()
+            for m in graph_of[n] - seen:
+                seen.add(m)
+                todo.append(m)
+        return sum(1 for _, node in stands if node in seen)
+
+    scored = []
+    for k, ds in enumerate(depot_sets):
+        ds = [d for d in ds if d[1] in index]
+        seeds = [{index[d[1]] for d in ds if d[0] == kind} for kind in range(len(DEPOT_KINDS))]
+        scored.append((-sum(stands_from(x, reach) for x in seeds), -sum(stands_from(x, clear) for x in seeds), -len(ds),
+                       json.dumps(sorted(ds), separators=(",", ":")), k, ds))
+    scored.sort(key=lambda r: r[:4])
+    chosen = list(scored[0][5]) if scored else []
+    source = {d[0]: scored[0][4] for d in chosen}
+    where = lambda d: _metres(frame, d[2], d[3])                      # noqa: E731
+    for *_, k, ds in scored[1:]:
+        for d in ds:
+            if source.get(d[0], k) == k and all(math.dist(where(d), where(c)) >= MERGE_DEPOT_APART_M for c in chosen):
+                chosen.append(d)
+                source[d[0]] = k
+    chosen.sort(key=lambda d: (d[0], index[d[1]], d[2], d[3]))
+    depots = [[d[0], index[d[1]], d[2], d[3], d[4]] for d in chosen]
+    out_nodes = [list(n) for n in used]
+    kinds = list(KINDS if any(e[2] == LINK_KIND for e in edges) else BASE_KINDS)
+    merged = dict(version=first["version"], kinds=kinds, depotKinds=list(first["depotKinds"]), nodes=out_nodes,
+                  edges=dict(columns=list(first["edges"]["columns"]), rows=edges),
+                  stands=dict(columns=list(first["stands"]["columns"]), rows=stands),
+                  depots=dict(columns=list(first["depots"]["columns"]), rows=depots))
+    for b in blocks:                                # the union adds nothing to this block: it stays as it was
+        if all(b[k] == merged[k] for k in ("kinds", "nodes", "edges", "stands", "depots")):
+            return b
+    merged["summary"] = _merged_summary(blocks, merged, frame, served, source)
+    return merged
+
+
+def _merged_summary(blocks, merged, frame, served, source):
+    """The summary of a merged block: recomputed from the merged graph where the table holds what it needs, else the largest value
+    any window reports (`merged.diagnostics`)."""
+    kinds, edges, stands, depots = merged["kinds"], merged["edges"]["rows"], merged["stands"]["rows"], merged["depots"]["rows"]
+    metres = [_metres(frame, *n) for n in merged["nodes"]]
+    length, place_length = Counter(), 0.0
+    for a, b, kind, _, _, place in edges:
+        d = math.dist(metres[a], metres[b])
+        length[kinds[kind]] += d
+        place_length += d if place else 0.0
+    by_kind = Counter(kinds[e[2]] for e in edges)
+    components, reach, reach_clear = _reach(len(metres), edges, depots, stands)
+    summaries = [b.get("summary", {}) for b in blocks]
+    with_access = {sid for sid, _ in stands}
+    reasons = {}
+    for sm in summaries:
+        for sid, reason in sm.get("unreached", ()):
+            reasons.setdefault(sid, reason)
+    known = set(served or ()) | with_access | set(reasons)
+    unreached = {sid: reasons.get(sid, "not reached in any window") for sid in sorted(known - with_access)}
+
+    def largest(*path, default=0):
+        values = []
+        for sm in summaries:
+            v = sm
+            for key in path:
+                v = v.get(key) if isinstance(v, dict) else None
+            if isinstance(v, (int, float)):
+                values.append(v)
+        return max(values, default=default)
+
+    def reasons_max(*path):
+        out = {}
+        for sm in summaries:
+            v = sm
+            for key in path:
+                v = v.get(key) if isinstance(v, dict) else None
+            for reason, n in (v or {}).items():
+                out[reason] = max(out.get(reason, 0), n)
+        return dict(sorted(out.items()))
+
+    basis = {}
+    for name_index, name in enumerate(merged["depotKinds"]):
+        if any(r[0] == name_index for r in depots):
+            sm = summaries[source[name_index]] if name_index in source else {}
+            basis[name] = dict(count=sum(1 for r in depots if r[0] == name_index), basis=sorted((sm.get("depots", {}).get(name) or {}).get("basis", [])))
+    omitted = {}
+    for name_index, name in enumerate(merged["depotKinds"]):
+        if not any(r[0] == name_index for r in depots):
+            omitted[name] = min((sm.get("depotsOmitted", {}).get(name) for sm in summaries if sm.get("depotsOmitted", {}).get(name)),
+                                default="no depot in any window")
+    summary = dict(
+        nodes=len(metres), edges=len(edges), byKind={k: by_kind[k] for k in KINDS if by_kind[k]},
+        lengthM={k: round(length[k], 1) for k in KINDS if length[k]}, crossings=sum(e[4] for e in edges), components=components,
+        stands=dict(served=len(known), withAccess=len(stands), byMappedRoad=largest("stands", "byMappedRoad"), atFlank=largest("stands", "atFlank"),
+                    unreached=dict(sorted(Counter(unreached.values()).items()))),
+        unreached=[[s, r] for s, r in unreached.items()],
+        reachable=reach, reachableClear=reach_clear,
+        place=dict(edges=sum(1 for e in edges if e[5]), lengthM=round(place_length, 1)),
+        depots=basis, depotsOmitted=omitted,
+        mapped=dict(ways=largest("mapped", "ways"), edgesBeforeCap=largest("mapped", "edgesBeforeCap"),
+                    dropped=reasons_max("mapped", "dropped"), pruned=largest("mapped", "pruned")),
+        derived=dict(lanes=largest("derived", "lanes"), segments=largest("derived", "segments"), dropped=reasons_max("derived", "dropped")),
+        linkedLanes=largest("linkedLanes"))
+    capped = [sm["capped"] for sm in summaries if sm.get("capped")]
+    if capped:
+        summary["capped"] = max(capped, key=lambda c: (c.get("nodes", 0), json.dumps(c, sort_keys=True)))
+    # Stands in a component that no depot reaches (any kind, either way along the edges): nothing here can add a connector.
+    parent = list(range(len(metres)))
+
+    def find(n):
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+
+    for a, b, *_ in edges:
+        parent[find(a)] = find(b)
+    held = {find(r[1]) for r in depots}
+    stranded = {sid: "not joined to a depot component" for sid, node in stands if find(node) not in held}
+    if stranded and depots:
+        summary["gaps"] = dict(componentsAfter=components, stranded=[[s, r] for s, r in sorted(stranded.items())],
+                               strandedByReason=dict(sorted(Counter(stranded.values()).items())))
+    summary["merged"] = dict(windows=len(blocks), diagnostics="largest value any window reports")
+    return summary

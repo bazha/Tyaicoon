@@ -13,6 +13,7 @@ import { weldEntries } from './geometry-optimize.js';
 import { fabricLayers } from './fabric-materials.js';
 import { landmarkGeometry, createLandmarkBatches } from './architecture.js';
 import { blockAt, heightReader } from './terrain-blocks.js';
+import { groundWindow } from './hlod.js';
 import { geometryFor as buildV1 } from './tile-build.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -509,15 +510,10 @@ export function computeTile(tile, info = {}, {decksOnly = false} = {}) {
       nodes.set(key, result);
       return result;
     };
-    // Window of the scene raster under the tile, widened and aligned to 64 texels so mip levels 0-6
-    // average the same texel blocks as the scene-wide texture.
+    // Window of the scene raster under the tile's square, not under the whole grid cells around it: those are cut along it.
     const [rasterWidth, rasterHeight] = grid.raster;
-    const window = (from, to, size) => {
-      const start = Math.max(0, Math.floor(from * size / 64 - 1) * 64);
-      return [start, Math.min(size, Math.ceil(to * size / 64 + 1) * 64) - start];
-    };
-    const [left, cropWidth] = window(ci(i0) / (columns - 1), ci(i1 + 1) / (columns - 1), rasterWidth);
-    const [top, cropHeight] = window(cj(j0) / (rows - 1), cj(j1 + 1) / (rows - 1), rasterHeight);
+    const [left, cropWidth] = groundWindow((g.x0 + ox - grid.x0) / gw, (g.x1 + ox - grid.x0) / gw, rasterWidth);
+    const [top, cropHeight] = groundWindow((g.z0 + oz - grid.z0) / gd, (g.z1 + oz - grid.z0) / gd, rasterHeight);
     const vertex = (i, j) => {
       return [...nodeAt(i, j),
         (ci(i) / (columns - 1) * rasterWidth - left) / cropWidth, (cj(j) / (rows - 1) * rasterHeight - top) / cropHeight];

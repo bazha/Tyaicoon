@@ -73,11 +73,6 @@ export function paintPostcard(settings, page, profiles, travel=false) {
     url.searchParams.delete('cam');
     history.replaceState(history.state,'',url);
   }
-  // Fetch the same manifest the viewer will consume while its modules load.
-  const link=document.createElement('link');
-  link.rel='preload'; link.as='fetch'; link.crossOrigin='anonymous';
-  link.href=settings.scene;
-  document.head.append(link);
   const {hour}=buildingTime(page.instant,clockFormatter(profiles[0]?.timeZone));
   const {title,greeting,ink,accent}=openingCopy(settings,hour);
   const {study,landmark}=settings.shots[index];

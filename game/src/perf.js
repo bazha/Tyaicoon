@@ -143,6 +143,16 @@ export function firstFrame() {
 export function playable() {
   mark('playable');
 }
+// Steps between those milestones, marked where the work ends, for the start-up part of the report (startup.js):
+// - `modules-ready`: the viewer's script is downloaded, parsed and evaluated.
+// - `tiles-requested`: the opening view's tiles are chosen and their downloads asked for.
+// - `opening-tiles`: the tiles the viewer waits for before it is assembled are built.
+// - `first-wave`: the nearest tiles, which the first frame waits for in a scene without a base layer, are ready.
+// - `viewer-built`: scene, controls and panels are assembled.
+// - `shaders-submitted`, `shaders-linked`: the programs of the first frame are handed to the driver, and ready.
+// - `water-built`: the final water and fountains are in the scene.
+export const STARTUP_MARKS = ['modules-ready', 'tiles-requested', 'opening-tiles', 'first-wave', 'viewer-built',
+  'shaders-submitted', 'shaders-linked', 'water-built'];
 export const MILESTONES = ['scene-fetched', 'scene-parsed', 'first-frame', 'playable', 'complete-frame', 'scene-ready'];
 
 // Readiness signal, created at module start.
@@ -428,6 +438,7 @@ export async function runBench(perf, viewer) {
     segments.push({name: 'shadow-refresh', ...refresh, _tokens: current.tokens});
     tokens.push(...current.tokens);
     current = null;
+    return refresh.shadow_calls > 0;
   }
 
   // The original route, for a scene that is not tiled and lists no stops: overview, orbit, dense block, eye level, shadow.
@@ -492,12 +503,13 @@ export async function runBench(perf, viewer) {
   // The route of a tiled scene (bench-route.js): each stop is placed, waits for the tiles to settle (at most
   // stopTimeoutMs, then it is marked `timeout` and measured anyway), is held and sampled. The shadow refresh is taken at
   // the first stop. A stop with an hour changes the city clock; a stop without one keeps the hour the route started at.
+  // Shadows are not drawn at night: the refresh is repeated at the first stop with another hour until one drew some.
   async function stopsRoute(stops) {
     const timeoutMs = viewer.stopTimeoutMs ?? STOP_TIMEOUT_MS;
     const startHour = viewer.hour?.() ?? null;
     let hour = startHour;
     const results = [];
-    let first = null;
+    let first = null, shadowed = false;
     for (const stop of stops) {
       const wanted = stop.hour ?? startHour;
       const clock = viewer.setHour && wanted ? (wanted === hour ? 'unchanged' : (viewer.setHour(wanted) ? 'set' : 'unavailable')) : 'unavailable';
@@ -515,8 +527,8 @@ export async function runBench(perf, viewer) {
       results.push({name: stop.name, status: waited.status, settle_ms: waited.ms, distance_m: Math.round(stop.distance), hour: wanted});
       if (!first) {
         first = perf.snapshot();
-        await shadowRefresh();
-      }
+        shadowed = await shadowRefresh();
+      } else if (!shadowed && clock === 'set') shadowed = await shadowRefresh();
     }
     if (startHour && hour !== startHour) viewer.setHour(startHour);
     return {overview: first, route: {kind: 'stops', source: viewer.stopsSource ?? null, stops: results}};

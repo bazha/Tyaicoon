@@ -57,6 +57,7 @@ export class Shape {
       right: [p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), p(x1, y0, z1)],
     };
     for (const [name, points] of Object.entries(sides)) {
+      if (faces.only && !faces.only.includes(name)) continue;        // `only` lists the faces to build (a part whose other faces are never seen)
       const face = faces[name];
       this.poly(points, face?.colour ?? face ?? colour, face?.glow ?? glow, centre);
     }
@@ -411,6 +412,30 @@ const cone = s => {
   s.frustum('y', 0, 0, 0.03, 0.72, 0.16, 0.03, 6, 'orange', 0, 'none');
   s.frustum('y', 0, 0, 0.3, 0.46, 0.115, 0.085, 6, 'white', 0, 'none');
 };
+// A person on the apron (apron-people.js), about 1.75 m tall, standing on the ground at the origin and facing -z: legs, a torso with a head and two arms, built
+// from boxes and prisms without the faces that are never seen (the underside, the tops of the legs) and flat shaded like everything here. `aSeg` names the
+// moving part for the vertex shader of the layer: 0 body (torso and head), 1 and 2 the legs (swing about the hip, y = PERSON.hipY), 3 and 4 the arms
+// (swing and lift about the shoulder, PERSON.shoulder), 5 and 6 a marshal's wands (they follow the arms and are drawn for a marshal only). The jacket (torso and arms)
+// is pure white: the shader gives it the colour of the instance (a hi-vis vest, a passenger's coat); the trousers, skin and hair keep theirs.
+export const PERSON = {height: 1.72, hipY: 0.88, shoulder: [0.29, 1.42], armLength: 0.58, wandLength: 0.44, tris: 60, wandTris: 12};
+const PERSON_JACKET = '#ffffff';
+const prismY = (s, [cx, cz], half, y0, y1, colour, glow = 0) => {       // a triangular prism standing on y0..y1, three side faces, no caps
+  const tri = [[cx - half, cz + half * 0.9], [cx + half, cz + half * 0.9], [cx, cz - half * 1.1]], mid = [cx, (y0 + y1) / 2, cz];
+  for (let i = 0; i < 3; i++) {
+    const a = tri[i], b = tri[(i + 1) % 3];
+    s.poly([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], colour, glow, mid);
+  }
+};
+const personBody = s => {
+  s.box([-0.23, PERSON.hipY, -0.12], [0.23, 1.46, 0.12], PERSON_JACKET, 0, {only: ['top', 'front', 'back', 'left', 'right']});
+  s.box([-0.095, 1.46, -0.105], [0.095, PERSON.height, 0.105], '#c99e7c', 0, {top: '#3a2f28', only: ['top', 'front', 'back', 'left', 'right']});
+};
+const personLeg = side => s => s.box([side > 0 ? 0.03 : -0.2, 0, -0.09], [side > 0 ? 0.2 : -0.03, PERSON.hipY + 0.02, 0.09], '#262b33', 0, {only: ['front', 'back', 'left', 'right']});
+const personArm = side => s => prismY(s, [side * PERSON.shoulder[0], 0], 0.055, PERSON.shoulder[1] - PERSON.armLength, PERSON.shoulder[1] + 0.02, PERSON_JACKET);
+const personWand = side => s => prismY(s, [side * PERSON.shoulder[0], 0], 0.022, PERSON.shoulder[1] - PERSON.armLength - PERSON.wandLength, PERSON.shoulder[1] - PERSON.armLength + 0.02, 'amber', 1);
+const person = () => segmented([[part(personBody), 0], [part(personLeg(1)), 1], [part(personLeg(-1)), 2], [part(personArm(1)), 3], [part(personArm(-1)), 4],
+  [part(personWand(1)), 5], [part(personWand(-1)), 6]]);
+
 // The beacon: a small amber lens on a dark foot (hexagonal, 0.3 m across, 0.25 m high) and, in the same geometry, one quad that the beacon
 // shader turns to face the camera and draws as an additive glow while the lens flashes (`aSeg` 0 lens, 1 glow; `aCorner` the quad's corner).
 export const BEACON_CENTRE_Y = 0.16;
@@ -495,14 +520,14 @@ const TURN_BUILD = {
   bowser: () => lit('bowser')().geometry(),
   catering: () => segmented([[lamps(part(cateringTruck), 'catering'), 0], [part(cateringBox), 1], [part(cateringColumns), 2]]),
   marker: () => segmented([[part(chock), 0], [part(cone), 1]]),
-  beacon,
+  beacon, person,
   bridge: () => segmented([[PARTS.bridgeRotunda.build(), 0], [PARTS.bridgeTunnel.build(), 1], [PARTS.bridgeCab.build(), 2]]),
 };
 // name -> the triangle budget of the part. The turnaround layer draws one of each per instance (a marker is one chock and
 // one cone of which one is drawn; a stand never shows more than the instances counted in turnaround-layer.js).
 export const TURNAROUND_PARTS = {
   stairs: {tris: 340}, belt: {tris: 240}, gpu: {tris: 160}, tug: {tris: 240}, cart: {tris: 220}, pushTug: {tris: 260},
-  followme: {tris: 220}, marker: {tris: 50}, beacon: {tris: 32}, bridge: {tris: 268}, bus: {tris: 290}, bowser: {tris: 350}, catering: {tris: 300},
+  followme: {tris: 220}, marker: {tris: 50}, beacon: {tris: 32}, person: {tris: PERSON.tris}, bridge: {tris: 268}, bus: {tris: 290}, bowser: {tris: 350}, catering: {tris: 300},
 };
 // Vehicle roof positions of the blinking beacon lens, [x, y, z] in the vehicle frame (z positive: back).
 export const BEACON_AT = {

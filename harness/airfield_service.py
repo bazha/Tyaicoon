@@ -38,7 +38,6 @@ Growth: one row per served stand and kind (five at most), one bridge record per 
 about 350 bytes a stand and well under 0.5 kB a stand of the city's airport apron.
 """
 
-import json
 import math
 from collections import Counter
 
@@ -225,15 +224,16 @@ def _sortable(row):
     return [-1 if v is None else v for v in row]
 
 
-def _merge_roads(tables):
-    """The `roads` block of the merged table: the whole block of one table, the one with the most road edges, then the one whose
-    compact JSON encoding sorts first. The nodes are numbered by position within each window's own block, so the blocks of
-    two windows cannot be mixed edge by edge; the windows must see the same road features for the roads to be the same (a
-    window that sees more of the road network wins). None when no table has roads."""
+def _merge_roads(tables, served):
+    """The `roads` block of the merged table: the union of the windows' blocks (`airfield_roads.merge_roads`: nodes by position,
+    edges and stand access unioned, one window's depots, the summary recomputed). Windows cut from clipped extracts see
+    different roads, and a stand's road may be mapped in the part only another window saw. None when no table has roads."""
     blocks = [t["roads"] for t in tables if t.get("roads")]
     if not blocks:
         return None
-    return min(blocks, key=lambda b: (-len(b["edges"]["rows"]), json.dumps(b, sort_keys=True, separators=(",", ":"))))
+    from .airfield_roads import merge_roads
+
+    return merge_roads(blocks, served)
 
 
 def merge_service(tables):
@@ -272,4 +272,4 @@ def merge_service(tables):
         rows += stand_rows
         bridges += stand_bridge[:1]
         drops += stand_drops
-    return _table(rows, bridges, drops, light - set(seen), _merge_roads(tables))
+    return _table(rows, bridges, drops, light - set(seen), _merge_roads(tables, set(seen)))

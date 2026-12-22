@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {LEAF_MEMORY_MARGIN, createTileManager, leafCost, parentCostModel, parentEnvelope, parentGroundBytes} from '../src/tiles.js';
+import {dropSize, groundWindow} from '../src/hlod.js';
 
 const MB = 1048576;
 
@@ -23,8 +24,8 @@ test('a parent sums the estimates of its leaves only when all have one', () => {
   }
   assert.equal(parentEnvelope(1, [], 500), parentCostModel(1, 0));
   // Its ground and light field alone: 1024 texels and 0.8 m on a phone at 500 m tiles, much less at 125 m.
-  assert.equal(Math.round(parentGroundBytes(1, 500) / MB), 13);
-  assert.equal(Math.round(parentGroundBytes(2, 500) / MB), 23);
+  assert.equal(Math.round(parentGroundBytes(1, 500) / MB), 12);
+  assert.equal(Math.round(parentGroundBytes(2, 500) / MB), 21);
   assert.ok(parentGroundBytes(2, 125) < 4 * MB);
 });
 
@@ -86,4 +87,15 @@ test('at the opening only parents with room beyond the nearer tiles download the
   // Without a ceiling, and for a bundle without estimates, nothing is held back by what is nearer.
   assert.equal(inputs(row({memory_bytes: 14 * MB}), {ceilingBytes: Infinity}), all);
   assert.equal(inputs(row({})), all);
+});
+
+test('the ground texture of a parent is never wider than its envelope allows', () => {
+  for (const tileSize of [60, 125, 250, 500]) for (const level of [1, 2, 3]) {
+    const size = tileSize * 2 ** level, scale = Math.min(1.6, 1 / dropSize(level), 1024 / size), extent = 9000;
+    const allowed = Math.sqrt((parentGroundBytes(level, tileSize) - Math.min(2048, size / Math.max(0.8, dropSize(level))) ** 2 * 4) * 3 / 16);
+    for (let x = 1000; x < 1100; x += .37) {
+      const [, painted] = groundWindow(x / extent, (x + size) / extent, Math.ceil(extent * scale));
+      assert.ok(painted <= allowed, `${tileSize} m, level ${level}: ${painted} of ${allowed}`);
+    }
+  }
 });

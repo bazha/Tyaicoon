@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import {installWater, installWaterSliced, pointInRings} from '../src/hydrography.js';
+import {nearWaters} from '../src/water-setup.js';
 
 test('island and shore use the same even-odd rule for map inspection and river height',()=>{
   const rings=[[[0,0],[4,0],[4,4],[0,4]],[[1,1],[2,1],[2,2],[1,2]]];
@@ -214,4 +215,15 @@ test('water faces close down from the rendered edge even over a hump in the terr
       }
     }
   }
+});
+
+test('the water built for the opening is what reaches into its tiles', () => {
+  const feature = (id, type, coordinates) => ({id, geometry: {type, coordinates}, properties: {}});
+  const lake = feature('lake', 'Polygon', [[[-900, -900], [900, -900], [900, 900], [-900, -900]]]);
+  const hydro = {version: 1, features: [lake,
+    feature('stream', 'LineString', [[90, 50], [300, 50]]), feature('far', 'LineString', [[400, 0], [500, 0]]), feature('pier', 'Point', [40, 40])]};
+  const near = nearWaters(hydro, point => point, [[0, 0, 100, 100]]);
+  assert.deepEqual(near.features.map(f => f.id), ['lake', 'stream', 'pier']);
+  assert.equal(near.version, 1);
+  assert.equal(hydro.features.length, 4);
 });

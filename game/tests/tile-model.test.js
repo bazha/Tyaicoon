@@ -125,3 +125,14 @@ for (const tileSize of [10, null]) {
     assert.equal(calls, 4);
   });
 }
+
+test('ground outside the loaded tiles comes from the nearest one, the first loaded on a tie', () => {
+  const tile = (square, height) => ({square, result: {elevation: () => height}});
+  const loaded = [tile([0, 0, 100, 100], 1), tile([100, 0, 200, 100], 2), tile([0, 100, 100, 200], 3)];
+  const model = createTileModel({frame: {tileSize: 100, center: [0, 0]}, loaded: () => loaded}, {});
+  assert.equal(model.elevation(50, -400), 1);
+  assert.equal(model.elevation(900, 50), 2);
+  assert.equal(model.elevation(30, 5000), 3);
+  assert.equal(model.elevation(100, -10), 1, 'both tiles touch the corner');
+  assert.equal(model.elevation(150, 150), 2, 'as far from the second tile as from the third');
+});

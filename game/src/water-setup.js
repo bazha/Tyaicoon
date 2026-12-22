@@ -11,9 +11,23 @@
 import * as THREE from 'three';
 import {installFountains, remeasureOnBase} from './fountains.js';
 import {installWater, installWaterSliced} from './hydrography.js';
-import {flags as perfFlags} from './perf.js';
+import {flags as perfFlags, mark} from './perf.js';
 import {pauseFrame} from './tile-build.js';
 import {warmObjects} from './warmup.js';
+
+// The hydrography with only the features whose bounds touch one of `squares` ([x0, z0, x1, z1], scene metres).
+export function nearWaters(hydro, project, squares) {
+  const outline = ({type, coordinates}) => type === 'Point' ? [coordinates] : type === 'Polygon' ? coordinates[0] : coordinates;
+  return {...hydro, features: hydro.features.filter(({geometry}) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const point of outline(geometry)) {
+      const [x, z] = project(point);
+      x0 = Math.min(x0, x); z0 = Math.min(z0, z);
+      x1 = Math.max(x1, x); z1 = Math.max(z1, z);
+    }
+    return squares.some(s => x0 <= s[2] && x1 >= s[0] && z0 <= s[3] && z1 >= s[1]);
+  })};
+}
 
 /**
  * Starts the water and fountains of a scene. The returned object's `water` and `fountains` are the installed ones
@@ -43,24 +57,32 @@ export function setupWater({data, model, scene, streaming, base, render, summer,
   // In slices of a few milliseconds (no long task before the first frame) on a snapshot of the terrain loaded now,
   // so tiles arriving meanwhile do not change it. `provisional` is that build (null without one): the caller awaits
   // it before the first frame, then calls `installFinal`.
-  let provisionalWater = null;
+  // Without a base layer the viewer opens on a few tiles, and the frame does not wait for water: only the waters that
+  // reach into the opening view are built, beside the tiles, and drawn as soon as they are ready.
+  let provisionalWater = null, early = null;
   if (openingTiles && hydro) {
     provisionalWater = new THREE.Group();
     provisionalWater.name = 'Provisional water';
     scene.add(provisionalWater);
     const started = performance.now(), staged = new THREE.Group();
-    state.provisional = installWaterSliced(hydro,model,staged,datum,summer,perfFlags.shots,
+    const layer = base ? hydro : nearWaters(hydro, model.project, streaming.manager.wanted().map(record => record.square));
+    early = installWaterSliced(layer,model,staged,datum,summer,perfFlags.shots,
       {ground:model.elevationSnapshot?.() ?? model.elevation, pause:pauseFrame}).then(built => {
       state.water = built;
       for (const child of [...staged.children]) provisionalWater.add(child);
       performance.measure?.('provisional water', {start: started, end: performance.now()});
+      if (base) return;
+      warmObjects(provisionalWater);
+      render();
     });
+    if (base) state.provisional = early;
   }
   // Until the base is ready, elevation outside the opening tiles comes from the nearest
   // loaded edge, possibly kilometres away. Never freeze that estimate into permanent river banks.
   // Returns the promise of the final water, or null when there are no deferred opening tiles (then `installNow`).
   function installFinal() {
-    state.installed = openingTiles ? Promise.all([openingTiles, base?.ready.catch(() => false)]).then(async () => {
+    state.installed = openingTiles ? Promise.all([openingTiles, base?.ready.catch(() => false),
+      early?.catch(error => console.warn('Opening water unavailable:', error))]).then(async () => {
       const started = performance.now();
       const ground = model.elevationSnapshot?.() ?? model.elevation;
       const staged = new THREE.Group();
@@ -73,6 +95,7 @@ export function setupWater({data, model, scene, streaming, base, render, summer,
       state.water = built;
       placeFountains();
       performance.measure?.('water and fountains', {start: started, end: performance.now()});
+      mark('water-built');
       warmObjects(scene);
       render();
     }) : null;
@@ -83,6 +106,7 @@ export function setupWater({data, model, scene, streaming, base, render, summer,
   function installNow() {
     state.water = installWater(hydro,model,scene,datum,summer,perfFlags.shots);
     placeFountains();
+    mark('water-built');
   }
   return state;
 }

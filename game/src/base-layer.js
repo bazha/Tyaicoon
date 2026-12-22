@@ -25,6 +25,7 @@ import {trimTerrainRows} from './city-ranges.js';
 import {darkness, toneAtNight} from './building-light.js';
 import {drawnLeaves} from './hlod-fade.js';
 import {nightStructures} from './night-look.js';
+import {warmStart, watchStart} from './worker-start.js';
 
 const SINK = 0.4;          // metres below the tile ground, so tile edges overlap the base
 const EDGE_M = 1200;       // fade to the haze colour at the edge of the base rectangle
@@ -43,16 +44,13 @@ function paintedSurfaces({road, casing, water}) {
 
 // The base worker, started before the manifest arrives (warmBaseWorker), so its script is not queued behind the
 // opening view's tile files on the browser's connections (docs/MUNICIPAL.md R8). The first base layer takes it.
-let warmWorker = null;
-const baseWorker = () => new Worker(new URL('./base-worker.js', import.meta.url), {type: 'module'});
+// One that fails before that is replaced (worker-start.js).
+const baseWorkers = warmStart(() => watchStart(new Worker(new URL('./base-worker.js', import.meta.url), {type: 'module'})));
 export function warmBaseWorker() {
-  if (!warmWorker && typeof Worker !== 'undefined') warmWorker = baseWorker();
+  if (typeof Worker !== 'undefined') baseWorkers.warm();
 }
 // A warm worker no base layer took (the scene has none).
-export function releaseBaseWorker() {
-  warmWorker?.terminate();
-  warmWorker = null;
-}
+export const releaseBaseWorker = baseWorkers.release;
 
 // Red controls height outside the surveyed area. Green feathers land colour inside its
 // perimeter. Measure from the union so two neighbouring survey windows have no internal seam.
@@ -363,9 +361,9 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
   let markDownloaded;
   const downloaded = new Promise(resolve => { markDownloaded = resolve; });
   const ready = new Promise((resolve, reject) => {
-    const worker = warmWorker ?? baseWorker();
-    warmWorker = null;
+    const worker = baseWorkers.take();
     worker.onmessage = async ({data}) => {
+      if (data.ready) return;
       if (data.view) {
         pendingWindow = false;
         if (data.error) {
@@ -424,7 +422,7 @@ export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, sc
         resolve(true);
       } catch (error) { reject(error); }
     };
-    worker.onerror = event => { markDownloaded(); worker.terminate(); reject(new Error(event.message || 'Base layer worker failed.')); };
+    worker.onerror = worker.onmessageerror = event => { markDownloaded(); worker.terminate(); reject(new Error(event.message || 'Base layer worker failed.')); };
     // ?night=2: lit buildings of the night lighting inventory without a detailed footprint wash the backdrop.
     const TINTS = {warm: [255, 184, 107], neutral: [242, 230, 209], cool: [179, 209, 255]};
     const lit = nightStructures.points.filter(p => p.kind === 'building')

@@ -54,6 +54,7 @@ Repeat on a second district and a cached rebuild. Review ordinary roofs, one lan
 | Navigation and drawing | `start`, `base`, `camera`, `mobile`, `roofs`, `district-ground` | Local viewer, clock, camera and viewport |
 | Streaming and scale | `baked`, `impostors`, `parent-costs`, `tile-release`, `worker-scale` | Tiles, appropriate baked assets, test path or network |
 | Geometry cost | `triangles` | A built tile bundle for the offline audit; a local preview and viewport for `--url`. See [the geometry audit](GEOMETRY-AUDIT.md) |
+| Flickering faces | `flicker` | A built tile bundle; see [below](#flickering-faces) |
 | Local objects | `advertising`, `card-walk`, `cards`, `fountains`, `monuments`, `structures` | Area IDs, story fixtures, inventory and reviewed targets |
 | Lane behaviour | `junction-conflicts`, `permitted-left`, `signal-greens`, `traffic-density`, `traffic-liveness`, `traffic-onset` | Network, demand and observation window. The left-turn example is synthetic |
 | Service | `followed-transit`, `plan-lateness`, `transit-articulation`, `transit-carriageway`, `transit-gaps`, `transit-holds` | Service date, timetable, fleet, lane network and representative trips |
@@ -61,6 +62,14 @@ Repeat on a second district and a cached rebuild. Review ordinary roofs, one lan
 | Compare algorithms | `flow-equivalence`, `flow-merges`, `sim-equivalence` | Reference build or network and reproducible profiles |
 
 Keep defaults in the host's `game/quality.json` or set `CITY_QA_PROFILE` to a JSON file outside the repository. Keys are diagnostic names with argument defaults, for example `{"traffic-liveness":{"scene":"generated/harbor-tiles/scene.json","center":"0,0"}}`. Supply missing profiles and locations explicitly. A host may register additional checks for its providers or release. Share fixes in the original upstream file and add a fictional regression case.
+
+### Flickering faces
+
+Two faces of different colours that lie in one plane, or a few millimetres apart, flicker: the depth buffer cannot tell which is in front, and its answer changes with every step of the camera. Models collect such pairs easily, for example where a string course ends level with a window frame or two boxes share a top.
+
+`./city qa --run flicker --scene ID-tiles` lists the models of a built bundle that have some, the widest first, with the colours, the gap, a spot and a direction to look from. It needs no browser. Only overlaps in view count. `--only TEXT` checks one model, `--gap MM` and `--width M` move the limits (10 mm and 5 cm), and `--max N` fails when more than N models are found.
+
+Move the parts apart in your recipe, 1.5 cm or more, or let the build sink the hidden faces with [`settle_overlaps`](BUILD.md#faces-that-flicker).
 
 ### Signal clearance and vehicle identities
 

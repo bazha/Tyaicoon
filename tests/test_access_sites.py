@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Traffic of minor roads from what they serve, on a fictional street with driveways."""
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +11,7 @@ from shapely.geometry import Point, box, mapping
 
 from harness.access_sites import DEFAULTS, USES, compile_sites, hourly, hours_text, load_defaults, review, review_text
 from harness.area_pipeline import AREA, scene_of
-from harness.context import BuildContext
+from harness.context import ROOT, BuildContext
 from test_parking import Extract
 
 BBOX = [0.0, 0.0, 0.02, 0.02]
@@ -329,6 +331,19 @@ class PatternTests(unittest.TestCase):
         parts = self.day("work", 1, 60)[8], self.day("housing", 1, 40)[8]
         self.assertAlmostEqual(mixed[0], parts[0][0] + parts[1][0])
         self.assertAlmostEqual(mixed[1], parts[0][1] + parts[1][1])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_game_counts_the_same_hours(self):
+        site = dict(arrivalsByUse={use: 10 + i for i, use in enumerate(USES)})
+        script = f"""import {{siteHour}} from {json.dumps((ROOT / 'game/src/traffic-access.js').as_uri())};
+            const [site, patterns] = JSON.parse(await new Response(process.stdin).text());
+            console.log(JSON.stringify(Array.from({{length: 168}}, (_, h) => siteHour(site, patterns, Math.floor(h / 24), h % 24))));"""
+        run = subprocess.run(["node", "--input-type=module", "-e", script], check=True, capture_output=True, text=True,
+                             input=json.dumps([site, self.model["patterns"]]))
+        for h, row in enumerate(json.loads(run.stdout)):
+            arrivals, departures = hourly(site, self.model, h // 24, h % 24)
+            self.assertAlmostEqual(row["arrivals"], arrivals, msg=f"hour {h}")
+            self.assertAlmostEqual(row["departures"], departures, msg=f"hour {h}")
 
     def test_a_city_curve_is_scaled_and_drops_the_generic_weekend(self):
         change = dict(arrivals=[0] * 12 + [5] + [0] * 11, departures=[0] * 13 + [7] + [0] * 10, week=[2, 2, 2])

@@ -79,7 +79,9 @@ export function rasterParcels(features, bbox, width, height, makeCanvas = defaul
   const canvas = makeCanvas(cropWidth, cropHeight);
   const paint = canvas.getContext('2d', {willReadFrequently: true});
   const [west, south, east, north] = bbox;
-  const paths = [];
+  const paths = [], bleed = bleedWidth(bbox, width);
+  // How far beside its outline a parcel can paint: half the widest line, ten times that at a sharp corner (canvas miterLimit).
+  const reach = 5 * Math.max(PAINT_STROKE_PX, bleed);
   for (const feature of features) {
     const style = materials[feature.properties.cover];
     if (!style) continue;
@@ -87,19 +89,24 @@ export function rasterParcels(features, bbox, width, height, makeCanvas = defaul
     const polygons = geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates];
     for (const rings of polygons) {
       const path = new Path2D();
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const ring of rings) {
         ring.forEach(([lon, lat], index) => {
           const x = (lon - west) / (east - west) * width - left;
           const y = (north - lat) / (north - south) * height - top;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y); y1 = Math.max(y1, y);
           if (index === 0) path.moveTo(x, y);
           else path.lineTo(x, y);
         });
         path.closePath();
       }
+      // Most parcels of a tile lie beside its window. They paint nothing there, but Safari's engine spent a third to a half
+      // of the painting on them.
+      if (crop && (x1 < -reach || y1 < -reach || x0 > cropWidth + reach || y0 > cropHeight + reach)) continue;
       paths.push([path, style, PAINT_COVERS.has(feature.properties.cover), isAirfieldParcel(feature)]);
     }
   }
-  const bleed = bleedWidth(bbox, width);
   function draw(styleIndex) {
     const color = (style) => styleIndex === 0 ? style[0] : 'rgb(' + Math.min(255, style[1] * 40) + ',0,0)';
     paint.fillStyle = color(materials.unknown);

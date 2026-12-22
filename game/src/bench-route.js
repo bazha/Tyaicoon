@@ -15,6 +15,7 @@ import {decodeCamera, validTime} from './hud/share.js';
 export const STREET_DISTANCE_M = 300;
 export const DISTRICT_DISTANCE_M = 2500;
 export const FAR_DISTANCE_CAP_M = 6000;   // no derived stop is farther than this from the home target
+export const NOON_HOUR = '12:00';   // the sun is up and shadows are drawn, whatever the hour the route starts at
 export const NIGHT_HOUR = '22:00';
 export const STOP_TIMEOUT_MS = 20000;
 export const MAX_STOPS = 12;
@@ -59,8 +60,8 @@ export function parseBenchStops(raw) {
 }
 
 // The route of a tiled scene without a list, from the resolved experience block (experience.js: scene metres,
-// `home: {target: {x, z}, distance, azimuth, polar}`, zoom range): home, a street stop, a district stop, a far stop and
-// home at night. Every stop looks at the home target and none is farther than FAR_DISTANCE_CAP_M, so the tile load
+// `home: {target: {x, z}, distance, azimuth, polar}`, zoom range): home, a street stop, a district stop, a far stop,
+// home at noon and home at night. Every stop looks at the home target and none is farther than FAR_DISTANCE_CAP_M, so the tile load
 // of the whole route stays that of the visitor's own start. Stops the zoom range squeezes onto one distance are dropped.
 export function deriveTiledStops(experience) {
   const {home, minDistance = 6, maxDistance = Infinity} = experience;
@@ -76,7 +77,7 @@ export function deriveTiledStops(experience) {
     at('far', FAR_DISTANCE_CAP_M),
   ];
   const kept = day.filter((stop, index) => index === 0 || Math.abs(stop.distance - day[index - 1].distance) > 1);
-  return [...kept, {...at('home-night', home.distance), hour: NIGHT_HOUR}];
+  return [...kept, {...at('home-noon', home.distance), hour: NOON_HOUR}, {...at('home-night', home.distance), hour: NIGHT_HOUR}];
 }
 
 // The stops the viewer flies, in scene metres: null for the original route. `data` is the scene manifest, `experience` the

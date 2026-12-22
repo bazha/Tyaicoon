@@ -24,10 +24,12 @@ const flat = () => 0;
 const FOV = 42, PHONE = 1278;
 
 // Digests of the output before landmark tiers existed (the code at the commit this setting was added on, same fixtures).
+// `leafItems` was taken again when the ground's window shrank to the tile (geometry.js tileGround): the texture coordinates of
+// the ground changed with it, and nothing else.
 const BEFORE = {
   model: 'fb8287760d51afe72c1a32bdc6aa2fa7823b7e28a8aa0a9144ca6f80f3c3ba1c',
   textured: 'ba4b1e58cc69a34fc80bcdbc7150f4264a645c04530fe1185c1c0d81fe920f91',
-  leafItems: 'cc0a42ab4227df06578a5532980f7c329ecac65ae53126011b3aacac67a7684f',
+  leafItems: 'b2fb2471084aa044ca2d6656712b09a78e3253159a82df0a33a30832bdfd9ef3',
   leafLandmarks: '6293d69316491df2d5702b3d6aeb9786ce9f2576f8c5f2befa59dc4fcd98321b',
 };
 

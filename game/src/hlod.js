@@ -8,6 +8,18 @@ import {joinParcels} from './parcel-pieces.js';
 
 export const MAX_LEVEL = 6;
 
+// A tile's ground texture is a window of one raster of the whole scene, widened by one to two blocks of this many texels
+// and aligned to them, so that its mip levels 0-4 average the same texels as the scene's would. A leaf or a parent is
+// drawn within level 3 even at a flat angle. Blocks of 64 gave a tile of 125 m four times the texels its square has.
+export const GROUND_BLOCK = 16;
+// [start, length] of that window along one side of a raster of `size` texels, for ground between `from` and `to` (shares of
+// the scene's extent). An edge on a block's border, give or take a rounding error, belongs to that border: the build works
+// the same window out for its memory estimate (harness/tile_memory.py).
+export function groundWindow(from, to, size) {
+  const start = Math.max(0, Math.floor(from * size / GROUND_BLOCK + 1e-6) - 1) * GROUND_BLOCK;
+  return [start, Math.min(size, (Math.ceil(to * size / GROUND_BLOCK - 1e-6) + 1) * GROUND_BLOCK) - start];
+}
+
 // Width in metres below which a level leaves elements out: 0.5 m at level 1 (markings, kerbs, wires, poles,
 // sign faces, rail heads), doubling per level (doors and pits at 2, balconies at 3, roof plant at 4 and up).
 export function dropSize(level) {
