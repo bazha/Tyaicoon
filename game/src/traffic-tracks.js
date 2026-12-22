@@ -4,6 +4,7 @@
 // timetable's trams, so a city without trams has none.
 import {LANE_OFFSET} from './transit-follow.js';
 import {pointAlong} from './transit-service.js';
+import {bodyOverlap} from './traffic-collisions.js';
 
 const TRAM_HALF_M=1.25;
 const CAR_HALF_M=.95;
@@ -18,6 +19,7 @@ function* cells(x0,z0,x1,z1){
 }
 
 // {lanes: Map(lane => [{from, to}]), trams: Set of trip ids}, in lane metres, in driving order; null without trams.
+// `across` finds the tracks a bus route crosses (busCrossings).
 export function trackCrossings(net,service){
   const trams=new Set(),shapes=new Set();
   for(const trip of service.trips){
@@ -34,15 +36,33 @@ export function trackCrossings(net,service){
     const track=i=>net.project(pointAlong(shape,shape[i][2],LANE_OFFSET));
     for(let i=1;i<(shape?.length??0);i++){
       const key=shape[i-1].slice(0,2).join()+' '+shape[i].slice(0,2).join();
-      if(pieces.has(key))continue;
+      const metres=[id,shape[i-1][2],shape[i][2]];
+      if(pieces.has(key)){pieces.get(key).on.push(metres);continue;}
       const [x,z]=track(i-1),[u,v]=track(i);
-      const piece={x,z,dx:u-x,dz:v-z};
+      const piece={x,z,dx:u-x,dz:v-z,on:[metres]};
       pieces.set(key,piece);
       for(const cell of cells(x,z,u,v)){
         if(!grid.has(cell))grid.set(cell,[]);
         grid.get(cell).push(piece);
       }
     }
+  }
+  // The tracks across a straight piece of road: where on it (0 to 1), and how far to each side a vehicle of this half
+  // width has to stay clear.
+  function across(x,z,ex,ez,halfWidth){
+    const found=[],seen=new Set(),length=Math.hypot(ex,ez);
+    for(const cell of cells(x,z,x+ex,z+ez))for(const track of grid.get(cell)??[]){
+      if(seen.has(track))continue;
+      seen.add(track);
+      const cross=ex*track.dz-ez*track.dx,size=length*Math.hypot(track.dx,track.dz);
+      if(!size)continue;
+      const cos=Math.abs(ex*track.dx+ez*track.dz)/size;
+      if(cos>ALONG_COS)continue;
+      const a=((track.x-x)*track.dz-(track.z-z)*track.dx)/cross,b=((track.x-x)*ez-(track.z-z)*ex)/cross;
+      if(a<0 || a>1 || b<0 || b>1)continue;
+      found.push({at:a,along:b,track,half:(TRAM_HALF_M+CLEAR_M+halfWidth*cos)/Math.sqrt(1-cos*cos)});
+    }
+    return found;
   }
   const lanes=new Map();
   for(const lane of net.lanes.values()){
@@ -52,19 +72,8 @@ export function trackCrossings(net,service){
     let start=0;
     for(const part of lane.parts){
       const x=part.x-part.dz*lane.offsetM,z=part.z+part.dx*lane.offsetM;
-      const ex=part.dx*part.length,ez=part.dz*part.length,seen=new Set();
-      for(const cell of cells(x,z,x+ex,z+ez))for(const track of grid.get(cell)??[]){
-        if(seen.has(track))continue;
-        seen.add(track);
-        const cross=ex*track.dz-ez*track.dx,size=part.length*Math.hypot(track.dx,track.dz);
-        if(!size)continue;
-        const cos=Math.abs(ex*track.dx+ez*track.dz)/size;
-        if(cos>ALONG_COS)continue;
-        const a=((track.x-x)*track.dz-(track.z-z)*track.dx)/cross,b=((track.x-x)*ez-(track.z-z)*ex)/cross;
-        if(a<0 || a>1 || b<0 || b>1)continue;
-        const half=(TRAM_HALF_M+CLEAR_M+CAR_HALF_M*cos)/Math.sqrt(1-cos*cos);
-        spans.push({from:start+a*part.length-half,to:start+a*part.length+half});
-      }
+      for(const {at,half} of across(x,z,part.dx*part.length,part.dz*part.length,CAR_HALF_M))
+        spans.push({from:start+at*part.length-half,to:start+at*part.length+half});
       start+=part.length;
     }
     if(!spans.length)continue;
@@ -76,7 +85,7 @@ export function trackCrossings(net,service){
     }
     lanes.set(lane,merged);
   }
-  return {lanes,trams};
+  return {lanes,trams,across};
 }
 
 export const onTracks=(tracks,lane,m,length)=>
@@ -170,5 +179,88 @@ export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,open,arriva
       state=advance(state,lane.length);
     }
     return go();
+  }
+}
+
+// ---- buses ----
+// A bus follows its route by the second and knows nothing of lanes ahead, so it has its own rule (transit-follow.js
+// `trackHold`): the same as for cars, with the whole bus clear of the tracks before it goes.
+const STEP_M=2,CHUNK_M=64;
+const TRAM_NEAR_M=15;        // a held tram this close is about to go
+
+// The tracks across a bus route, worked out for the part of it in use. at(metre) is [longitude, latitude, heading] on
+// the route, level(metre) is false where the road is on a bridge or in a tunnel.
+export function busCrossings(tracks,project,{at,level,length,halfWidth=1.275}){
+  const chunks=new Map();
+  function chunk(k){
+    if(chunks.has(k))return chunks.get(k);
+    const found=[];
+    let [x,z]=project(at(k*CHUNK_M));
+    for(let m=k*CHUNK_M;m<Math.min(length,(k+1)*CHUNK_M);m+=STEP_M){
+      const [u,v]=project(at(Math.min(length,m+STEP_M)));
+      if(level(m))for(const {at:a,along,track,half} of tracks.across(x,z,u-x,v-z,halfWidth))
+        found.push({from:m+a*STEP_M-half,to:m+a*STEP_M+half,half,
+          trams:new Map(track.on.map(([shape,from,to])=>[shape,from+along*(to-from)]))});
+      x=u;z=v;
+    }
+    chunks.set(k,found);
+    return found;
+  }
+  return (from,to)=>{
+    const spans=[];
+    for(let k=Math.max(0,Math.floor(from/CHUNK_M));k*CHUNK_M<Math.min(to,length);k++)spans.push(...chunk(k));
+    return spans.sort((a,b)=>a.from-b.from);
+  };
+}
+
+// Where a bus (metres of its centre) has to wait for the tracks before it, or null.
+//  metre, length  the bus now
+//  goal           where it would be after this step
+//  crossings      busCrossings of its route
+//  poseAt         the box of a piece of the road, for its metre and length
+//  obstacles      the vehicles near a box, as bodies with a speed
+//  trams          the trams around: {shape, metre, length, speed, held}
+export function busTrackHold({metre,length,speed,goal},{crossings,poseAt,obstacles,trams,gap}){
+  const nose=metre+length/2,tail=metre-length/2,close=length+BEHIND_M+WAIT_M;
+  const spans=crossings(tail-1,nose+Math.max(12,goal-metre+WAIT_M)+3*length);
+  // On some of them already: go on, also over those behind them where it could not stand in between.
+  let i=0,on=-Infinity;
+  while(i<spans.length && (spans[i].from<=nose || spans[i].from-on<close)){
+    if(spans[i].to>tail)on=Math.max(on,spans[i].to);
+    i++;
+  }
+  while(i<spans.length){
+    if(spans[i].from-WAIT_M>=goal+length/2)return null;
+    // Tracks without room for the bus between them are crossed in one go.
+    const start=spans[i].from,group=[spans[i]];
+    let to=spans[i].to;
+    for(i++;i<spans.length && spans[i].from-to<close;i++){group.push(spans[i]);to=Math.max(to,spans[i].to);}
+    const need=to+BEHIND_M+length/2;
+    if(tramComing(group,need) || !room(start,need+length/2+gap))return Math.max(metre,start-WAIT_M-length/2);
+  }
+  return null;
+
+  function tramComing(group,need){
+    const clear=(need-metre)/Math.max(speed,4)+MARGIN_S;
+    return trams.some(tram=>group.some(span=>{
+      if(!span.trams.has(tram.shape))return false;
+      const at=span.trams.get(tram.shape),left=at-span.half-(tram.metre+tram.length/2);
+      if(tram.metre-tram.length/2>at+span.half)return false;
+      if(left<=0)return true;
+      return tram.speed>.3 ? left/tram.speed<clear : tram.held && left<TRAM_NEAR_M;
+    }));
+  }
+  // Nobody stands, or will soon stand, where the bus has to be.
+  function room(start,end){
+    for(let m=start+1;m<end;m+=2){
+      const box=poseAt(m,2);
+      for(const body of obstacles(box)){
+        if(bodyOverlap(box,body,0)<=.1)continue;
+        const along=body.dx*box.dx+body.dz*box.dz;
+        if(Math.abs(along)<.7 ? (body.speed??0)>1 : m+Math.min(body.speed??0,8)*along*1.5>=end)continue;
+        return false;
+      }
+    }
+    return true;
   }
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTrafficState} from '../src/traffic-sim.js';
 import {bodyOverlap} from '../src/traffic-collisions.js';
-import {insetOffTracks,onTracks,trackCrossings,trackHold} from '../src/traffic-tracks.js';
+import {busCrossings,busTrackHold,insetOffTracks,onTracks,trackCrossings,trackHold} from '../src/traffic-tracks.js';
 
 // Fictional: a one-way street runs east through a node 12 m behind a tram track that crosses it from north to south.
 const xy = (x, z) => [x / 111320, -z / 111132], date = '2026-12-04', TRACK = -14, START = 36000;
@@ -77,4 +77,78 @@ test('a stop line close behind the tracks moves up only as far as a car needs', 
   assert.equal(insetOffTracks(zones, short, 4.6, 7), 72 - (63 + .3 + 2.3));
   assert.equal(insetOffTracks(zones, short, 4.6, 4), 4, 'clear of them already');
   assert.equal(insetOffTracks(zones, short, 8.6, 7), 7, 'no room for a truck');
+});
+
+// ---- buses ----
+// Buses run east along the same street in pairs, 14 s apart, and stop for 40 s with the first bus just clear of the
+// tracks: behind it there is no room for the second.
+const STOP = 300 + TRACK + 1.9 + 6.5, PAIR = 14;
+const street = [[...xy(-300, -1.75), 0], [...xy(300, -1.75), 600]];
+const busTimes = start => [start, start, start + STOP / 10, start + STOP / 10 + 40, start + STOP / 10 + 71, start + STOP / 10 + 71];
+const withBuses = () => {
+  const base = service('tram');
+  return {...base, stops: {...base.stops, w: ['West', ...xy(-300, 0)], h: ['Halt', ...xy(STOP - 300, 0)], e: ['East', ...xy(300, 0)]},
+    shapes: {...base.shapes, street}, patterns: [...base.patterns, {shape: 'street', stops: ['w', 'h', 'e'], matches: [[0, 0], [STOP, 0], [600, 0]]}],
+    trips: [...base.trips, ...Array.from({length: 8}, (_, i) => ['bus' + i, '2', 'bus', 'East', 1, busTimes(START + 20 + Math.floor(i / 2) * 150 + i % 2 * PAIR)])]
+      .sort((a, b) => a[5][0] - b[5][0])};
+};
+
+test('a bus does not stop on the tracks behind another bus', () => {
+  const sim = createTrafficState(network, {weekly: Array.from({length: 7}, () => Array(24).fill(.1))}, date, null, null,
+    {limits: {carBubble: true, transitFollow: true, carBubbleRadiusM: 360}});
+  sim.attachService(withBuses(), models);
+  sim.setBubble(xy(0, 0));
+  const {drivers, net} = sim, [track] = net.project(xy(TRACK, 0)), last = new Map();
+  let stood = 0, met = 0;
+  const passed = new Set();
+  drivers.seekTo(START);
+  for (let t = .5; t <= 640; t += .5) {
+    drivers.stepToward(START + t, Infinity);
+    const states = [...drivers.transitStates().values()], trams = states.filter(s => s.trip[2] === 'tram').flatMap(s => s.footprints);
+    for (const {trip, footprints: [body]} of states.filter(s => s.trip[2] === 'bus' && s.footprints.length)) {
+      const before = last.get(trip[0]);
+      if (before !== undefined && body.x - before < .02 && Math.abs(body.x - track) < body.length / 2 + 1.25) stood += .5;
+      if (trams.some(tram => bodyOverlap(body, tram, 0) > .1)) met++;
+      if (body.x - body.length / 2 > track + 2) passed.add(trip[0]);
+      last.set(trip[0], body.x);
+    }
+  }
+  assert.equal(passed.size, 8, 'every bus gets across');
+  assert.equal(stood, 0, `${stood} s on the tracks`);
+  assert.equal(met, 0);
+});
+
+test('a bus finds the tracks of its route, but not under a bridge', () => {
+  const {net} = simulate('tram'), at = m => [...xy(m - 300, 0), 0];
+  const route = level => busCrossings(net.tracks, net.project, {at, level, length: 600})(0, 600);
+  const [span, ...rest] = route(() => true);
+  assert.equal(rest.length, 0);
+  assert.ok(Math.abs((span.from + span.to) / 2 - (300 + TRACK)) < .1, JSON.stringify(span));
+  assert.ok(Math.abs(span.trams.get('line') - 200) < .1);
+  assert.deepEqual(route(() => false), []);
+});
+
+const spans = [{from: 60, to: 63, half: 1.5, trams: new Map([['line', 200]])}];
+const busHold = (bus, {bodies = [], trams = [], crossings = () => spans} = {}) => busTrackHold({metre: 50, length: 12, speed: 8, goal: 58, ...bus},
+  {crossings, trams, gap: 2, poseAt: (m, length) => ({x: m, z: 0, dx: 1, dz: 0, length, width: 2.2}), obstacles: () => bodies});
+const body = (x, speed, more) => ({x, z: 0, dx: 1, dz: 0, length: 12, width: 2.5, speed, ...more});
+
+test('a bus waits for room behind the tracks and for a tram', () => {
+  const stop = 60 - 1 - 6;
+  assert.equal(busHold(), null);
+  assert.equal(busHold({}, {bodies: [body(80, 0)]}), stop, 'a bus stands too near behind them');
+  assert.equal(busHold({}, {bodies: [body(80, 8)]}), null, 'it drives on');
+  assert.equal(busHold({}, {bodies: [body(84, 0)]}), null, 'there is room');
+  assert.equal(busHold({metre: 56, goal: 64}, {bodies: [body(80, 0)]}), null, 'on the tracks it goes on');
+  assert.equal(busHold({metre: 30, goal: 38}, {bodies: [body(80, 0)]}), null, 'still far away');
+  const tram = more => ({trams: [{shape: 'line', metre: 150, length: 30, speed: 10, held: false, ...more}]});
+  assert.equal(busHold({}, tram()), stop, 'a tram comes');
+  assert.equal(busHold({}, tram({metre: 20})), null, 'it is far away');
+  assert.equal(busHold({}, tram({metre: 217})), null, 'it is past');
+  assert.equal(busHold({}, tram({metre: 200, speed: 0})), stop, 'it stands on the crossing');
+  assert.equal(busHold({}, tram({metre: 175, speed: 0})), null, 'it stands at its stop');
+  assert.equal(busHold({}, tram({metre: 175, speed: 0, held: true})), stop, 'it is about to go');
+  const two = [spans[0], {...spans[0], from: 70, to: 73}];
+  assert.equal(busHold({}, {crossings: () => two, bodies: [body(90, 0)]}), stop, 'no room between two tracks');
+  assert.equal(busHold({metre: 58, goal: 66}, {crossings: () => two, bodies: [body(90, 0)]}), null, 'on the first it goes on over the second');
 });
