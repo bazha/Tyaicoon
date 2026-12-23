@@ -349,7 +349,12 @@ export function laneSequenceState(paths, data, trip, state, pose) {
   const shape = state.shape ?? data.shapes[id];
   if (!shape?.length || !Number.isFinite(pose?.meter ?? state.meter)) return state;
   const path = paths.pathFor(id, shape);
-  if (!path) return state;
+  // A tram has no road lanes. It is still where the simulation has it, which the cars and buses around it go by.
+  if (!path) {
+    if (!pose?.xy?.every(Number.isFinite)) return state;
+    const speed = pose.speed ?? state.speed;
+    return {...state, shape, xy: pose.xy.slice(), meter: pose.meter ?? state.meter, speed, braking: speed < .5 || state.braking};
+  }
   const meter = pose?.meter ?? state.meter, speed = pose?.speed ?? state.speed;
   const xy = path?.xyAt(meter) ?? pointAlong(shape, meter, 1.75);
   const position = path?.pathAt(meter);
