@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {fetchNamed} from './named-fetch.js';
 
 // One optional request after dusk. Interleave signed decimetres and the
 // actual owner tile (which can differ from floor(xz / size) for decks).
@@ -18,7 +19,7 @@ export function distantLamps(ref, indexUrl, group, uniforms, render) {
   async function load() {
     controller = new AbortController();
     try {
-      const response = await fetch(new URL(ref.file, indexUrl), {signal: controller.signal});
+      const response = await fetchNamed(new URL(ref.file, indexUrl), {signal: controller.signal});
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const buffer = await response.arrayBuffer();
       if (controller.signal.aborted) return;

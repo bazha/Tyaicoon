@@ -29,6 +29,8 @@ export function restoreHop(storage = globalThis.sessionStorage, now = () => Date
 export function decide({build, latest, storage = globalThis.sessionStorage, now = () => Date.now()}) {
   if (!latest?.commit || !build?.time) return 'unknown';
   if (sameBuild(build, latest)) return 'current';
+  // Just after a release a location of the host can still have the version before: this page is the newer one.
+  if (Date.parse(latest.time) < Date.parse(build.time)) return 'current';
   let hop = null;
   try { hop = JSON.parse(storage?.getItem(HOP_KEY) ?? 'null'); } catch { hop = null; }
   const target = `${latest.commit} ${latest.time}`;

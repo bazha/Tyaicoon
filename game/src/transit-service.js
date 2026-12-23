@@ -2,6 +2,7 @@
 import {composeRoad} from './transit-lane-path.js';
 import {laneSequenceState} from './transit-lane-path-v2.js';
 import {followIndex} from './transit-follow.js';
+import {fetchPatiently} from './named-fetch.js';
 const planRetention=120;
 function upper(length, valueAt, value) {
   let lo=0, hi=length;
@@ -565,7 +566,7 @@ export function transitRosterWithTraffic(index,time,traffic){
 const prefetched=new Map();
 const serviceUrl=(reference,base)=>new URL(reference.file,new URL(base,location.href)).href;
 async function fetchService(url){
-  const r=await fetch(url);if(!r.ok)throw Error('Could not load the transit timetable ('+r.status+').');
+  const r=await fetchPatiently(url);if(!r.ok)throw Error('Could not load the transit timetable ('+r.status+').');
   return r.json();
 }
 // A timetable already read is not fetched again by a late prefetch (the viewer may defer it, docs/MUNICIPAL.md R8).
@@ -601,5 +602,16 @@ export async function readService(reference,base,traffic,options={}){
   // A bubble must receive initial offsets before its first service seek.
   if (localLanes && options.beforeAttach) await options.beforeAttach(index);
   traffic?.attachService?.(service,reference.models,undefined,movement);
-  return scheduled ? followIndex(index,options.repeatable ? {...movement,catchUpMs:0} : movement) : index;
+  if (!scheduled) return index;
+  const followed=followIndex(index,options.repeatable ? {...movement,catchUpMs:0} : movement);
+  return options.timetableOnly ? withTimetableReplay(index, followed, options.timetableOnly) : followed;
+}
+
+// An accelerated rail replay can cross many minutes of bus interactions in
+// seconds. Use dated timetable poses for the unsimulated fleet in that mode.
+// Road simulation snapshots still own vehicles running on the lane network.
+export function withTimetableReplay(index, followed, active) {
+  const selected=()=>active() ? index : followed;
+  return {...followed, ready:t=>selected().ready(t), active:t=>selected().active(t),
+    state:(trip,t)=>selected().state(trip,t)};
 }

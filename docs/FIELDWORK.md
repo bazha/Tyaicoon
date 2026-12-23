@@ -115,6 +115,7 @@ For citywide work use `--map ../study/region.osm.pbf --boundary ../study/city.ge
 - **Public art.** Check points against an artist's catalogue, commission record or plaque and a dated view. Distinguish an independent work, a wall plaque, a bridge attachment and a piece integrated into a building. Use `monuments: []` to inventory supported mapped points in the district, then supply reviewed entries in `monuments_file`. The [compiler](../harness/monuments.py) checks the target, view, evidence and any wall support. Keep unresolved points visible in the study.
 - **Schools and campuses.** Compare mapped sites with education registers. Keep kindergartens, schools and higher education distinct. Reconcile sites with teaching buildings, retain wings, annexes, sports courts and internal courtyards, then inspect one representative per family.
 - **Fuel and shops.** Inventory every network present. Verify typical canopy, columns, pump islands, sign, shopfront colours and roof from a representative exterior. Reuse shared profiles across confirmed locations. Check recognition at the normal camera without reading the lettering. Record unknown networks and ambiguous tenants separately.
+- **Rail stations.** Check service calendars, source terms, platform sides, station entrances and track direction. Compare cab shape, window rhythm, doors and livery with dated photographs. Record inferred platforms, equipment and passenger counts in the [station profile](RAIL.md).
 - **Airports.** Inventory every aerodrome, heliport and hospital pad in or near the area, including a field outside the built area, which stays a gateway (listed from OurAirports, with its OSM objects where they are mapped). Read the codes (ICAO is the key, IATA the public one) from the map first, then from OurAirports, and check them against the operator or the civil aviation authority. For each runway compare the mapped designators, headings, lengths, surfaces and lighting with the register, and read the report's disagreements before choosing a side. Find what the open map lacks: numbered stands, gates, jet bridges, holding positions, taxiway names, PAPI, approach and runway lights, tower, windsocks and fence. Ask the operator for a stand chart and the national AIP for lighting and approach systems. Each source needs its own terms, so enter values by hand with the page cited instead of copying a chart. Run `./city municipal airports AREA --ourairports DIR`, keep the report in the study and record which fallback rules stand in for each missing item. Also ask where the airside service roads run, which stands and taxiways they cross at marked crossings, where buses, fuel bowsers and catering trucks park and where the fuel farm is: the open map often lacks them and the [apron service roads](AIRPORTS.md#apron-service-roads) are then Synthetic. Where the terminal has jet bridges or a stop the map lacks or misplaces, record them with a source in a [local airfield features](AIRPORTS.md#local-airfield-features) file and ask which stands are contact stands. Never present an estimated item as observed. See the [airport guide](AIRPORTS.md).
 - **Flight planning.** Verify timetable licence, local clock, model sources, runway ends, hold and exit nodes, and stand availability. Review [the service day](FLIGHT-DAY.md) against hourly counts and preserve each estimate separately.
 - **Aircraft.** Which operators and types appear in the dated seasonal timetable? Record the operating airline’s ICAO code separately from the marketing carrier. Check coverage with `node game/scripts/missing-liveries.mjs --file timetable.json`. Compare the [gallery](AIRCRAFT.md) with manufacturer drawings and dated public photographs. Keep schedules in the study and contribute only reusable dimensions and paint descriptions.
@@ -161,3 +162,26 @@ Write short, different observations for ordinary houses on the same street. Expl
 Rebuild from the offline cache, compare the scene hash and verify the tile reconstruction. Compare reference views against the game, including ordinary roofs and a neighbouring block. Review night and day, a narrow viewport and a second district. Check labels, map links, story citations, loading, movement and the browser console. Use the camera and tile tools in [the municipal guide](MUNICIPAL.md) to record repeatable checks.
 
 Report the achieved boundary, comparison views, checked sources, remaining estimates, build commands, performance and the next untested area. Preserve the previous release before [publishing](DEPLOY.md).
+
+### Connected rail services
+
+Trace the continuous path through switches from each boarding point to the
+next. Preserve the operator calendar, track IDs, coordinate reference system
+and evidence for pass times separately. Check platform sides and compare
+both directions with the [rail guide](RAIL.md#ride-across-a-tiled-city).
+
+For busy stations measure the lateral separation of parallel tracks and
+check the approach at both ends. Record the source of each track assignment,
+terminal staging, calendar exception and vehicle type. Reconcile domestic
+and international train numbers before counting services. Test simultaneous
+arrivals and opposing movements with the [multi-track guide](RAIL.md#parallel-platforms-and-service-types).
+
+For [road level crossings](RAIL.md#road-level-crossings), inventory shared
+rail and road vertices, approach directions, barriers and separate footways.
+Group multiple tracks at the same road. Exclude grade-separated ways and
+check the adjacent running line against imagery or mapped nodes. Record
+unknown protection, route coverage, measurement date and access restrictions.
+
+For [non-boarding trains](RAIL.md#non-boarding-demos), distinguish the
+operator's service days, physical alignment, dispatch path and observed
+times. Record gaps and inspect crossings before choosing a replay window.

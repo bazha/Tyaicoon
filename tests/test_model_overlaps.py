@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+import shapely
 
 from harness.architecture import Model
 from harness.layers import architecture
@@ -67,11 +68,64 @@ class SettleTest(unittest.TestCase):
         parts = house((1, 3, 1, 2, TRIM, 0.015))
         self.assertIs(settle(parts), parts)
 
-    def test_a_part_thinner_than_the_hollow_stays_whole(self):
+    def test_a_thin_part_has_its_back_for_a_floor(self):
         model = Model()
         model.box((0, 1, 0), (2, 2, 0.012), GLASS)
-        model.box((0, 1, 0), (0.5, 0.5, 0.012), TRIM)
-        self.assertIs(settle(model.parts), model.parts)
+        model.box((0, 1, 0.003), (0.5, 0.5, 0.006), TRIM)     # level with the front of the pane
+        pane = settle(model.parts)[0]
+        self.assertAlmostEqual(area(pane, 2, 0.006), 4 - 0.25, places=1)
+        self.assertAlmostEqual(area(pane, 2, -0.006), 4, places=6)
+        self.assertEqual(sorted({v[2] for v in pane["vertices"]}), [-0.006, 0.006])
+        # Level with both sides, it leaves one floor in the middle, and no window through the pane.
+        model.parts[1] = dict(model.parts[1], center=[0, 1, 0], size=[0.5, 0.5, 0.012])
+        pane = settle(model.parts)[0]
+        self.assertAlmostEqual(area(pane, 2, 0), 0.25, places=1)
+
+    def test_strips_that_cross_on_opposite_sides_of_a_thin_panel_leave_no_hole(self):
+        # Each side of the panel is hollowed under its strips, and neither may count on the other where both are.
+        def panel(*strips, thick=0.012):
+            model = Model()
+            model.box((0, 2, 0), (4, 4, thick), WALL)
+            for x, y, wide, high, front, turn in strips:
+                half = thick / 4
+                if not turn:
+                    model.box((x, y, half if front else -half), (wide, high, 2 * half), GLASS)
+                    continue
+                c, s = np.cos(turn), np.sin(turn)
+                corners = [(x + c * u * wide / 2 - s * v * high / 2, y + s * u * wide / 2 + c * v * high / 2) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                z = 2 * half if front else -2 * half
+                face = [[0, 1, 2], [0, 2, 3]] if front else [[0, 2, 1], [0, 3, 2]]
+                model.parts.append(dict(kind="mesh", color=GLASS, vertices=[[float(a), float(b), z] for a, b in corners], faces=face))
+            return model.parts
+
+        cases = dict(
+            crossing=panel((0.4, 2, 0.4, 2, True, 0), (0, 2.4, 2, 0.4, False, 0)),
+            at_an_angle=panel((0.2, 2, 0.4, 2, True, 0.6), (0, 2.1, 2, 0.4, False, -0.3)),
+            touching=panel((0.4, 2, 0.4, 2, True, 0), (-0.8, 2, 2, 0.4, False, 0)),
+            on_one_place=panel((0.4, 2, 0.4, 2, True, 0), (0.4, 2, 0.4, 2, False, 0)),
+            three=panel((0.4, 2, 0.4, 2, True, 0), (0, 2.4, 2, 0.4, False, 0), (0, 1.4, 2, 0.3, False, 0.2)),
+            to_the_edge=panel((0.4, 2, 0.4, 4, True, 0), (0, 2.4, 4, 0.4, False, 0)),
+            a_thicker_one=panel((0.4, 2, 0.4, 2, True, 0), (0, 2.4, 2, 0.4, False, 0), thick=0.0175),
+            on_a_wall=panel((0.4, 2, 0.4, 2, True, 0), (0, 2.4, 2, 0.4, False, 0))
+            + [dict(kind="box", color=TRIM, center=[0, 2, -0.106], size=[5, 5, 0.2], yaw=0.0)],
+        )
+        for name, parts in cases.items():
+            with self.subTest(name):
+                panel_part = settle(parts)[0]
+                self.assertIsNot(panel_part, parts[0])
+                points = np.array(panel_part["vertices"])[np.array(panel_part["faces"])][:, :, :2]
+                self.assertAlmostEqual(shapely.union_all(shapely.polygons(points), grid_size=1e-5).area, 16, delta=1e-3)
+
+    def test_a_floor_keeps_clear_of_other_faces(self):
+        parts = house((1, 3, 1, 2, TRIM, 0.0), (0.5, 3.5, 0.5, 2.5, GLASS, -0.015))
+        wall = settle(parts)[0]
+        axis = next(k for k in range(3) if np.ptp(np.array(parts[2]["vertices"])[:, k]) == 0)
+        level = parts[2]["vertices"][0][axis]
+        inward = np.sign(np.array(wall["vertices"])[:, axis].mean() - level)
+        depths = {round(abs(v[axis] - level), 4) for v in wall["vertices"] if 0 < (v[axis] - level) * inward < 0.1}
+        self.assertEqual(len(depths), 1)
+        self.assertGreaterEqual(min(depths) - 0.015, 0.0105)
+        self.assertGreater(area(wall, axis, level + min(depths) * inward), 1.9)
 
     def test_like_finishes_and_buried_faces_are_left_alone(self):
         parts = house((1, 3, 1, 2, "#c8b89b", 0.0))

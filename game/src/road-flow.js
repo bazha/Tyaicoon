@@ -1,3 +1,4 @@
+import {crossingLimit} from './level-traffic.js';
 import {collisionIndex,bodyOverlap} from './traffic-collisions.js';
 import {hourlyDensity} from './street-density.js';
 import {trafficRole,demandScale} from './traffic-demand.js';
@@ -72,7 +73,8 @@ export function trafficLanes(...args) {
   do {result=job.next();} while(!result.done);
   return result.value;
 }
-export function* buildTrafficLanes(features,project,settings,bindDensity,joins) {
+// bindAccess(feature id, reverse): the site a minor road belongs to (accessRoads of traffic-access.js), or null.
+export function* buildTrafficLanes(features,project,settings,bindDensity,joins,bindAccess) {
   let batch=0;
   const sections=[], seen=new Set(), starts=new Map(), startsAt=new Map(), endsAt=new Map(), signals=new Map();
   const cell=(x,z)=>Math.floor(x/25)+','+Math.floor(z/25);
@@ -100,25 +102,30 @@ export function* buildTrafficLanes(features,project,settings,bindDensity,joins) 
     if(!dirs?.some(Boolean)) continue;
     const raw=f.geometry.coordinates, points=raw.map(xy=>project(xy));
     const count=Math.max(1,p.lanes || (dirs.every(Boolean)?2:1));
+    const both=dirs.every(Boolean), sharing=[0,0];
+    // A one-lane two-way road takes both directions with a narrow passing offset.
+    const directionsOf=i=>p.transitLanes?.includes(i) ? [] : both && count===1 ? [0,1] : [both ? Number(i<count/2) : Number(!dirs[0])];
+    for(let i=0;i<count;i++)for(const reverse of directionsOf(i))sharing[reverse]++;
     for(let i=0;i<count;i++) {
-      if(p.transitLanes?.includes(i)) continue;
-      const both=dirs.every(Boolean);
-      // A one-lane two-way road takes both directions with a narrow passing offset.
-      const directions=both && count===1 ? [0,1] : [both ? Number(i<count/2) : Number(!dirs[0])];
+      const directions=directionsOf(i);
       for(const reverse of directions) {
         const path=reverse?[...points].reverse():points;
         const key=f.id+'/'+i+'/'+reverse;
         const offset=both && count===1 ? .85 : ((i+.5)/count-.5)*Math.max(3, (p.width||count*3.1)
           -1.45*Object.values(p.cycleway??{}).filter(v=>v==='lane').length)*(reverse?-1:1);
         const speed=parseFloat(p[reverse?'maxspeed:backward':'maxspeed:forward']??p.maxspeed);
-        const edge={key,kind,speed:Math.min(roads[kind][0],speed>0?speed:Infinity)/3.6,
-          load:roads[kind][1],demand,parts:[],start:path[0],end:path.at(-1)};
+        const site=bindAccess?.(f.id,reverse);
+        // The lanes open to cars in one direction share the flow of the road.
+        const access=site && {...site,lanes:sharing[reverse]};
+        const edge={key,kind,speed:access ? access.speed/3.6 : Math.min(roads[kind][0],speed>0?speed:Infinity)/3.6,
+          load:access ? 0 : roads[kind][1],demand,access,parts:[],start:path[0],end:path.at(-1)};
         for(let j=1;j<path.length;j++){
           const [x,z]=path[j-1], dx=path[j][0]-x,dz=path[j][1]-z,len=Math.hypot(dx,dz);
-          if(len>.1)edge.parts.push({x,z,dx:dx/len,dz:dz/len,len,offset,way:f.id,deck:p.deck_outline_id??f.id});
+          if(len>.1)edge.parts.push({x,z,dx:dx/len,dz:dz/len,len,offset,way:f.id,levelEligible:p.kind==='road' && !p.bridge && !p.tunnel && !(Number(p.layer)||0),deck:p.deck_outline_id??f.id});
         }
         if(!edge.parts.length)continue;
-        const joint=xy=>[kind,role,p.layer||0,i,count,...xy].join('/'), point=xy=>[kind,role,p.layer||0,...xy].join('/');
+        const use=access ? access.site : role;
+        const joint=xy=>[kind,use,p.layer||0,i,count,...xy].join('/'), point=xy=>[kind,use,p.layer||0,...xy].join('/');
         edge.from=joint(raw[reverse?raw.length-1:0]);edge.to=joint(raw[reverse?0:raw.length-1]);
         edge.toPoint=point(raw[reverse?0:raw.length-1]);
         const list=starts.get(edge.from)??[];list.push(edge);starts.set(edge.from,list);
@@ -180,9 +187,10 @@ export function* buildTrafficLanes(features,project,settings,bindDensity,joins) 
     if(++batch%64===0)yield;
     if(processed.has(s))continue;
     let edge=s,tail=s,length=0,x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
-    const parts=[],stopLines=[];
+    const parts=[],stopLines=[],access=s.access ? [] : null;
     while(edge && !processed.has(edge)){
       processed.add(edge);tail=edge;owner.set(edge,paths.length);
+      access?.push([edge.access,edge.parts.reduce((sum,p)=>sum+p.len,0)]);
       for(const segment of edge.parts){
         segment.start=length;length+=segment.len;parts.push(segment);
         const x=segment.x+segment.dx*segment.len,z=segment.z+segment.dz*segment.len;
@@ -193,7 +201,7 @@ export function* buildTrafficLanes(features,project,settings,bindDensity,joins) 
       edge=successors.get(edge);if(predecessors.get(edge)>1)break;
     }
     tails.push(tail);
-    paths.push({parts,maxOffset:Math.max(...parts.map(p=>Math.abs(p.offset))),length,signal:signalAt(tail.end),stopLines,merge:null,hosts:false,speed:s.speed,load:s.load,demand:s.demand,key:s.key,phase:hash(s.key)*23,x0,z0,x1,z1});
+    paths.push({parts,maxOffset:Math.max(...parts.map(p=>Math.abs(p.offset))),length,signal:signalAt(tail.end),stopLines,merge:null,hosts:false,speed:s.speed,load:s.load,demand:s.demand,flow:access && meanFlow(access,length),key:s.key,phase:hash(s.key)*23,x0,z0,x1,z1});
   }
   // A dropped lane's path ends at the join; its cars go on in the neighbour lane's path from where that section
   // starts (`at`, metres along the host path), in that path's queue (mergeCar).
@@ -206,13 +214,18 @@ export function* buildTrafficLanes(features,project,settings,bindDensity,joins) 
   }
   if(bindDensity)for(const path of paths){
     if(++batch%64===0)yield;
-    path.density=bindDensity(path.parts,path.speed);
+    if(!path.flow)path.density=bindDensity(path.parts,path.speed);
   }
   if(joins){
     joins.clear();
     for(const [from,to] of nextJoins)joins.set(from,to);
   }
   return paths;
+}
+
+// Cars an hour in a lane of an access road, averaged over the ways of the path.
+function meanFlow(access,length){
+  return seconds=>access.reduce((sum,[road,metres])=>sum+road.flow(seconds)/road.lanes*metres,0)/length;
 }
 
 // The share of a full lane's demand on a lane that is dropped at a join and merges into its neighbour.
@@ -301,7 +314,7 @@ function movingGap(speed) {
 // outputRadius can restrict the returned cars while the full radius keeps the approach queues alive.
 // With an unlimited result, unsorted lets the caller sort only the cars it will draw.
 export function localTraffic(paths,time,x,z,radius,limit,options={}) {
-  const {profile,history,bodies=[],elevation,skip,include,outputRadius=radius,unsorted=false}=options;
+  const {profile,history,bodies=[],elevation,skip,include,closedCrossings,outputRadius=radius,unsorted=false}=options;
   const day=Math.floor(time.seconds/86400), local=time.seconds-day*86400;
   const hour=Math.floor(local/3600), elapsed=local-hour*3600;
   const dt=time.seconds-(history?.time??-Infinity);
@@ -314,7 +327,7 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
   const credits=history ? (previous ? history.credits??=new Map() : history.credits=new Map()) : null;
   const radiusSquared=Math.min(radius,Math.max(0,outputRadius))**2;
   const current=new Map(),result=[],view={x,z,radiusSquared,include,result};
-  const merging={previous,guestsBefore,guests,credits,skip,view};
+  const merging={previous,guestsBefore,guests,credits,skip,view,closedCrossings};
   for(const lane of paths){
     if(x+radius<lane.x0 || x-radius>lane.x1 || z+radius<lane.z0 || z-radius>lane.z1)continue;
     if(skip?.(lane))continue;
@@ -353,7 +366,8 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
     // Allow the slowest pace and latest departure. The entire previous queue,
     // including cars still held at a signal, is merged in separately below.
     if(prior)oldest=Math.max(oldest,Math.floor((travelled-speedLimit*dt-1/minimumFactor)/spacing-jitter/2));
-    const crowd=lane.density
+    // An access road holds its hourly flow divided by its speed: that part of the passing slots has a car.
+    const crowd=lane.flow ? Math.min(1,lane.flow(time.seconds)*spacing/(3600*speedLimit)) : lane.density
       ? Math.min(1,hourlyDensity(lane.density.hourly,time.seconds)*spacing/1000)*(lane.merge?droppedShare:1)
       : Math.min(1,(lane.demand??1)*lane.load*(.035+.75*time.level)/(1-lane.load*time.delay));
     // Test transit footprints only once a car or a merging guest needs this lane.
@@ -420,6 +434,12 @@ export function localTraffic(paths,time,x,z,radius,limit,options={}) {
         if(ceiling<m){m=ceiling;speed=Math.min(speed,leaderSpeed);}
       }
       if(blockers.length){constrainByBodies(m,speed,length,last?.m,blockers);m=constrained.m;speed=constrained.speed;}
+      // On a time seek, a faster car may seed beyond the exit but be
+      // pushed back onto the tracks by the car in front. Test its final slot.
+      if(lane.levelGates?.length && closedCrossings?.size){
+        const limited=crossingLimit(lane.levelGates,closedCrossings,m,speed,length,last?.m);
+        m=limited.m;speed=limited.speed;
+      }
       if(last && dt>=0){
         if(dt>0 && m<=last.m)speed=0;
         m=Math.max(last.m,m);
@@ -500,6 +520,10 @@ function moveGuest(lane,c,speedLimit,pressure,dt,blockers,paths,merging){
   let speed=speedLimit*c.factor;
   if(lane.stopLines?.length)speed*=signalShift(lane.stopLines,c.m,pressure).factor;
   let m=c.m+Math.min(speed*dt,c.speed*dt+.85*dt*dt);speed=Math.min(speed,c.speed+1.7*dt);
+  if(lane.levelGates?.length && merging.closedCrossings?.size){
+    const limited=crossingLimit(lane.levelGates,merging.closedCrossings,m,speed,c.length,c.m);
+    m=limited.m;speed=limited.speed;
+  }
   if(leader.m===leader.m){
     const ceiling=leader.m-(leader.length+c.length)/2-movingGap(leader.speed);
     if(ceiling<m){m=ceiling;speed=Math.min(speed,leader.speed);}
@@ -597,7 +621,7 @@ export function trafficBody(profile,id) {
 // simulation. Reserve the actual footprints in the local view, including the
 // last accepted positions of moving cars until their next step is clear.
 // Write the stop back to the queue so normal acceleration resumes from it.
-export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,history,time,bodyFor=id=>trafficBody(profile,id)){
+export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,history,time,bodyFor=id=>trafficBody(profile,id),closedCrossings){
   const lanes=pathIndex(paths), grid=collisionIndex(), flow=[];
   const dt=time-(history?.crossingTime??-Infinity);
   const previous=dt>=0 && dt<=1 ? history.crossings : null;
@@ -677,7 +701,15 @@ export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,hist
       };
       // A new queue may start inside an occupied junction. If there is
       // no approach on this path, use its first unoccupied downstream slot.
-      const floor=seed ? Math.max(guest?.m0??0,original-40) : old.m;
+      let floor=seed ? Math.max(guest?.m0??0,original-40) : old.m;
+      let ceiling=lane.length;
+      // The collision solver must not move a seed through a closed gate
+      // while looking for an empty slot on either side of a junction.
+      if(seed && closedCrossings?.size)for(const gate of lane.levelGates??[]){
+        if(!closedCrossings.has(gate.id))continue;
+        if(original<=gate.stop)ceiling=Math.min(ceiling,gate.stop-car.length/2);
+        if(original>=gate.exit)floor=Math.max(floor,Math.min(original,gate.exit+car.length/2));
+      }
       let clear=false;
       while(car.m>floor){
         place(Math.max(floor,car.m-.5));
@@ -687,7 +719,7 @@ export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,hist
       // Keep that accepted position until the nominal trajectory catches up.
       if(!seed && old.m>original && old.m<=lane.length)place(old.m);
       if(!clear && seed){
-        for(let m=original+.5;m<=Math.min(original+40,lane.length);m+=.5){
+        for(let m=original+.5;m<=Math.min(original+40,ceiling);m+=.5){
           place(m);
           if(!blocked(car,true)){clear=true;break;}
         }
@@ -697,7 +729,7 @@ export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,hist
           place(original);
           if(blocked(car,false,true)){
             for(let d=.5;d<=40 && !clear;d+=.5){
-              for(const m of [Math.max(floor,original-d),Math.min(lane.length,original+d)]){
+              for(const m of [Math.max(floor,original-d),Math.min(ceiling,original+d)]){
                 place(m);
                 if(!blocked(car,false,true)){clear=true;break;}
               }
@@ -706,7 +738,10 @@ export function resolveFlowCrossings(paths,cars,obstacles,profile,elevation,hist
             // can be more than 40 m from the displaced seed. Exhaust the
             // available approach before accepting an occupied slot.
             if(!clear){
-              const start=guest?.m0??0;
+              let start=guest?.m0??0;
+              if(closedCrossings?.size)for(const gate of lane.levelGates??[]){
+                if(closedCrossings.has(gate.id) && original>=gate.exit)start=Math.max(start,gate.exit+car.length/2);
+              }
               for(let m=floor;m>start;){
                 m=Math.max(start,m-.5);
                 place(m);

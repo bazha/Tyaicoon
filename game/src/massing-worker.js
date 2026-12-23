@@ -1,12 +1,13 @@
 // Fetch, decode and build massing chunks off the main thread (massing.js, docs/MUNICIPAL.md).
 import {buildChunk, decodeChunk} from './massing-decode.js';
+import {fetchNamed} from './named-fetch.js';
 
 const catalogs = Object.values(import.meta.glob('../../configs/*-massing-profiles.json', {eager: true, import: 'default'}));
 
 self.onmessage = async ({data: {id, url, soften, footFlag, origin, chunkSize, datum}}) => {
   try {
     const t0 = performance.now();
-    const response = await fetch(url);
+    const response = await fetchNamed(url);
     if (!response.ok) throw new Error(`Massing chunk request failed (${response.status}).`);
     const buffer = await response.arrayBuffer();
     const t1 = performance.now();

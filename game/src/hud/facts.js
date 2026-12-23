@@ -5,6 +5,7 @@
 //
 // The bundle is found from the scene manifest (`facts: {file}`, relative to the scene) or from `?facts=<url of manifest.json>`. A scene
 // with neither has no facts: every method then resolves to null and the details fall back to what the scene itself carries.
+import {fetchNamed} from '../named-fetch.js';
 
 export const tileKey = (column, row) => `${column},${row}`;
 const METRES_LAT = 111132, METRES_LON_EQUATOR = 111320;   // the scene grid's own constants (harness/scene_tiles.py, game/src/tiles.js)
@@ -106,7 +107,7 @@ function median(values) { const s = [...values].sort((a, b) => a - b); return s.
 
 // The default reader: JSON over fetch, with the byte length of the body.
 export async function fetchJson(url) {
-  const response = await fetch(url);
+  const response = await fetchNamed(url);
   if (!response.ok) throw new Error(`${response.status} ${url}`);
   const text = await response.text();
   return {json: JSON.parse(text), bytes: text.length};

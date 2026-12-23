@@ -111,6 +111,35 @@ function startPageScript(postcard, clock, scene) {
   };
 }
 
+// asset-guard.js at the top of the page, with the names of the page's own scripts and styles and of those loaded later. The
+// bundle is complete here, workers included.
+function assetGuard() {
+  let code = null, base = '/';
+  return {name: 'asset-guard', apply: 'build', configResolved(config) { base = config.base; }, transformIndexHtml: {order: 'post', async handler(html, {bundle, chunk, path}) {
+    if (!bundle || path.endsWith('/aircraft.html') || path.endsWith('/flight-day.html')) return;
+    const needed = new Set();
+    const visit = file => {
+      const item = bundle[file];
+      if (!item || needed.has(file)) return;
+      needed.add(file);
+      for (const next of [...item.imports ?? [], ...item.viteMetadata?.importedCss ?? []]) visit(next);
+    };
+    visit(chunk.fileName);
+    const others = Object.keys(bundle).filter(file => /\.(js|css|wasm|woff2?)$/.test(file) && !needed.has(file));
+    if (!code) {
+      const {build} = await import('esbuild');
+      code = (await build({bundle: true, write: false, minify: true, format: 'iife', globalName: 'assetGuard', target: 'es2020',
+        entryPoints: [join(dirname(fileURLToPath(import.meta.url)), 'src/asset-guard.js')]})).outputFiles[0].text.trim();
+    }
+    const list = files => [...files].sort().map(file => base + file);
+    const words = {updating: 'The city is being updated. It will open in a moment.', slow: 'Loading takes longer than usual.', reload: 'Reload'};
+    const guard = `(function(){${code};assetGuard.guardAssets(window,${JSON.stringify({needed: list(needed), others: list(others), words})
+      .replaceAll('<', '\\u003c')});})();`;
+    // After the character set, which browsers look for in the first 1024 bytes only, and before anything that can fail.
+    return html.replace(/<meta charset=[^>]*>/i, tag => `${tag}\n    <script>${guard}</script>`);
+  }}};
+}
+
 // Serve the allowlisted package only. Keep the study, source cache and build diagnostics off HTTP.
 function demoSite() {
   return {
@@ -172,7 +201,7 @@ export default defineConfig(async ({command,mode}) => {
     worker: {rollupOptions: {output: {inlineDynamicImports: true}}},
     define: {__CREDIT_PEOPLE__:JSON.stringify(await buildCredits(root)),
       ...(build ? {__TILE_GENERATOR__: JSON.stringify(generatorHash()), __BUILD__: JSON.stringify(build)} : {})},
-    plugins: [demoSite(),startPageScript(opening, initialClock, scene),
+    plugins: [demoSite(),startPageScript(opening, initialClock, scene),assetGuard(),
       process.env.VITE_CITY_TRAVEL==='1' && {name:'city-travel',
         transformIndexHtml:()=>[{tag:'meta',attrs:{name:'tyaicoon-city',content:'1'},injectTo:'head'}]},
        ...(build ? [{

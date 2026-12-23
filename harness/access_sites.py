@@ -25,10 +25,13 @@ day, never an observation.
 import copy
 import json
 import math
+import tempfile
 from collections import Counter, defaultdict
+from pathlib import Path
 
 from shapely import STRtree, transform
-from shapely.geometry import shape
+from shapely.geometry import MultiPoint, Point, box, shape
+from shapely.ops import unary_union
 
 from .buildings import projection
 from .context import ROOT
@@ -162,6 +165,50 @@ def building_use(props, tags):
         if tags.get(key) not in (None, "no", "vacant"):
             return {name: 1}
     return {"unknown": 1}
+
+
+def street_ends(lanes, movements):
+    """IDs of the street lanes that lead only into access roads and come only from there.
+
+    The cars of such a street are those of the site behind it, so it belongs to the site. Without this rule a street
+    sends its class's traffic into a dead end. A piece of road counts with both its directions, and a street behind
+    another one counts too.
+    """
+    street = {"through", "local-through"}
+    access = {l["id"] for l in lanes if l["trafficRole"] == "local-access" and not l.get("transit")}
+    onward, incoming, pieces = defaultdict(set), defaultdict(set), defaultdict(list)
+    roles = {l["id"]: l for l in lanes if l["trafficRole"] in street | {"local-access"} and not l.get("transit")}
+    for m in movements:
+        if m["from"] in roles and m["to"] in roles:
+            onward[m["from"]].add(m["to"])
+            incoming[m["to"]].add(m["from"])
+    for l in roles.values():
+        if l["trafficRole"] in street:
+            pieces[l["way"], *sorted((l["from"], l["to"]))].append(l)
+    ways = defaultdict(set)
+    for l in roles.values():
+        ways[l["way"], l["direction"], l["from"]].add(l["id"])
+    found = set()
+
+    def ends_at(piece, node):
+        into, out = [l for l in piece if l["to"] == node], [l for l in piece if l["from"] == node]
+        after = set().union(*(onward[l["id"]] for l in into)) if into else set()
+        # A turn rule can send a lane into a driveway while its street goes on: that is no end.
+        after |= set().union(*(ways[l["way"], l["direction"], node] for l in into)) if into else set()
+        own = {l["id"] for l in piece}
+        before = set().union(*(incoming[l["id"]] for l in out)) if out else set()
+        return bool(after - own) and (after | before) - own <= access | found
+
+    while True:
+        new = {
+            l["id"]
+            for (_, a, b), piece in pieces.items()
+            if a != b and piece[0]["id"] not in found and (ends_at(piece, a) or ends_at(piece, b))
+            for l in piece
+        }
+        if not new:
+            return found
+        found |= new
 
 
 def group_lanes(lanes):
@@ -502,14 +549,59 @@ def area_sites(context, geography, buildings, network, parking):
         if p.get("highway") and p.get("service") and p.get("osmId") is not None
     }
     tags = {f"building-osm-{kind}-{key}": tags for kind, key, tags, _, _ in outlines(context)}
+    ends = street_ends(network["lanes"], network["movements"])
+    network = copy.copy(network)
+    network["lanes"] = [l | {"trafficRole": "local-access"} if l["id"] in ends else l for l in network["lanes"]]
     result, owner = compile_sites(
         context.bbox, network["lanes"], buildings["features"], parking,
         services=services, tags=tags, settings=settings,
     )
-    network = copy.copy(network)
     network["lanes"] = [l | {"site": owner[l["id"]]} if l["id"] in owner else l for l in network["lanes"]]
     network["accessSites"] = result
+    network["stats"] = network["stats"] | {"accessSites": len(result["sites"])}  # in the manifest: the game asks for them
     return network
+
+
+def city_sites(context, network, osm):
+    """`area_sites` for the lane network of a street atlas, which has no district extract or buildings of its own.
+
+    Car parks, buildings and the kinds of service roads come from the city's OSM file (`osm`), cut to the extents of
+    the network. Building heights are mapped storeys or the city's default.
+    """
+    import osmium
+
+    from .context import BuildContext
+    from .osm_footprints import build_osm_footprints
+    from .parking import area_parking
+
+    whole = unary_union([box(*item["bbox"]) for item in network["coverage"]])
+    services, near = {}, set()
+    with tempfile.TemporaryDirectory() as folder:
+        extract = Path(folder) / "sites.osm"
+        with osmium.BackReferenceWriter(str(extract), ref_src=str(osm), overwrite=True, remove_tags=False) as out:
+            for item in osmium.FileProcessor(str(osm)).with_locations():
+                if item.is_node():
+                    if item.tags.get("amenity") in {"parking", "parking_entrance"} and whole.covers(
+                        Point(item.location.lon, item.location.lat)
+                    ):
+                        out.add_node(item)
+                elif item.is_way():
+                    spots = [(n.lon, n.lat) for n in item.nodes if n.location.valid()]
+                    if not spots or not whole.intersects(MultiPoint(spots).envelope):
+                        continue
+                    near.add(item.id)
+                    if "highway" in item.tags and "service" in item.tags:
+                        services[item.id] = item.tags["service"]
+                    if "building" in item.tags or item.tags.get("amenity") == "parking":
+                        out.add_way(item)
+                elif item.is_relation() and ("building" in item.tags or item.tags.get("amenity") == "parking"):
+                    if any(m.type == "w" and m.ref in near for m in item.members):
+                        out.add_relation(item)
+        config = context.config | dict(osm_file=str(extract), bbox=list(whole.bounds), building_overrides={})
+        cut = BuildContext(config, context.cache, context.offline, context.roots)
+        buildings = build_osm_footprints(cut)[0]
+        roads = [dict(properties=dict(highway="service", osmId=k, service=v)) for k, v in services.items()]
+        return area_sites(cut, dict(features=roads), buildings, network, area_parking(cut))
 
 
 REVIEW_ORDER = ("fallback", "capped", "guess", "estimate", "rest")

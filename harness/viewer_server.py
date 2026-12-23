@@ -96,13 +96,23 @@ class ViewerServer(ThreadingHTTPServer):
 class ViewerHandler(SimpleHTTPRequestHandler):
     gzip_cache = GzipCache()
 
-    def __init__(self, *args, terrain_dir, initial, **kwargs):
+    def __init__(self, *args, terrain_dir, initial, preview_manifest=None, **kwargs):
+        self.preview_manifest = preview_manifest
         self.bundles = terrain_dir
         self.initial = initial
         super().__init__(*args, **kwargs)
 
     def send_head(self):
         requested = urlsplit(self.path)
+        if self.preview_manifest is not None and requested.path == f"/generated/{self.initial}/scene.json":
+            from io import BytesIO
+
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(self.preview_manifest)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return BytesIO(self.preview_manifest)
         query = parse_qsl(requested.query, keep_blank_values=True)
         if (
             requested.path == "/"

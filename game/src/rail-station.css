@@ -1,0 +1,71 @@
+.rail-board {
+  position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: calc(130px + env(safe-area-inset-bottom));
+  z-index: 8; max-width: calc(100vw - 32px); border-radius: 13px;
+  color: #fffaf0; background: #192f37f5; box-shadow: 0 4px 20px #13242e36;
+  font: 14px/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.rail-board button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.rail-board button:focus-visible { outline: 2px solid #ffc981; outline-offset: -3px; }
+.rail-board button:hover, .rail-list .is-current { background: #ffffff19; }
+.rail-toggle { display: flex; padding: 11px 14px; align-items: center; gap: 9px; width: 100%; border-radius: 13px; }
+.rail-toggle span, .rail-list span:first-child { color: #ffd090; }
+.rail-toggle span { margin-left: auto; font-size: 13px; }
+.rail-sheet { width: min(413px, calc(100vw - 32px)); padding: 0 12px 12px; box-sizing: border-box; }
+.rail-date, .rail-board small { display: block; color: #c4d2d3; font-size: 11px; }
+.rail-date { margin: 0 3px 8px; }
+.rail-list { max-height: min(30dvh, 216px); overflow: auto; overscroll-behavior: contain; }
+.rail-list button { width: 100%; height: 36px; display: grid; grid-template-columns: 48px 38px 1fr auto; text-align: left; align-items: center; border-top: 1px solid #ffffff24; font-size: 13px; }
+.rail-list span:last-child { color: #a7dfd8; font-size: 12px; }
+.rail-board .rail-follow, .rail-board .rail-focus { border: 1px solid #ffffff54; border-radius: 6px; width: 100%; margin: 10px 0; padding: 8px; }
+body.postcard-active .rail-board { display: none; }
+
+.rail-board { max-height: calc(100dvh - 156px); overflow: auto; }
+.rail-list { position: relative; }
+.rail-list button span:nth-child(3) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-height: 490px) {
+  .rail-board { bottom: 76px; max-height: calc(100dvh - 90px); }
+  .rail-list { max-height: 27dvh; }
+}
+.rail-board .rail-follow { background: #315d60; margin-bottom: 0; }
+.rail-row { display: flex; border-top: 1px solid #ffffff24; }
+.rail-list .rail-watch { flex: 1; min-width: 0; border-top: 0; }
+.rail-list .rail-ride { width: auto; padding: 0 7px; color: #ffd090; font-size: 13px; }
+.rail-list .rail-watch span:nth-child(3) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rail-list .rail-ride { display: block; min-width: 46px; }
+.rail-list .rail-watch:has(small), .rail-row:has(small) .rail-ride { height: 49px; }
+.rail-list .rail-watch small { padding: 1px 0 0; font-size: 10px; text-overflow: ellipsis; overflow: hidden; }
+
+.rail-list .rail-watch span:nth-child(2) { font-size: 11px; }
+.rail-list .rail-watch { grid-template-columns: 40px 49px 23px minmax(0, 1fr) 39px; padding: 0 2px; }
+.rail-list .rail-watch span:nth-child(3) { color: #a7dfd8; font-size: 11px; }
+.rail-list .rail-watch span:nth-child(4) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-list .is-active { background: #315d604d; }
+.rail-list .is-current { background: #ffffff19; }
+
+.rail-search {
+  width: 100%; box-sizing: border-box; margin: 0 0 9px; padding: 7px 9px;
+  color: #fffaf0; background: #0f252d; border: 1px solid #87b7b877;
+  border-radius: 6px; font: inherit; font-size: 16px;
+}
+.rail-search::placeholder { color: #adc1c5; font-size: 13px; }
+.rail-search:focus-visible { outline: 2px solid #ffc981; }
+.rail-empty { padding: 10px 0; color: #c4d2d3; }
+.rail-row[hidden] { display: none; }
+.rail-row.is-active { box-shadow: inset 2px 0 #83d6be; background: #315d6080; }
+.rail-row.is-active .rail-watch { padding-left: 5px; }
+
+.rail-extras { border-top: 1px solid #ffffff24; padding-top: 9px; margin-top: 10px; }
+.rail-demo { padding: 12px 14px; min-width: min(250px, calc(100vw - 64px)); }
+.rail-demo small, .rail-extras small { margin: 3px 0 7px; font-size: 12px; }
+.rail-demo div { display: flex; gap: 5px; }
+.rail-demo button, .rail-extras button {
+  padding: 7px 9px; border-radius: 6px; background: #315d60; font-size: 13px;
+}
+.rail-extras button + button { margin-left: 6px; }
+.rail-demo button:last-child { background: transparent; margin-left: auto; color: #ffd090; }
+.rail-demo div { flex-wrap: wrap; }
+@media (max-width: 430px) {
+  .rail-demo { padding: 10px; }
+  .rail-demo button { padding: 7px 6px; font-size: 12px; }
+}

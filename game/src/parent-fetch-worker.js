@@ -7,6 +7,7 @@
 // download and one copy of its pack.
 import {createPackSource, packMember} from './tile-pack.js';
 import {downloadTotals} from './startup.js';
+import {fetchNamed} from './named-fetch.js';
 
 const packs = self.__packs = createPackSource();
 const controllers = new Map();
@@ -25,7 +26,7 @@ self.onmessage = async ({data}) => {
     let buffer;
     if (packMember(url)) buffer = await packs.fetchMember(url, controller.signal);
     else {
-      const response = await fetch(url, {signal: controller.signal});
+      const response = await fetchNamed(url, {signal: controller.signal});
       if (!response.ok) throw new Error(`Tile request failed (${response.status}): ${url}`);
       buffer = await response.arrayBuffer();
     }

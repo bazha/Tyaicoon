@@ -1,5 +1,5 @@
 import {buildingTitle, buildingSummary, lightDescription, movingFeature, outdoorAdNames, readable, visibleObject} from './object-inspection.js';
-import {loadTrafficState} from './traffic-sim.js';
+import {loadAccessFlow,loadTrafficState} from './traffic-sim.js';
 import {streetTraffic} from './road-traffic.js';
 import {streetTransit} from './transit-street.js';
 import {prefetchService} from './transit-service.js';
@@ -77,6 +77,7 @@ import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js'
 import {followWeatherReports, reportSettings} from './weather-report.js';
 import {onWeatherChange} from './weather.js';
 import {installSnow} from './snow.js';
+import {fetchPatiently} from './named-fetch.js';
 
 mark('modules-ready');
 const element = id => document.getElementById(id);
@@ -289,6 +290,20 @@ function watchContext(renderer) {
     shownNotices.delete('lost');
   });
 }
+
+// A page that stayed open over a release misses files later on, when their old names are gone: offer the new version.
+let missingAsked = -Infinity;
+function askAfterMissing() {
+  if (performance.now() - missingAsked < 60000) return;
+  missingAsked = performance.now();
+  fetchLatest().then(latest => {
+    if (!['reload', 'notice'].includes(decide({build: BUILD, latest}))) return;
+    staleUrl = reloadUrl(location.href, latest);
+    showDeviceNotice('stale');
+  });
+}
+addEventListener('file-missing', askAfterMissing);
+addEventListener('vite:preloadError', askAfterMissing);
 
 // Stale page check (version-check.js): version.json, fetched uncached, names the build the server has now. A page
 // from an older build reloads itself once, carrying the crash marker and flight log of a killed load across.
@@ -1180,6 +1195,26 @@ async function loadViewer(data, baseUrl) {
   if (!surveyMode) followSnowReports({settings: snowSettings(data.experience, sceneCentre(data)), params, clock});
   // The shared weather report (experience.weather.report): only its snow is drawn for now, unless the snow block gives it.
   if (!surveyMode) followWeatherReports({settings: reportSettings(data.experience, sceneCentre(data)), params, clock});
+  let rail = null, railCorridor = null, levelCrossings = null;
+  const stationProfiles = data.rail_stations ?? (data.rail_station ? [data.rail_station] : []);
+  if (clock && stationProfiles.length) {
+    const {createRailLayer, expandRailNetwork, createLevelCrossings, railGrade} = await import('./rail-station.js');
+    const network = data.rail_network;
+    const railModel = railGrade(model, network?.decks);
+    const {journeys, tracks} = expandRailNetwork(network, stationProfiles, railModel);
+    for (const line of new Set((network?.demonstrations ?? []).map(d=>d.line))) tracks.push(network.tracks[line]);
+    if (journeys.length) {
+      const {createJourneyRails} = await import('./rail-corridor.js');
+      railCorridor = createJourneyRails({scene, model:railModel, tracks, gaugeMm:network.gaugeMm});
+    }
+    rail = createRailLayer({profiles:stationProfiles, network, journeys, scene, model:railModel, clock, controls, phone:profile.leanTiles,
+      night:() => THREE.MathUtils.clamp(1 - hemisphere.intensity / 2.12, 0, 1),
+      showBoard:params.get('hud') !== '0', reducedMotion});
+    if (network?.crossings?.length) levelCrossings = createLevelCrossings({
+      scene, model, profiles:network.crossings, gaugeMm:network.gaugeMm, trips:rail.trips, clock, controls,
+      phone:profile.leanTiles, showBoard:params.get('hud') !== '0', tracking:() => rail.tracking
+    });
+  }
   let fleetPreview, scheduled, displayBodies=[];
   // Aircraft and paint are optional. A scene without a timetable requests no flight modules.
   let flights=null,flightError=null,journey=null;
@@ -1215,6 +1250,9 @@ async function loadViewer(data, baseUrl) {
     discarded = true;
     visitEffect?.(controls.target, true, performance.now());
     visitEffect = null;
+    rail?.dispose();
+    railCorridor?.dispose();
+    levelCrossings?.dispose();
     journey?.dispose();
     flights?.dispose();
     operatingTraffic?.dispose?.();
@@ -1237,11 +1275,18 @@ async function loadViewer(data, baseUrl) {
     operatingTraffic=localLanes && !loadedTraffic?.bubbleLanePaths ? null : loadedTraffic;
     if (loadedTraffic && !operatingTraffic) loadedTraffic.dispose?.();
     traffic=clock && profile.traffic && [1,2].includes(data.roadTraffic?.version) ? streetTraffic({
+      railCrossings:()=>levelCrossings?.traffic() ?? [],
       sunVector,simulation:operatingTraffic,vehicleFootprints:()=>[...(scheduled?.trafficObstacles()??[]),...displayBodies.flat()],
       transitDrawn:()=>!awaitingBus || Boolean(scheduled?.drawn),
       profile:data.roadTraffic,date:clockData.clock.date,model,streaming,controls,clock,scene,minPixels:profile.vehicleMinPixels,
       drawMetres:profile.vehicleDrawMetres,nearCapacity:profile.vehicleNearCapacity,farCapacity:profile.vehicleFarCapacity,
       repeatable:perfFlags.shots}) : null;
+    // Without the lane simulation the estimated flow asks for the access sites itself.
+    if (traffic && !operatingTraffic) loadAccessFlow(clockData, baseUrl).then(access => {
+      if (!access || discarded) return;
+      traffic.setAccess(access);
+      render();
+    }).catch(error => console.warn('Minor roads keep the rate of their class:', error));
     // One table for local estimates and distant traffic. Keep the legacy lane comparison
     // isolated, and retain the profile estimate on scenes without the optional files.
     if (traffic && !surveyMode && data.farTraffic && (params.get('farTraffic') === '1' ||
@@ -1378,13 +1423,16 @@ async function loadViewer(data, baseUrl) {
   // beat is a beat at the idle interval, so both always fall on the same frames.
   let lastBeat = -Infinity, lastScenery = -Infinity;
   renderer.setAnimationLoop(time => {
-    clock?.tick(time);
+    clock?.tick(time, rail?.tracking);
     const beat = time - lastBeat >= ROAD_TICK_MS - 4;  // a few ms of slack: frames arrive at the display's own rate
     if (beat) lastBeat = time;
     const scenery = beat && time - lastScenery >= frameInterval(time) - 4;
     if (scenery) lastScenery = time;
     if (scenery && aquatic.water?.tick(time, camera, 0)) render();
     if (scenery && aquatic.fountains?.tick(time, camera, 0)) render();
+    if (beat && rail?.tick(camera)) render();
+    if (beat && levelCrossings?.tick()) render();
+    if (beat && railCorridor) railCorridor.tick(controls.target.x, controls.target.z);
     const yard=fleetPreview?.tick(time);
     let moved=false, trafficChanged=false;
     // Commit both fleets together; a newly available bus pose also invalidates
@@ -2165,6 +2213,11 @@ async function loadViewer(data, baseUrl) {
     const revision = ++pickRevision;
     if (!refined) pickStats.clicks++;
     let chosen = gameCandidate(position, true, false, refined);
+    if (!refined && rail?.pick(ray, chosen?.hit?.distance, chosen?.feature?.id)) {
+      if (selectedFeature) selectMesh(null);
+      goalsApi?.complete('select');
+      return;
+    }
     if (!refined && flights?.pick(position,camera,renderer.domElement,padding,chosen?.hit?.distance)) {
       if (selectedFeature) selectMesh(null);
       return;
@@ -2785,6 +2838,7 @@ async function loadViewer(data, baseUrl) {
   drawGame();
   mapStatus.hidden = true;
   mapStatus.classList.remove('status-corner');
+  if (params.get('ride')) rail?.ride(params.get('ride'));
   sceneReady();
   measureMotion = Boolean(hud);
   ensurePickBVH(pickRoots());
@@ -2801,6 +2855,9 @@ async function loadViewer(data, baseUrl) {
   // Camera hooks for scripted input tests and camera-path captures (game/scripts/check-camera.mjs,
   // camera-path.mjs). Coordinates are CSS pixels of the page and scene metres.
   window.__viewer.camera = {
+    railway: () => rail?.stats() ?? null,
+    crossings: () => levelCrossings?.stats() ?? [],
+    crossingTraffic: () => traffic?.levelCrossings?.() ?? [],
     stand: photo => standAt(photo),
     standing: () => photoOf(controls.held(), model),
     mode: surveyMode ? 'survey' : 'game',
@@ -3096,7 +3153,8 @@ try {
   // baked parents. Revalidate it even when an older release is still cached.
   const readManifest = async url => {
     // The page asked for it before this script had arrived (scene-request.js).
-    const response = await takeSceneRequest(window, url)?.catch(() => null) ?? await fetch(url, {cache: 'no-cache'});
+    let response = await takeSceneRequest(window, url)?.catch(() => null) ?? await fetch(url, {cache: 'no-cache'});
+    if (response.status === 404) response = await fetchPatiently(url, {cache: 'no-cache'});  // just after a release
     if (!response.ok) throw new Error(`Scene request failed (${response.status}).`);
     return readScene(response);
   };
@@ -3128,6 +3186,13 @@ try {
   window.__postcard?.end(false);
   sceneFailed(error);
   statusStep.textContent = `${surveyMode ? 'Could not open the city survey.' : 'Could not open the city.'} ${error.message}`;
+  window.__assetGuard?.rest();
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'status-reload';
+  again.textContent = 'Reload';
+  again.addEventListener('click', () => location.reload());
+  statusStep.append(again);
   mapStatus.querySelector('.street-pair').hidden = true;
   mapStatus.hidden = false;
 }

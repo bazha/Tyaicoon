@@ -264,6 +264,18 @@ button:focus-visible,input:focus-visible,a:focus-visible {
   width: max-content;
 }
 
+.status-reload {
+  display: block;
+  margin: 12px auto 0;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ink, #26302c);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
 .survey {
   padding: 27px 24px;
   min-width: 0;

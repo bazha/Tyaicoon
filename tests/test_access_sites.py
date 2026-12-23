@@ -9,7 +9,7 @@ from pathlib import Path
 
 from shapely.geometry import Point, box, mapping
 
-from harness.access_sites import DEFAULTS, USES, compile_sites, hourly, hours_text, load_defaults, review, review_text
+from harness.access_sites import DEFAULTS, USES, compile_sites, hourly, hours_text, load_defaults, review, review_text, street_ends
 from harness.area_pipeline import AREA, scene_of
 from harness.context import ROOT, BuildContext
 from test_parking import Extract
@@ -453,6 +453,33 @@ class PipelineTests(unittest.TestCase):
             context = BuildContext(dict(id="toy", bbox=BBOX, access_sites=True, _directory=folder), Path(folder) / "cache")
             with self.assertRaisesRegex(ValueError, "traffic"):
                 AREA.run(context, {}, only={"access-sites"})
+
+
+class StreetEndTests(unittest.TestCase):
+    """A street that leads only to access roads belongs to their site."""
+
+    def ends(self, *roads):
+        lanes = [lane(way, a, b, (0, 0), (0, 0), role=role, direction=d) for way, a, b, role in roads
+                 for a, b, d in ((a, b, "forward"), (b, a, "backward"))]
+        moves = [{"from": p["id"], "to": q["id"]} for p in lanes for q in lanes
+                 if p["to"] == q["from"] and p["from"] != q["to"]]
+        found = street_ends(lanes, moves)
+        return sorted({l["way"] for l in lanes if l["id"] in found})
+
+    def test_a_street_before_a_dead_end_is_part_of_it_and_so_is_the_one_before(self):
+        crossing = [(1, 1, 2, "through"), (2, 2, 3, "through"), (3, 2, 4, "local-through")]
+        self.assertEqual(self.ends(*crossing, (4, 4, 5, "local-access")), [3])
+        self.assertEqual(self.ends(*crossing, (5, 4, 6, "local-through"), (4, 6, 5, "local-access")), [3, 5])
+
+    def test_a_street_that_goes_on_or_leaves_the_map_stays_a_street(self):
+        self.assertEqual(self.ends((1, 1, 2, "through"), (2, 2, 3, "through"), (4, 2, 5, "local-access")), [])
+        self.assertEqual(self.ends((1, 1, 2, "through")), [])
+
+    def test_a_turn_rule_does_not_end_a_street(self):
+        lanes = [lane(1, 1, 2, (0, 0), (0, 0), role="through", direction="forward"),
+                 lane(1, 2, 3, (0, 0), (0, 0), role="through", direction="forward"),
+                 lane(4, 2, 5, (0, 0), (0, 0), direction="forward")]
+        self.assertEqual(street_ends(lanes, [{"from": "1:1:2:0", "to": "4:2:5:0"}]), set())
 
 
 if __name__ == "__main__":

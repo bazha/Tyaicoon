@@ -19,6 +19,10 @@ Open [the harbor](http://127.0.0.1:8000/?time=13:30&speed=1). The clock is local
 
 [`play`](../harness/engine.py) compiles the profile, exports tiles, stages a site in a temporary directory, builds the browser application with the chosen manifest URL and serves that site on loopback. Keep a permanent copy with `./city package harbor-tiles --engine --out ../harbor-release`. Keep the whole release together. The game expects HTTP and paths rooted at the host.
 
+## Railway stations
+
+Near a [configured platform](../docs/RAIL.md), open the train board, pick **Watch** for a dated call and use **Follow train** during the approach or departure. **View platform** returns to the station without changing time. The board distinguishes a saved service day from the current clock.
+
 ## Flights in motion
 
 [Fly to another city](../docs/CITY-CARD.md) in opted-in builds. Click a runway or parking stand, check the destination address and select an airport. Escape cancels a departure. Skip flight goes straight to the other site. After touchdown the camera pulls back and returns control to you.
@@ -266,3 +270,24 @@ For a rotational landmark in a massing catalogue (`configs/*-massing-profiles.js
 For the detailed model, use `window_profiles.steadyLights` keyed by building ID and finish colour. Each finish has a `min_m` and `max_m` above the lowest vertex plus an sRGB `tint`. Check the part boundaries so the band covers the intended side walls and leaves existing lighting roles intact.
 
 For an optional local celebration, `citySettings.visitEffect({path,model,camera,scene,canvas,reducedMotion,requestRender})` may return a function invoked before drawing a game view with (target, hidden, timeMs). Return false from that function to detach. Keep calendar, location, presentation and cleanup in the city, and use real time for expiry even when the simulation is paused.
+
+### Railway playback
+
+Open the train board to watch a stop or ride a connected service. A scene
+URL with `&ride=NUMBER` starts the dated journey at 8×. See the [rail guide](../docs/RAIL.md#ride-across-a-tiled-city)
+for the data contract and browser checks.
+
+The station board highlights all occupied platforms and supports filtering
+long timetables by number, time, place or vehicle. A selected journey stays
+in view alongside neighboring services. Check saloon lights after dusk.
+
+### Watch a level crossing
+
+On a [configured rail corridor](../docs/RAIL.md#road-level-crossings),
+centre a road crossing and select **Watch train** for a dated replay.
+Inspect warning lights, arm clearance, cars and pedestrians on both sides.
+Use **Replay** while the crossing is closed to restart the approach.
+
+For a configured [non-boarding ride](../docs/RAIL.md#non-boarding-demos),
+open **Train demos** in the station sheet. **Trackside** watches a pass at
+1×. **Follow** resumes the ride and **Exit** restores the original view.

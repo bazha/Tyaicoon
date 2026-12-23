@@ -120,7 +120,7 @@ class DisplayLane {
     return parts;
   }
 }
-export function displayNetwork({bbox,coverage,rows,segments},limits){
+export function displayNetwork({bbox,coverage,rows,segments,access=null},limits){
   const lanes=new Map();
   let start=0;
   for(const row of rows){
@@ -128,7 +128,7 @@ export function displayNetwork({bbox,coverage,rows,segments},limits){
     lanes.set(lane.id,lane);
     start=lane.end;
   }
-  return {lanes,...projection(bbox),limits,raw:{bbox,coverage}};
+  return {lanes,...projection(bbox),limits,accessFlow:access,raw:{bbox,coverage}};
 }
 // The build is a generator, so the viewer can run it in slices on the frames of the start-up (buildNetworkSliced)
 // while the worker and every synchronous caller (tests, screenshot runs) run it to the end in one call
@@ -177,7 +177,7 @@ function* buildNetworkSteps(raw,profile,date,limits={},geometryOnly=false){
     // every field read (REPORT.md section 25). Unset reads as before; no code tests for the keys' presence.
     const lane={...fields,offsetM:src.offsetM??0,length,parts,next:[],incoming:[],crossings:[],
       load:rank[src.highway?.replace(/_link$/,'')]??1,controls:[],siblings:undefined,privateTraffic:undefined,
-      accessOnly:undefined,demandScale:undefined,soleExit:undefined,destinationSteps:undefined,outboundSteps:undefined,
+      accessOnly:undefined,siteOnly:undefined,demandScale:undefined,soleExit:undefined,destinationSteps:undefined,outboundSteps:undefined,
       exitSteps:undefined,detector:undefined,detectorDistance:undefined,junctionInset:undefined,signalId:undefined,
       approach:undefined,signal:undefined,signalRoots:undefined};
     lanes.set(lane.id,lane);

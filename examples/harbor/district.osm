@@ -54,7 +54,7 @@
   <node id="48" lon="0.00035034" lat="-0.00059389" />
   <node id="49" lon="0.00117679" lat="0.00113379" />
   <node id="50" lon="0.00117679" lat="-0.00059389" />
-  <node id="51" lon="-0.0004761" lat="-0.00045891">
+  <node id="51" lon="-0.0004761" lat="-0.000350">
     <tag k="highway" v="bus_stop" />
     <tag k="name" v="Quay" />
   </node>
@@ -660,6 +660,14 @@
     <tag k="diameter_crown" v="5" />
     <tag k="genus" v="Tilia" />
   </node>
+  <node id="300" lon="-0.000572" lat="-0.000456" />
+  <node id="301" lon="-0.000526" lat="-0.000461" />
+  <node id="302" lon="0.000274" lat="-0.000461" />
+  <node id="303" lon="0.00032" lat="-0.000456" />
+  <node id="310" lon="-0.000521701" lat="-0.000477" />
+  <node id="311" lon="0.000269701" lat="-0.000477" />
+  <node id="312" lon="0.000269701" lat="-0.000504" />
+  <node id="313" lon="-0.000521701" lat="-0.000504" />
   <way id="100">
     <nd ref="1" />
     <nd ref="2" />
@@ -1195,5 +1203,26 @@
     <tag k="building" v="warehouse" />
     <tag k="height" v="12" />
     <tag k="roof:shape" v="gabled" />
+  </way>
+  <way id="153">
+    <nd ref="300" />
+    <nd ref="301" />
+    <nd ref="302" />
+    <nd ref="303" />
+    <tag k="railway" v="rail" />
+    <tag k="gauge" v="1435" />
+    <tag k="name" v="Harbor Line" />
+  </way>
+  <way id="154">
+    <nd ref="310" />
+    <nd ref="311" />
+    <nd ref="312" />
+    <nd ref="313" />
+    <nd ref="310" />
+    <tag k="railway" v="platform" />
+    <tag k="public_transport" v="platform" />
+    <tag k="area" v="yes" />
+    <tag k="surface" v="concrete" />
+    <tag k="name" v="Alder Harbor" />
   </way>
 </osm>

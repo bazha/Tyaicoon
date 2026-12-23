@@ -76,8 +76,8 @@ export function startInstant({spec, search = '', saved = null, openAt = null, tr
         : now;
   // A check that needs moving traffic at a given hour passes speed= with time= (check-far-traffic.mjs): the clock then
   // runs from that instant at that speed and never goes live, which choosing 1x in the menu would do.
-  const forcedSpeed = [0, 1, 60, 600].includes(Number(params.get('speed'))) ? Number(params.get('speed')) : 0;
-  const speed = forced ? forcedSpeed : [0, 1, 60, 600].includes(saved?.speed) ? saved.speed : 1;
+  const forcedSpeed = [0, 1, 8, 20, 60, 600].includes(Number(params.get('speed'))) ? Number(params.get('speed')) : 0;
+  const speed = forced ? forcedSpeed : [0, 1, 8, 20, 60, 600].includes(saved?.speed) ? saved.speed : 1;
   if (!forced && hasSaved && Number.isFinite(saved?.savedAt)) instant += Math.max(0, now - saved.savedAt) * speed;
   const source = forced ? (timeMatch ? 'time parameter' : 'fixed run') : hasSaved ? 'saved session' : opening ? 'opening hour' : 'present';
   return {instant, speed, forced, fixedRun, scenario, opening, live: !forced && !hasSaved && !opening, source, formatter};

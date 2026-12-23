@@ -444,12 +444,16 @@ def airfield_network(context, slots, args):
     attach(context, slots, args)
 
 
-@stage("architecture", version=2, reads=(ALL,), writes=(ALL,))
+@stage("architecture", version=3, reads=(ALL,), writes=(ALL,))
 def architecture(context, s, args):
     from .layers import architecture as compile_models
 
     scene = s.scene()
     compile_models(context, scene, args)
+    if context.config.get("rail_station_file"):
+        from .rail_station import compile_rail_station
+
+        compile_rail_station(context, scene)
     s.absorb(scene)
 
 
@@ -537,7 +541,13 @@ def validate(context, s, args):
 
 
 # Both write files beside the scene (traffic-network-<hash>.json, transit files), so they always run.
-@stage("traffic", version=1, reads=("geography",), writes=("roadTraffic", "trafficNetwork"), cache=False)
+@stage(
+    "traffic",
+    version=1,
+    reads=("geography", "buildings"),
+    writes=("roadTraffic", "trafficNetwork"),
+    cache=False,
+)
 def traffic(context, s, args):
     if context.config.get("road_traffic_file"):
         from .road_traffic import compile_traffic
@@ -546,6 +556,11 @@ def traffic(context, s, args):
 
         s["roadTraffic"] = compile_traffic(context)
         network = area_network(context, s["geography"]["features"])
+        if context.config.get("access_sites", False):
+            from .access_sites import area_sites
+            from .parking import area_parking
+
+            network = area_sites(context, s["geography"], s["buildings"], network, area_parking(context))
         reference = store(output_directory(context, args), "traffic-network", network)
         s["trafficNetwork"] = dict(
             **reference, version=1, stats=network["stats"], coverage=network["coverage"]

@@ -66,6 +66,7 @@ class LindenRow(unittest.TestCase):
             plain = scene_of(state, config)[1]
         stripped = dict(self.network, lanes=[{k: v for k, v in l.items() if k != "site"} for l in self.network["lanes"]])
         del stripped["accessSites"]
+        stripped["stats"] = {k: v for k, v in stripped["stats"].items() if k != "accessSites"}
         self.assertEqual(stripped, plain)
 
 

@@ -111,18 +111,25 @@ Keep mutable entry points fresh. A [Cloudflare `_headers` file](https://develope
   Cache-Control: no-store
 /generated/harbor-tiles/scene.json
   Cache-Control: no-cache
-/generated/harbor-tiles/pack-*
-  Cache-Control: public, max-age=31536000, immutable
 ```
 
-Use long immutable caching only where filenames change with content. [Tile packs](BUILD.md#fewer-files-to-publish) are named by their hash like the tiles. The rule matters more for them: the viewer lets go of a pack soon after use and relies on the HTTP cache when a later view needs another of its leaves. A bundle of [binary tiles](TILE-FORMAT.md#serving) also needs a content type for `.ctb` files, or Cloudflare sends them uncompressed. From the deployment project, run `npx wrangler dev` and check the local URL Wrangler prints. Once the owner has requested publication and the account, target and content are clear, [deploy with Wrangler](https://developers.cloudflare.com/workers/static-assets/get-started/) using `npx wrangler deploy`. Keep credentials in the host or CI secret store.
+**Check what a missing file answers before you add a rule with a long `max-age`.** Cloudflare puts the headers of a matching rule on its 404s too. For about a minute after a release some locations can still answer 404 for the new files, and with `max-age=31536000, immutable` a browser keeps that 404 for a year. The viewer asks again past the browser's cache and mends its own scripts, but it is safer never to let a 404 be kept:
+
+```sh
+curl -sI https://example.org/generated/harbor-tiles/tile-0-0-missing.json
+```
+
+Without a rule Cloudflare serves files with `max-age=0, must-revalidate`. The browser keeps them and asks whether they are still good, which costs a returning visitor a short answer per file. If you want long caching as well, let a Worker answer for the files that do not exist, with `Cache-Control: no-store`. By default Cloudflare [calls a Worker only when no asset matches](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/), and `_headers` does not apply to what it answers.
+
+Use long immutable caching only where filenames change with content and a missing file is not kept. [Tile packs](BUILD.md#fewer-files-to-publish) are named by their hash like the tiles. The browser's cache matters more for them: the viewer lets go of a pack soon after use and relies on it when a later view needs another of its leaves. A bundle of [binary tiles](TILE-FORMAT.md#serving) also needs a content type for `.ctb` files, or Cloudflare sends them uncompressed. From the deployment project, run `npx wrangler dev` and check the local URL Wrangler prints. Once the owner has requested publication and the account, target and content are clear, [deploy with Wrangler](https://developers.cloudflare.com/workers/static-assets/get-started/) using `npx wrangler deploy`. Keep credentials in the host or CI secret store.
 
 ## 4. Repeat releases safely
 
 1. **Build once.** Record the harness commit, input hashes, scene hash, viewer commit and credits. For a large scene, store a versioned archive outside Git and pin its size and SHA-256 in the deployment project.
 2. **Prepare the release.** In CI, install locked dependencies, build the viewer, fetch the exact archive, verify it before extraction and run `./city verify /path/to/harbor-site/generated/harbor-tiles`. Stop on a missing file or mismatched hash.
-3. **Check the live result.** Open a fresh browser session. Compare the deployed manifest hash with the staged copy. Fetch a geometry file, its properties and any traffic or transit companions. Confirm credits, camera, reload and a missing tile's 404 response.
-4. **Roll back together.** Keep the previous viewer and scene archive as a pair. Restore that pair if a client cannot load the new manifest. Recheck the live URL and record which release is serving.
+3. **Check the live result.** Open a fresh browser session. Compare the deployed manifest hash with the staged copy. Fetch a geometry file, its properties and any traffic or transit companions. Confirm credits, camera, reload and a missing tile's 404 response, which must not carry a long `max-age`.
+4. **Let open pages finish.** A page opened before the release still asks for the files of its own version. Leave the previous release's named files in place for one more release, or the viewer offers to reload.
+5. **Roll back together.** Keep the previous viewer and scene archive as a pair. Restore that pair if a client cannot load the new manifest. Recheck the live URL and record which release is serving.
 
 ## Package a city archive
 

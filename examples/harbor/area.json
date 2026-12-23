@@ -36,5 +36,7 @@
     "url": "urn:tyaicoon:example:shuttle",
     "terms": "GPL-3.0-or-later, fictional timetable"
   },
-  "live_transit_fleet": "fleet.json"
+  "live_transit_fleet": "fleet.json",
+  "station_rail": true,
+  "rail_station_file": "rail-station.json"
 }

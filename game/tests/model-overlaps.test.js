@@ -29,7 +29,11 @@ for x in range(-4, 5, 2):
     for y in (1.5, 4):
         wall.box((x, y, 3.955), (1.2, 1.5, .1), "#f4f1ea")
         wall.box((x, y, 3.96), (1, 1.3, .1), "#39434a")
-print(json.dumps([[m.parts, settle(m.parts)] for m in (roof, wall)]))`;
+panel = Model()
+panel.box((0, 2, 0), (4, 4, .012), "#c8b89a")
+panel.box((.4, 2, .003), (.4, 2, .006), "#39434a")
+panel.box((0, 2.4, -.003), (2, .4, .006), "#39434a")
+print(json.dumps([[m.parts, settle(m.parts)] for m in (roof, wall, panel)]))`;
 const models = python ? JSON.parse(execFileSync(python, ['-c', MODELS], {cwd: root})) : [];
 
 // What is drawn of a model: as an HLOD parent that drops small parts, or as a tiered leaf up to a tier.
@@ -51,11 +55,13 @@ function deepest(before, after, from) {
 }
 const LEVELS = [{}, ...[.5, 1, 2].map(dropBelow => ({dropBelow})), ...[0, 1, 2, 3, 4, 5, 6].map(tier => ({tier}))];
 
-for (const [k, name] of ['a roof under a hundred small details', 'a wall under window frames and panes'].entries()) {
+for (const [k, name] of ['a roof under a hundred small details', 'a wall under window frames and panes', 'a thin panel between crossing strips'].entries()) {
   test(`${name} has no hole at any level of detail`, {skip: !python}, () => {
     const [parts, settled] = models[k];
-    assert.ok(modelFlicker({target: 'm', origin: [0, 0], parts}).length > 0);
-    assert.equal(modelFlicker({target: 'm', origin: [0, 0], parts: settled}).length, 0);
+    const flickering = shapes => modelFlicker({target: 'm', origin: [0, 0], parts: shapes}).reduce((sum, {area}) => sum + area, 0);
+    assert.ok(flickering(parts) > .5);
+    // In a panel of 12 mm nothing can be 10 mm from both of its sides: there some is left.
+    assert.ok(flickering(settled) <= (k === 2 ? .25 * flickering(parts) : 0), `${flickering(settled)}`);
     for (const level of LEVELS) {
       const before = drawn(parts, level), after = drawn(settled, level);
       for (const from of [[0, 1, 0], [0, 0, 1], [.3, .6, 1]]) {
@@ -65,6 +71,13 @@ for (const [k, name] of ['a roof under a hundred small details', 'a wall under w
     }
   });
 }
+
+test('a line of sight through the crossing meets the panel at every tier', {skip: !python}, () => {
+  for (const level of LEVELS) for (const [x, y] of [[.401, 2.4], [.22, 2.22], [.58, 2.58]]) {
+    const hit = drawn(models[2][1], level).raycastFirst(new THREE.Ray(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1)), THREE.DoubleSide);
+    assert.ok(hit && Math.abs(hit.point.z) < .0061, `${JSON.stringify(level)} at ${x}, ${y}`);
+  }
+});
 
 test('the roof covers what it did for a parent and for every tier of a leaf', {skip: !python}, () => {
   const [, settled] = models[0];

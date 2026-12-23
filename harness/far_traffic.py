@@ -175,6 +175,7 @@ def road_links(graph, roads, signals, origin, config, ambient=None):
             segments.append(
                 dict(
                     way=way,
+                    nodes=nodes,
                     points=pts,
                     name=props.get("name"),
                     bridge=bool(props.get("bridge")),
@@ -533,11 +534,17 @@ def bake(net, profile, config, log=print, activity=None):
         feeders[i] = [j for j in ends[l["a"]] if links[j]["segment"] != l["segment"]]
     thresholds = config["classThresholds"]
     depth_limit = config["spillDepth"]
+    # Links of an access site carry the cars of the site (access_flow.py), whatever the trip assignment gave them.
+    access = net.get("access") or {}
+    access_links = np.array(sorted(access), int)
+    access_volume = np.array([access[i] for i in access_links]).T if access else None
     shape = levels / cal
 
     def step(h, multiplier, carried, previous):
         """The state at h:00 from the queue carried at (h-1):00 and the demand of the hour."""
         v = np.maximum(np.maximum(pattern[h] * multiplier, floor * shape[h]), night_floor)
+        if access:
+            v[access_links] = access_volume[h]
         mean = (previous + v) / 2 if previous is not None else v
         dropped = 0.0
         # Deterministic queue. With queueCarry the excess of the mean demand over capacity accumulates from hour to
@@ -786,7 +793,10 @@ def load_atlas(directory):
                 roads.setdefault(p["osmId"], p)
             elif p.get("kind") == "signal" and f["geometry"]["type"] == "Point":
                 signals.append(f["geometry"]["coordinates"])
-    return dict(scene=scene, graph=graph, roads=roads, signals=signals)
+    network = None
+    if reference := scene.get("trafficNetwork"):
+        network = json.loads((directory / reference["file"]).read_text())
+    return dict(scene=scene, graph=graph, roads=roads, signals=signals, network=network)
 
 
 def build(atlas_dir, city_config, far_config):
@@ -800,6 +810,10 @@ def build(atlas_dir, city_config, far_config):
         atlas["graph"], atlas["roads"], atlas["signals"], city_config["origin"], far_config, ambient
     )
     net["origin"] = city_config["origin"]
+    if sited := bool(atlas["network"] and atlas["network"].get("accessSites")):
+        from .access_flow import link_flows
+
+        net["access"] = link_flows(atlas["network"], net["links"], net["segments"], far_config["weekday"])
     activity = None
     if far_config.get("activityGrid"):
         activity = json.loads((Path(city_config["_directory"]) / far_config["activityGrid"]).read_text())
@@ -814,6 +828,7 @@ def build(atlas_dir, city_config, far_config):
             config=hashlib.sha256(json.dumps(far_config, sort_keys=True).encode()).hexdigest()[:16],
             activityGrid=activity
             and hashlib.sha256(json.dumps(activity, sort_keys=True).encode()).hexdigest()[:16],
+            **({"accessSites": atlas["scene"]["trafficNetwork"]["file"]} if sited else {}),
         ),
         scale=round(table["stats"]["scale"], 4),
     )

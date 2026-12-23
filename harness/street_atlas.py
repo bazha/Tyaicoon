@@ -430,6 +430,10 @@ def rebuild_traffic_network(args):
     with osmium.io.Reader(str(paths["osm"])) as reader:
         snapshot = reader.header().get("osmosis_replication_timestamp")
     network = atlas_network(context, atlas, snapshot)
+    if config.get("access_sites", False):
+        from .access_sites import city_sites
+
+        network = city_sites(context, network, paths["osm"])
     directory = Path(args.scene).resolve()
     scene = json.loads((directory / "scene.json").read_text(encoding="utf-8"))
     if scene.get("kind") == "city-tiles":
@@ -896,6 +900,10 @@ def _build_atlas(context, args):
         from .traffic_network import atlas_network
 
         network = atlas_network(context, atlas, snapshot)
+        if config.get("access_sites", False):
+            from .access_sites import city_sites
+
+            network = city_sites(context, network, paths["osm"])
         reference = store(directory, "traffic-network", network)
         scene["trafficNetwork"] = dict(
             **reference, version=1, stats=network["stats"], coverage=network["coverage"]
@@ -916,6 +924,10 @@ def _build_atlas(context, args):
         from .fountains import compile_fountains
 
         compile_fountains(context, scene)
+    if config.get("rail_station_file"):
+        from .rail_station import compile_rail_station
+
+        compile_rail_station(context, scene)
     write_json(directory / "scene.json", scene)
     write_json(
         directory / "sources.json",

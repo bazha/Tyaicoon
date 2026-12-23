@@ -197,7 +197,14 @@ def preview(args):
     if not (viewer / "index.html").is_file():
         raise ValueError("Build the viewer first with npm --prefix game run build.")
     first = game or atlas
-    handler = partial(ViewerHandler, directory=str(viewer), terrain_dir=first.parent, initial=first.name)
+    manifest = None
+    if getattr(args, "rail_network", None):
+        from .rail_network import attach
+
+        merged = attach(json.loads((first / "scene.json").read_bytes()), json.loads(args.rail_network.read_bytes()))
+        manifest = json.dumps(merged, ensure_ascii=False, separators=(",", ":")).encode()
+    handler = partial(ViewerHandler, directory=str(viewer), terrain_dir=first.parent, initial=first.name,
+                      preview_manifest=manifest)
     with ViewerServer(("127.0.0.1", args.port), handler) as server:
         base = f"http://127.0.0.1:{server.server_port}/"
         if game:
@@ -327,6 +334,7 @@ def main(argv=None, *, build_fn=None):
         "or the city origin (default and required for the merged city bundle).",
     )
     viewer = commands.add_parser("preview", help="Serve a built area and the game on localhost.")
+    viewer.add_argument("--rail-network", type=Path, help="Overlay a validated rail day without rewriting the atlas.")
     viewer.add_argument(
         "build",
         nargs="?",

@@ -1,4 +1,5 @@
 import {fold} from './places.js';
+import {fetchNamed} from '../named-fetch.js';
 
 const normal = value => fold(value).replace(/[.,]/g,' ').replace(/\s+/g,' ').trim();
 const streetTypes = {gatve:'g', prospektas:'pr', aikste:'a', plentas:'pl', aleja:'al', skersgatvis:'skg', takas:'tak', kelias:'kel', akligatvis:'aklg'};
@@ -57,7 +58,7 @@ export function addressLoader(sceneUrl, origin, assets) {
   const url = assets['../addresses/'+key+'.json'];
   if (!url) return null;
   return async () => {
-    const response = await fetch(url);
+    const response = await fetchNamed(url);
     if (!response.ok) throw Error('Address lookup unavailable');
     return addressLookup(await response.json(),path,origin);
   };

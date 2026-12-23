@@ -6,6 +6,7 @@ import {readService,transitRosterWithTraffic,transitStateWithTraffic} from './tr
 import {transitFootprints} from './transit-footprints.js';
 import {transitControls} from './transit-controls.js';
 import {loadTrafficState} from './traffic-sim.js';
+import {accessRoads} from './traffic-access.js';
 import {pointInRings} from './hydrography.js';
 import {platformPicker} from './transport-stops.js';
 import {metres} from './street-routing.js';
@@ -727,7 +728,8 @@ export async function showAtlas(atlas, root, inspect, credits) {
   const project=([lon,lat])=>[(lon-city[0])*mx,(city[3]-lat)*my];
   const flowHistory={};
   let selectedRoadCars=new Set();
-  let laneKeys='', lanes=[];
+  let laneKeys='', lanes=[], access=null;
+  traffic?.accessFlow(packed=>{access=accessRoads(packed);laneKeys='';});
   let previous = -Infinity;
   let overlay,brush;
   if (index || flow) {
@@ -780,7 +782,7 @@ export async function showAtlas(atlas, root, inspect, credits) {
             cars=laneCars;
           }else{
             const keys=activeTiles.filter(k=>cache.has(k)).sort().join('|');
-            if(keys!==laneKeys){lanes=trafficLanes(activeTiles.flatMap(k=>cache.get(k)??[]),project,roadProfile.behaviour?.ambientDemand);laneKeys=keys;}
+            if(keys!==laneKeys){lanes=trafficLanes(activeTiles.flatMap(k=>cache.get(k)??[]),project,roadProfile.behaviour?.ambientDemand,null,undefined,access);laneKeys=keys;}
             const bodies=displayed.flatMap(({state})=>{
               const spec=index.body(state.trip);
               if(!spec)return [];

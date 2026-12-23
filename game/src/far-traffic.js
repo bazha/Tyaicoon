@@ -10,6 +10,7 @@
 // shader moves the dashes between refreshes. It never changes road-traffic.js, road-flow.js, transit, haze or tiles.
 import * as THREE from 'three';
 import {trafficTable} from './traffic-table.js';
+import {fetchNamed} from './named-fetch.js';
 
 const DAY = 86400;
 const QUEUE_KMH = 5;          // estimated crawl of a standing queue (the table holds its share, not its speed)
@@ -360,7 +361,7 @@ export async function createFarTraffic({manifest, baseUrl, scene, project, origi
   const url = file => new URL(file, new URL(baseUrl, location.href)).href;
   const [tableBuffer, linesBuffer] = await Promise.all([
     trafficTable(manifest.table, new URL(baseUrl, location.href)),
-    fetch(url(manifest.lines.file)).then(response => {
+    fetchNamed(url(manifest.lines.file)).then(response => {
       if (!response.ok) throw new Error(`Far traffic: ${manifest.lines.file} (${response.status})`);
       return response.arrayBuffer();
     }),

@@ -12,6 +12,7 @@
 // A pack is held for the requests waiting for its members and is dropped soon after the last of them has its bytes:
 // PACK_IDLE_MS bridges requests that follow one another (the next leaf of the same block), and idle packs together
 // hold at most PACK_IDLE_BYTES. The HTTP cache covers later visits; pack names are content hashes.
+import {fetchNamed} from './named-fetch.js';
 
 const MEMBER = /#bytes=(\d+),(\d+)$/;
 export const PACK_IDLE_MS = 2000;
@@ -32,7 +33,7 @@ export function packMember(url) {
 const abortError = () => Object.assign(new Error('Tile load cancelled'), {name: 'AbortError'});
 
 // fetchMember(url, signal) resolves to an ArrayBuffer of the member's own bytes (a copy the caller may transfer).
-export function createPackSource({fetch: fetchPack = (...args) => globalThis.fetch(...args), idleMs = PACK_IDLE_MS,
+export function createPackSource({fetch: fetchPack = fetchNamed, idleMs = PACK_IDLE_MS,
   idleBytes = PACK_IDLE_BYTES} = {}) {
   const packs = new Map();  // url -> {controller, promise, buffer, waiting, timer}; idle packs longest idle first
   const stats = {downloads: 0, members: 0, peakBytes: 0};

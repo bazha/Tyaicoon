@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import table from '../../configs/near-ground.json' with {type: 'json'};
 import {atlasPixels, decodeClassMap, srgbToLinear} from './near-ground-atlas.js';
+import {fetchNamed} from './named-fetch.js';
 
 export {decodeClassMap};
 
@@ -256,7 +257,7 @@ export function createNearGround({sceneUrl, profile}) {
     index.then(async ix => {
       const file = ix?.tiles?.[tileKey];
       if (!file) { stats.missing++; return; }
-      const response = await fetch(new URL(file.file, root), {signal: controller.signal});
+      const response = await fetchNamed(new URL(file.file, root), {signal: controller.signal});
       if (!response.ok) { stats.missing++; return; }
       const buffer = await response.arrayBuffer();
       if (controller.signal.aborted) return;

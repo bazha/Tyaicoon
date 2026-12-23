@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTrafficState} from '../src/traffic-sim.js';
 import {buildNetwork} from '../src/traffic-network.js';
-import {prepareTripRoutes} from '../src/traffic-demand.js';
+import {prepareTripRoutes, tripOptions} from '../src/traffic-demand.js';
 import {createAccessDemand, eventTimes, siteHour} from '../src/traffic-access.js';
 
 // A fictional one-way street, 600 m, with a garage and a hotel forecourt on its right, in metres (x east, z south).
@@ -161,4 +161,36 @@ test('a network without sites keeps the rates of its road classes', () => {
   prepareTripRoutes(net);
   assert.equal(createAccessDemand(net), null);
   assert.equal(simulate(quarter({}, {}, {sites: false})).drivers.bubbleStats.access, null);
+});
+
+test('a car further up the streets takes an arrival and drives there', () => {
+  // Everyone leaves the street with the garage at the junction before it, 200 m earlier.
+  const raw = quarter({even: 24 * 120}, {});
+  raw.lanes.push(lane('street-0', 1, 0, 1, [-600, 0], [-300, 0]), lane('away', 9, 1, 20, [-300, 0], [-300, -300]));
+  raw.movements.push({from: 'street-0', to: 'away', turn: 'right'}, {from: 'street-0', to: 'street-1', turn: 'through'});
+  const net = buildNetwork(raw, profile, date);
+  prepareTripRoutes(net);
+  const access = createAccessDemand(net), at = id => net.lanes.get(id);
+  const driver = (id, m) => ({id: 'car-' + m, lane: at(id), m, length: 4.6, speed: 8, next: at(id).next[0]});
+  const near = driver('street-0', 250), far = driver('street-0', 100), gone = driver('away', 20), legal = car => car.lane.next;
+  access.due(NINE, NINE + 40);
+  access.turnIn([far, gone, near], legal);
+  assert.equal(near.turnIn?.site.id, 'garage');
+  assert.equal(near.next.lane, at('street-1'), 'it no longer turns away');
+  assert.ok(!gone.turnIn);
+  // It keeps to the way there, and gives the arrival back when it cannot.
+  assert.deepEqual(tripOptions(near, at('street-1'), at('street-1').next, .5, true).map(m => m.lane.id), ['garage-in']);
+  near.next = {lane: at('away')};
+  access.turnIn([near], () => []);
+  assert.equal(near.turnIn, null);
+  assert.ok(access.snapshot().arrivals.length > 0);
+});
+
+test('a car leaves a site whose inner end is too short for it', () => {
+  const raw = quarter({even: 24 * 60}, {});
+  raw.lanes.push(lane('garage-door', 2, 30, 6, [-100, 62], [-100, 60], 'local-access', 'garage'));
+  raw.movements.push({from: 'garage-door', to: 'garage-out', turn: 'through'});
+  const {out, access} = watch(simulate(raw), NINE, 30);
+  assert.equal(access.departuresDropped, 0, JSON.stringify(access));
+  assert.ok(out.garage >= 27, `${out.garage} of 30`);
 });

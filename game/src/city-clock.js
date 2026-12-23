@@ -173,8 +173,9 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     lastPaint = instant;
     render();
   }
+  let datedReplay = false;
   function saveForNavigation() {
-    if (fixedRun) return;
+    if (fixedRun || datedReplay) return;
     if (live) sessionStorage.removeItem(storage);
     else sessionStorage.setItem(storage, JSON.stringify({instant, speed, savedAt: Date.now()}));
   }
@@ -195,7 +196,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
   };
   select.onchange = () => {
     speed = Number(select.value);
-    live = speed === 1 && !scenario;
+    live = speed === 1 && !scenario && !datedReplay;
     if (live) instant = Date.now();
     paint();
     previous = null;
@@ -206,6 +207,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
   paint();
   // "Now": back to the city's live time, the clock running at real speed (seek pauses it at a chosen hour).
   function goLive() {
+    datedReplay = false;
     instant = Date.now();
     live = true;
     speed = 1;
@@ -216,7 +218,20 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
   }
   return {
     seek,
+    // Start a dated timetable replay without changing the saved live-time preference.
+    playAt(date, seconds, rate = 1) {
+      datedReplay = true;
+      const minute = Math.floor(Math.max(0, seconds) / 60);
+      const time = [Math.floor(minute / 60), minute % 60].map(n => String(n).padStart(2, '0')).join(':');
+      instant = civilInstant(date, time, formatter) + (Math.max(0, seconds) % 60) * 1000;
+      previous = null;
+      live = false;
+      speed = rate;
+      select.value = String(rate);
+      paint();
+    },
     goLive,
+    get railReplay() { return datedReplay; },
     get live() { return live; },
     // For the time control (hud/time-of-day.js): the local time, and the sun of the shown day by local minute.
     time: () => civilParts(instant, formatter).time,
@@ -240,9 +255,13 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     localSeconds:()=>instant/1000+localOffset,
     get speed(){return speed;},
     save, saveForNavigation,
-    tick(now) {
+    tick(now, tracking = false) {
       if (live) instant = Date.now();
-      else if (previous !== null) instant += (now - previous) * speed;
+      else if (previous !== null) {
+        // Do not skip kilometres or the destination when an atlas tile stalls a replay.
+        const elapsed = now - previous;
+        instant += (tracking && datedReplay ? Math.min(elapsed, 120) : elapsed) * speed;
+      }
       previous = now;
       // Keep the on-demand viewer idle when the clock is paused.
       if (speed && Math.abs(instant - lastPaint) >= 5000) paint();

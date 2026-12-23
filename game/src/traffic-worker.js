@@ -104,6 +104,7 @@ self.onmessage = ({data}) => {
       {limits: data.limits ?? {}, junctions: data.junctions ?? null, demand:data.demand, laneSequenceInputs: data.laneSequenceInputs});
     if(data.display){
       const geometry=packDisplayNetwork(simulation.net);
+      simulation.accessFlow(access=>{geometry.access=access;});
       self.postMessage({type:'geometry',geometry},[geometry.segments.buffer]);
     }
     return;
@@ -112,6 +113,7 @@ self.onmessage = ({data}) => {
     for (const buffer of data.buffers) if (buffer.byteLength && pool.length < 8) pool.push(new Float64Array(buffer));
     return;
   }
+  if (data.type === 'access') { simulation.accessFlow(access => self.postMessage({type: 'access', access})); return; }
   if (data.type === 'bubble') { pendingCenter=data.center; schedule(); return; }
   if (data.type === 'live') { simulation?.setLiveDelays(data.delays); return; }
   if (data.type === 'obstacles') { simulation.setDisplayBodies(data.groups); return; }

@@ -1,9 +1,11 @@
+import {levelTrafficRoutes} from './level-traffic.js';
 import {AdditiveBlending,CapsuleGeometry,Color,DynamicDrawUsage,InstancedMesh,Matrix4,MeshBasicMaterial,MeshStandardMaterial,Object3D,Vector3} from 'three';
 import {CarMotion, ROAD_TICK_MS, trafficWedge, uploadInstances} from './traffic-motion.js';
 import {fleetInstances,variation,vehicleTemplate} from './vehicle-fleet.js';
 import {buildTrafficLanes,trafficClock,localTraffic,trafficBody,resolveFlowCrossings} from './road-flow.js';
 import {createTrafficLod, projectedTrafficLength} from './traffic-lod.js';
 import {selectTrafficIndices, TRAFFIC_HYSTERESIS_METRES} from './traffic-presentation.js';
+import {accessRoads} from './traffic-access.js';
 import {registerWarmup} from './warmup.js';
 import {blendTailColor, duskTrafficLighting, trafficLampPoints} from './road-traffic-lighting.js';
 
@@ -40,12 +42,14 @@ function throttledReadout(element,report,interval=250){
 
 // minPixels: vehicles whose length projects below this many device pixels are not drawn (device profile; 0 draws all).
 // drawMetres, nearCapacity, farCapacity: device profile (vehicleDrawMetres, vehicleNearCapacity, vehicleFarCapacity).
-export function streetTraffic({profile,date,model,streaming,controls,clock,scene,sunVector={y:1},simulation:given,vehicleFootprints=()=>[],transitDrawn=()=>true,minPixels=0,
+export function streetTraffic({profile,date,model,streaming,controls,clock,scene,sunVector={y:1},simulation:given,vehicleFootprints=()=>[],railCrossings=()=>[],transitDrawn=()=>true,minPixels=0,
   drawMetres=3000,nearCapacity=64,farCapacity=512,repeatable=false}) {
   // Without the lane simulation (the default since 13 December) any falsy value means none: the estimated flow alone.
   const simulation=given||null;
   const ui=trafficControls(), demand=trafficClock(profile,date);
   const readout=throttledReadout(document.getElementById('traffic-state'),(...args)=>ui.report(...args));
+  const bindLevelTraffic=levelTrafficRoutes(p=>model.project(p));
+  let levelCrossingSnapshot=[],levelRoutePaths=[],closedCrossings;
   const flowHistory={}, joins=repeatable ? null : new Map();
   // Avoid repeated tile index lookups. Cache both bridges and ordinary roads
   // until the tile set changes, still sampling the surface at each car's position.
@@ -60,6 +64,10 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
   }
   const elevation=c=>roadSurface(c.deck)(c.x,c.z);
   let roadsChanged=true, rebuild=true, paths=[], lastTime,lastX,lastZ,lastEnabled,lastNight,density=null;
+  // Minor roads by the site they lead to, where the lane network has sites (#45).
+  let access=null;
+  const setAccess=packed=>{access=accessRoads(packed);roadsChanged=true;rebuild=true;};
+  simulation?.accessFlow?.(setAccess);
   const roadTiles=new Map();  // tile key -> {roads, box}: leaf roads of the estimated flow (see the tick)
   // The lane network's coverage boxes in the model frame, so that a point is tested without a projection.
   const laneBoxes=(simulation?.coverage??[]).map(([w,s,e,n])=>{
@@ -275,7 +283,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
       }
       if(roadsChanged){
         const roads=[...roadTiles].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).flatMap(([,tile])=>tile.roads);
-        const args=[roads,model.project,profile.behaviour?.ambientDemand,density,joins];
+        const args=[roads,model.project,profile.behaviour?.ambientDemand,density,joins,access];
         if(!repeatable && (building || paths.length)){
           // Keep the last complete street set while joining the next one.
           // Finish the active job even on long pans, coalescing newer inputs.
@@ -358,10 +366,16 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
       const filter=laneCars ? (simulation.inBubble ? showFlow : outsideLanes)
         : minPixels>0 ? null : trafficWedge(camera,screenMargin);
       obstacles=vehicleFootprints();
-      const flow=localTraffic(paths,at,eye.x,eye.z,1.4*reach,Infinity,{profile,history:repeatable?null:flowHistory,
-        outputRadius:laneCars?1.4*reach:reach,unsorted:!laneCars,
+      levelCrossingSnapshot=railCrossings();
+      const routes=bindLevelTraffic(paths,levelCrossingSnapshot);
+      levelRoutePaths=routes.paths;
+      closedCrossings=routes.closed;
+      const routeFilter=routes.nativeVisible ? (x,z,id,dx,dz)=>
+        (id.startsWith('rail-road/') || routes.nativeVisible(x,z)) && (!filter || filter(x,z,id,dx,dz)) : filter;
+      const flow=localTraffic(routes.paths,at,eye.x,eye.z,1.4*reach,Infinity,{profile,history:repeatable?null:flowHistory,
+        outputRadius:laneCars?1.4*reach:reach,unsorted:!laneCars,closedCrossings,
         bodies:obstacles,elevation,skip:laneCars && !simulation.inBubble ? skipCovered : null,
-        include:filter});
+        include:routeFilter});
       if(arriving.size)cars=cars.filter(c=>!arriving.has(c));
       for(const c of flow){
         if(c.dist>reach**2)continue;
@@ -421,7 +435,7 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
         for(const i of chosen.sort((a,b)=>a-b)){keep.add(cars[i].id);kept.push(cars[i]);}
       }
       cars=kept;
-      resolveFlowCrossings(paths,cars,obstacles,profile,elevation,repeatable?null:flowHistory,shown,bodyFor);
+      resolveFlowCrossings(levelRoutePaths,cars,obstacles,profile,elevation,repeatable?null:flowHistory,shown,bodyFor,closedCrossings);
       selectedTrafficIds=keep;
       // The distance within which every car is drawn this frame: the profile's, where the shortest car falls
       // below minPixels, and where the render budget ends (check-vehicle-continuity.mjs tests pops inside it).
@@ -550,11 +564,27 @@ export function streetTraffic({profile,date,model,streaming,controls,clock,scene
     }
     if(finished)moving.length=0;
   };
+  // Diagnostic for crossing review. Build only on request, and only for
+  // approaches and cars within the supplied radius of each crossing.
+  tick.levelCrossings=(radius=100)=>{
+    const byId=new Map(levelCrossingSnapshot.map(c=>[c.id,{...c,paths:[],cars:[]}]));
+    for(const lane of levelRoutePaths)for(const gate of lane.levelGates??[]){
+      const record=byId.get(gate.id);
+      if(!record)continue;
+      record.paths.push({key:lane.key,stop:gate.stop,exit:gate.exit,length:lane.length});
+    }
+    for(const car of latest)for(const record of byId.values()){
+      if((car.x-record.x)**2+(car.z-record.z)**2>radius**2)continue;
+      record.cars.push({id:car.id,lane:car.lane,m:car.m,x:car.x,z:car.z,speed:car.speed,braking:car.braking});
+    }
+    return [...byId.values()];
+  };
   tick.snapshot=()=>latest;
   tick.recordDrawn=on=>{drawnLog=on?drawnLog??[]:null;};
   tick.drawn=()=>drawnLog?.slice()??[];
   tick.drawDistance=()=>effectiveDraw;
   tick.enabled=()=>ui.toggle.checked;
+  tick.setAccess=setAccess;
   tick.setDensity=index=>{density=index;roadsChanged=true;rebuild=true;};
   // Screenshot runs (perf.js show): the last tick ran with the current camera and no road rebuild is pending.
   tick.synced=()=>!building && !rebuild && camera.position.x===lastEyeX && camera.position.y===lastEyeY && camera.position.z===lastEyeZ;

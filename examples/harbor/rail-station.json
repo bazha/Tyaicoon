@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "id": "alder-harbor",
+  "name": "Alder Harbor",
+  "source": "Fictional Tyaicoon example",
+  "sourceUrl": "urn:tyaicoon:example:harbor:rail",
+  "date": "2026-06-21",
+  "track": [
+    [
+      -0.000572,
+      -0.000456
+    ],
+    [
+      -0.000526,
+      -0.000461
+    ],
+    [
+      0.000274,
+      -0.000461
+    ],
+    [
+      0.00032,
+      -0.000456
+    ]
+  ],
+  "stop": [
+    -0.000126,
+    -0.000461
+  ],
+  "side": -1,
+  "platformHeight": 0.65,
+  "platformWidth": 3,
+  "color": "#cc1234",
+  "crowd": 20,
+  "calls": [
+    {
+      "number": "951",
+      "destination": "East Quay",
+      "arrival": "15:28:00",
+      "departure": "15:29:00",
+      "direction": 1,
+      "estimatedArrival": true,
+      "estimatedDeparture": false
+    },
+    {
+      "number": "952",
+      "destination": "West Pier",
+      "arrival": "16:10:00",
+      "departure": "16:11:00",
+      "direction": -1,
+      "estimatedArrival": false,
+      "estimatedDeparture": false
+    }
+  ]
+}

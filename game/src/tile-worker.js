@@ -16,11 +16,12 @@ import {packTerrainMosaic} from './terrain-transfer.js';
 import {HIDE_ALL_PARTS_M, packCoarseLamps} from './lamp-transfer.js';
 import {isBinaryTile} from './tile-binary.js';
 import {parseTile} from './tile-file.js';
+import {fetchNamed} from './named-fetch.js';
 
 const decoder = new TextDecoder();
 
 async function fetchTile(url) {
-  const response = await fetch(url);
+  const response = await fetchNamed(url);
   if (!response.ok) throw new Error(`Tile request failed (${response.status}): ${url}`);
   return parseTile(await response.arrayBuffer());
 }
@@ -42,7 +43,7 @@ function raster(result, parcels) {
 
 async function bakedParent(baked, signal) {
   const t0 = performance.now();
-  const response = await fetch(baked.url, {signal});
+  const response = await fetchNamed(baked.url, {signal});
   if (!response.ok) throw new Error(`Baked parent request failed (${response.status}): ${baked.url}`);
   // Inflated while it downloads (the file is stored gzip-compressed, bake-parents.mjs).
   const bytes = await (baked.encoding === 'gzip' ? new Response(response.body.pipeThrough(new DecompressionStream('gzip'))) : response).arrayBuffer();

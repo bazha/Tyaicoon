@@ -22,7 +22,8 @@ test('load the overview on failure only, close it on recovery and release sheets
   assert.equal((await get(rect))[0].file,'a');
   assert.deepEqual(requests,['/a']);
   for(let i=0;i<2;i++)assert.equal((await get([10,0,20,10]))[0].file,'city');
-  assert.deepEqual(requests,['/a','/b','/city','/b']);
+  // A 404 is asked about once more, past the browser's cache (named-fetch.js).
+  assert.deepEqual(requests,['/a','/b','/b','/city','/b','/b']);
   fail=false;
   assert.equal((await get([10,0,20,10]))[0].file,'b');
   assert.deepEqual(closed,['/a','/city']);

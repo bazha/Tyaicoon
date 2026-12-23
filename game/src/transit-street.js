@@ -38,7 +38,8 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     const time=clock.seconds();
     shareLiveDelays(live.roster([],time) ?? [],time);
   };
-  const index=await readService(ref,baseUrl,traffic,{follow,repeatable,beforeAttach});
+  const index=await readService(ref,baseUrl,traffic,{follow,repeatable,beforeAttach,
+    timetableOnly:()=>clock.railReplay && clock.speed>1});
   if(index.follow)index.follow.options.laneSequences=traffic?.bubbleLanePaths;
   if(live)live.start(false);
   else if(enabled)live=openFeed(index).start();

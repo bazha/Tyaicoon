@@ -1,4 +1,5 @@
 // The overview is shared by the whole city. Decode full-resolution sheets only for the current camera window.
+import {fetchNamed} from './named-fetch.js';
 export async function readGroundImage(entry, baseUrl) {
   const url = new URL(entry.file, baseUrl);
   if (typeof createImageBitmap !== 'function') {
@@ -7,7 +8,7 @@ export async function readGroundImage(entry, baseUrl) {
     await image.decode();
     return {...entry, image};
   }
-  const response = await fetch(url);
+  const response = await fetchNamed(url);
   if (!response.ok) throw new Error(`Ground image ${entry.file} returned ${response.status}`);
   return {...entry, image: await createImageBitmap(await response.blob())};
 }

@@ -58,6 +58,16 @@ export function prepareTripRoutes(net) {
   const local = l => l.privateTraffic && l.accessOnly;
   const street = l => l.privateTraffic && !l.accessOnly;
   const streets = eligible.filter(street);
+  // With access sites: a street lane whose every way on is an access road, such as a turning lane before a drive. Only
+  // a car with an arrival there takes it. One street lane can lead to another such lane.
+  for (const lane of eligible) lane.siteOnly = false;
+  if (net.accessSites) for (let found = true; found;) {
+    found = false;
+    for (const lane of streets) if (!lane.siteOnly) {
+      const exits = lane.next.filter(m => m.lane.privateTraffic);
+      if (exits.length && exits.every(m => m.lane.accessOnly || m.lane.siteOnly)) lane.siteOnly = found = true;
+    }
+  }
   const localEnds = eligible.filter(l => local(l) && !l.next.some(m => m.lane.privateTraffic));
   // With access sites (traffic-access.js) an arrival stays on its own site. One without a dead end, such as a loop from
   // the street and back, ends where it is deepest.
@@ -66,7 +76,7 @@ export function prepareTripRoutes(net) {
       (prev, lane) => local(prev) && prev.site === lane.site);
   } else distances(eligible, 'destinationSteps', localEnds, local);
   distances(eligible, 'outboundSteps', streets, local);
-  const streetEnds = streets.filter(l => !l.next.some(m => street(m.lane)));
+  const streetEnds = streets.filter(l => !l.siteOnly && !l.next.some(m => street(m.lane)));
   distances(eligible, 'exitSteps', streetEnds, street);
   return eligible;
 }
@@ -91,10 +101,15 @@ export function tripOptions(car, lane, moves, destinationDraw, scheduled = false
     const key = car.localDestination || !Number.isFinite(lane.outboundSteps) ? 'destinationSteps' : 'outboundSteps';
     return moves.filter(m => m.lane[key] < lane[key] && (key === 'outboundSteps' || m.lane.accessOnly));
   }
-  const publicMoves = moves.filter(m => !m.lane.accessOnly);
-  if (scheduled && car.turnIn) {
-    const entrance = moves.filter(m => m.lane.site === car.turnIn.site.id);
-    if (entrance.length) return entrance;
+  let publicMoves = moves.filter(m => !m.lane.accessOnly);
+  if (scheduled) {
+    if (car.turnIn) {
+      const {site, leadsIn} = car.turnIn, onTheWay = moves.filter(m => leadsIn(site, lane, m.lane));
+      const entrance = onTheWay.filter(m => m.lane.accessOnly);
+      if (onTheWay.length) return entrance.length ? entrance : onTheWay;
+    }
+    const onward = publicMoves.filter(m => !m.lane.siteOnly);
+    if (onward.length) publicMoves = onward;
   }
   const seeking = car.travel >= car.tripMetres;
   if (seeking || !publicMoves.length) {

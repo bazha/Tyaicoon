@@ -1004,6 +1004,7 @@ def export(
     origin_kind="city",
     experience=None,
     geometry=None,
+    city_rail_station=None,
     city_fountains=None,
     city_fountain_views=None,
     terrain_fallback=None,
@@ -1751,6 +1752,8 @@ def export(
                                             farAirfields=object_far_report, unplaced=len(unplaced["airfield_objects"]))
     if network:
         manifest["airfield_network"] = network
+    if city_rail_station is not None and "rail_stations" not in manifest:
+        manifest["rail_station"] = city_rail_station
     if city_fountains is not None:
         manifest["fountains"] = city_fountains
         manifest["fountain_views"] = city_fountain_views or []
@@ -1895,6 +1898,8 @@ GLOBAL_REASONS = {
     "set of each airfield (towers and masts), and the stand service table of each airfield, whole; the other rows are tiled",
     "airfield_network": "the taxi graph, runway ends, stands, holding positions and exits of each airfield, one bounded block "
     "per airfield in the city frame (docs/SCENES.md): needed whole by the planner of the flights, whichever tiles are loaded",
+    "rail_station": "directed track, platform and timetable for the reviewed station; kept whole",
+    "rail_stations": "reviewed station profiles from multiple districts; kept whole",
     "fountains": "mapped fountain basins and jets; kept whole in the city manifest",
     "fountain_views": "representative fountain camera presets",
     "requires_tiles": "tiles a deck-mounted view needs before the camera moves",
@@ -1998,6 +2003,17 @@ def merged_manifest(sources):
             if item["url"] not in known:
                 result["sources"].append(item)
                 known.add(item["url"])
+    stations = [source.scene["rail_station"] for source in sources if "rail_station" in source.scene]
+    if stations:
+        by_id = {}
+        for station in stations:
+            if station["id"] in by_id and by_id[station["id"]] != station:
+                raise ValueError(f"Conflicting rail station profiles: {station['id']}")
+            by_id[station["id"]] = station
+        if len(by_id) == 1:
+            result["rail_station"] = next(iter(by_id.values()))
+        else:
+            result["rail_stations"] = [by_id[key] for key in sorted(by_id)]
     for key in (
         "landmarks",
         "street_views",
@@ -2299,6 +2315,7 @@ def export_path(scene_path, out, city=DEFAULT_CITY, origin_kind=None, cache=None
         origin_kind=origin_kind,
         experience=overrides,
         geometry=geometry,
+        city_rail_station=primary.get("rail_station"),
         city_fountains=primary.get("fountains"),
         city_fountain_views=primary.get("fountain_views"),
         terrain_fallback=fallback,

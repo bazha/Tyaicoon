@@ -24,6 +24,7 @@
 // Members of a tile pack (tile-pack.js) share one download: together they take one place among the `concurrency`,
 // and every wanted member starts with the first, so the pack can be released once they all have their bytes.
 import {packMember} from './tile-pack.js';
+import {fetchNamed} from './named-fetch.js';
 
 export function createPrefetcher({fetch: fetchBody = defaultFetch, concurrency = 16, onReady = () => {}} = {}) {
   const entries = new Map();  // url -> {state: queued|loading|done|failed|taken, buffer, controller, claims, rank}
@@ -207,7 +208,7 @@ export function createPrefetcher({fetch: fetchBody = defaultFetch, concurrency =
 }
 
 async function defaultFetch(url, signal) {
-  const response = await fetch(url, {signal});
+  const response = await fetchNamed(url, {signal});
   if (!response.ok) throw new Error(`Tile request failed (${response.status}): ${url}`);
   return response.arrayBuffer();
 }

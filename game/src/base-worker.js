@@ -3,6 +3,7 @@ import {buildBackdrop} from './backdrop-buildings.js';
 import {basePalette, decodeHeights, localPalette, paintBase} from './base-paint.js';
 import {indexBaseVectors} from './base-window.js';
 import {imageryWindow, readGroundImage} from './ground-imagery.js';
+import {fetchNamed, fetchPatiently} from './named-fetch.js';
 
 let queryWindow, cameraImagery;
 self.onmessage = async ({data: {url, size, view, lit, releaseTextureData, overviewFile}}) => {
@@ -24,8 +25,8 @@ self.onmessage = async ({data: {url, size, view, lit, releaseTextureData, overvi
     // The verified manifest already names the overview. Overlap its download with
     // the vectors, but decode only the image confirmed by the base file.
     const pending = overviewFile && typeof OffscreenCanvas === 'function'
-      ? fetch(new URL(overviewFile, url)).then(r => r.ok ? r.blob() : null).catch(() => null) : null;
-    const response = await fetch(url);
+      ? fetchNamed(new URL(overviewFile, url)).then(r => r.ok ? r.blob() : null).catch(() => null) : null;
+    const response = await fetchPatiently(url);
     if (!response.ok) throw new Error(`Base layer request failed (${response.status}).`);
     const base = await response.json();
     self.postMessage({downloaded: true});
