@@ -13,6 +13,7 @@ import * as followMeModule from './flight-followme.js';
 
 const pad=n=>String(n).padStart(2,'0');
 export function flightDetails(m,standStatus=null) {
+  if(m.resident) return [m.title,m.type+' · stand '+(m.residentStand.ref??m.residentStand.id),'Based here, not on the timetable (simulated)'];
   const arrival=m.direction==='arrival';
   const labels=[m.airline_name,m.airline].filter(Boolean).join(' · ');
   const estimates=['runway '+m.end.designator,'path'];

@@ -2,6 +2,7 @@
 import {flightAirframe, flightSpeeds, flightTypeKnown, flightTakeoffSpeeds, arrivalFinalSeconds} from './flight-speeds.js';
 import {createFlightPath} from './flight-path.js';
 import {lineupRoute} from './flight-taxi-motion.js';
+import {placeLookup, brandNames} from './flight-places.js';
 
 // All event times are in local seconds. The 60 s lower bound is for this
 // simulation; measured model occupancy can impose a longer separation.
@@ -72,7 +73,7 @@ function bearing(from, to) {
   return Math.abs(x) + Math.abs(y) < 1e-12 ? null : (Math.atan2(y, x) / rad + 360) % 360;
 }
 
-function sizeClass(type) {
+export function sizeClass(type) {
   const span = wingspan(type);
   return span < 15 ? 'A' : span < 24 ? 'B' : span < 36 ? 'C' :
     span < 52 ? 'D' : span < 65 ? 'E' : 'F';
@@ -129,6 +130,7 @@ function selectEnd(airport, schedule, cfg, date) {
 function inputRows(schedule, ctx, duplicates) {
   const { date, weekday, cfg } = ctx;
   const anonymous=new Set(duplicates.map(d=>d.sourceIndex));
+  const places=placeLookup(schedule.places), brands=brandNames(cfg.brands);
   const rows=[], dropped=[];
   schedule.flights.forEach((f, index) => {
     // A repeated identity is ambiguous. Retain the hour's demand without
@@ -157,8 +159,14 @@ function inputRows(schedule, ctx, duplicates) {
     const other = f.other_airport ?? (f.direction === 'arrival' ? f.origin : f.destination) ?? null;
     const pos = f.other_position ?? cfg.airports?.[other] ?? null;
     const origin = schedule.position ?? cfg.position;
+    const place=f.unassigned_service?null:places(f.other_iata,other);
+    // The published label wins. A code alone gets a name only where one label maps to it.
+    const airlineName=label ?? brands.get(airline) ?? null;
+    if(!label && airlineName) status.airline_name='Derived';
     rows.push({
-      ...f, status,airline, type, other_airport: other, other_position: validPosition(pos) ? pos : null,
+      ...f, status,airline, airline_name: airlineName, type, other_airport: other,
+      other_city: place?.city ?? null, other_country: place?.country ?? null, other_name: place?.name ?? null,
+      other_label: place?.label ?? null, other_country_code: place?.countryCode ?? null, other_position: validPosition(pos) ? pos : null,
       otherBearing: bearing(origin, pos), scheduledMinute: f.minute,
       scheduledTime: f.minute * 60, sourceIndex: index,
       sizeClass: sizeClass(type),
@@ -351,7 +359,7 @@ function separate(rows, cfg, date) {
   return demand.flatMap((count,hour)=>count?[{hour,count,seconds:spacing[hour]}]:[]);
 }
 
-function turnBounds(row, cfg) {
+export function turnBounds(row, cfg) {
   const [min,max]=turnaroundMinutes[row.sizeClass];
   return {min:cfg.minimumTurnSeconds??min*60,max:max*60};
 }
@@ -377,6 +385,25 @@ function pairRows(rows, cfg) {
   }
 }
 
+const standPreference = (r, partner, cfg) => r.standPreference ?? r.stand_preference
+  ?? partner?.standPreference ?? partner?.stand_preference
+  ?? (Array.isArray(cfg.remoteAirlines) && cfg.remoteAirlines.includes(r.airline) ? 'remote' : 'contact');
+
+// The usable stands for a movement, best first. A stand a resident aircraft is parked on (flight-residents.js) comes
+// last, so that the timetable displaces a resident only when nothing else is free.
+export function standOrder(stands, r, partner, cfg) {
+  const requested = r.requestedStand ?? partner?.requestedStand;
+  const bridge = standPreference(r,partner,cfg) !== 'remote';
+  const asked = s => Number(s.id === requested || s.ref === requested);
+  const lent = s => Number(Boolean(cfg.residentStands?.includes(s.id)));
+  return stands.filter(s => s.connected!==false && typeof s.size_class === 'string' && /^[A-F]$/.test(s.size_class)
+    && classes.indexOf(s.size_class) >= classes.indexOf(r.sizeClass))
+    .sort((a, b) => asked(b) - asked(a) || lent(a) - lent(b)
+      || Number(Boolean(b.bridge) === bridge) - Number(Boolean(a.bridge) === bridge)
+      || classes.indexOf(a.size_class) - classes.indexOf(b.size_class)
+      || String(a.id).localeCompare(String(b.id), 'en'));
+}
+
 function assignStands(rows, stands, cfg) {
   const unpaired = cfg.unpairedSeconds;
   const used = [];
@@ -397,20 +424,10 @@ function assignStands(rows, stands, cfg) {
     jobs.sort((a,b)=>a.start-b.start || a.i-b.i);
     const {i,partner,start,end}=jobs.shift();
     const r = rows[i];
-    const requested = r.requestedStand ?? partner?.requestedStand;
-    const preference = r.standPreference ?? r.stand_preference
-      ?? partner?.standPreference ?? partner?.stand_preference
-      ?? (Array.isArray(cfg.remoteAirlines) && cfg.remoteAirlines.includes(r.airline) ? 'remote' : 'contact');
-    const bridge = preference !== 'remote';
+    const preference = standPreference(r,partner,cfg);
     const booking={type:r.type,start,end};
-    const candidates = stands.filter(s => s.connected!==false && typeof s.size_class === 'string' && /^[A-F]$/.test(s.size_class)
-      && classes.indexOf(s.size_class) >= classes.indexOf(r.sizeClass)
-      && !used.some(other=>standConflict(booking,s,other))
-      && fitsRoute(s,r,partner,cfg))
-      .sort((a, b) => Number(b.id === requested || b.ref === requested) - Number(a.id === requested || a.ref === requested)
-        || Number(Boolean(b.bridge) === bridge) - Number(Boolean(a.bridge) === bridge)
-        || classes.indexOf(a.size_class) - classes.indexOf(b.size_class)
-        || String(a.id).localeCompare(String(b.id), 'en'));
+    const candidates = standOrder(stands,r,partner,cfg).filter(s => !used.some(other=>standConflict(booking,s,other))
+      && fitsRoute(s,r,partner,cfg));
     const stand = end>start ? candidates[0]??null : null;
     if(!stand && partner) {
       const j=r.pair;
@@ -429,7 +446,7 @@ function assignStands(rows, stands, cfg) {
   }
 }
 
-function standConflict(a,stand,b) {
+export function standConflict(a,stand,b) {
   if (a.start>=b.end || b.start>=a.end) return false;
   if (stand.id===b.stand.id) return true;
   if (!stand.stop || !b.stand.stop) return false;
@@ -437,7 +454,7 @@ function standConflict(a,stand,b) {
   return distance<(wingspan(a.type)+wingspan(b.type))/2+1;
 }
 
-function fitsRoute(stand, movement, partner, cfg) {
+export function fitsRoute(stand, movement, partner, cfg) {
   try { return reachable(stand,movement,partner,cfg); }
   catch { return false; } // A malformed route affects this stand only.
 }
@@ -480,7 +497,7 @@ export function planFlightDay(schedule, field, options = {}) {
   const hourly=separate(rows,cfg,date);
   pairRows(rows,cfg);
   assignStands(rows,airport.stands,{...cfg,fieldNodes:airport.nodes});
-  const movements=rows.map(({timing,...row})=>({...row,exit:row.exit??null}));
+  const movements=rows.map(({timing,...row})=>({...row,exit:row.exit??null,exitNode:timing.exitNode??null}));
   const issue=(row,kind,reason)=>({kind,reason,sourceIndex:row.sourceIndex,flightNumber:row.flight_number??null});
   const issues=[
     ...dropped.map(d=>({...d,kind:'dropped'})),
