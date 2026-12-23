@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {placeLookup} from './flight-places.js';
+
 // A board is a dated snapshot. Wall times are kept as published, without
 // converting them through the host's time zone (including at DST changes).
 const DAY = 86400000, HOUR = 3600000;
@@ -57,6 +59,11 @@ export function applyBoard(block,feed,date,nowMs) {
   let expiresAt=updatedAt+36*HOUR;
   if(!Number.isFinite(updatedAt) || updatedAt>nowMs || nowMs>=expiresAt) throw Error('Stale board');
   const today=localDay(nowMs,s.timeZone);
+  const places=placeLookup(s.places);
+  const named=(iata,icao=null)=>{
+    const p=places(iata,icao);
+    return {other_city:p?.city??null,other_country:p?.country??null,other_name:p?.name??null,other_label:p?.label??null};
+  };
   const map=new Map();
   for(const f of s.flights) {
     if(!f || !Number.isInteger(f.weekday) || f.weekday<0 || f.weekday>6
@@ -114,7 +121,8 @@ export function applyBoard(block,feed,date,nowMs) {
         if(d===date) {
           cancelled++;
           display.push({minute:r.minute,direction:r.direction,flight_number:r.flight_number,
-            other_iata:r.other_iata,boardInfo:{kind:'cancelled',scheduled}});
+            other_iata:r.other_iata,airline_name:r.airline_name??null,...named(r.other_iata,map.get(r.other_iata)),
+            boardInfo:{kind:'cancelled',scheduled}});
         }
         continue;
       }
@@ -129,6 +137,7 @@ export function applyBoard(block,feed,date,nowMs) {
       const movement={weekday:weekday(targetDay),minute,direction:r.direction,flight_number:r.flight_number,
         airline:null,airline_name:(!block.options.brands || Object.hasOwn(block.options.brands,r.airline_name))
           ? r.airline_name??null : null,other_iata:r.other_iata??null,
+        ...named(r.other_iata,other),
         other_airport:other,origin:r.direction==='arrival'?other:s.airport,
         destination:r.direction==='departure'?other:s.airport,type:null,
         status:{airline:'missing',type:'missing',traffic_class:'missing'},
@@ -146,6 +155,7 @@ export function applyBoard(block,feed,date,nowMs) {
     if(seen.has(key)) {
       r.unassigned_service=true; r.flight_number=null; r.airline_name=null;
       r.other_airport=null; r.other_iata=null; r.origin=null; r.destination=null;
+      r.other_city=r.other_country=r.other_name=r.other_label=null;
     } else seen.add(key);
   }
   display.sort((a,b)=>a.boardInfo.scheduled.localeCompare(b.boardInfo.scheduled));
