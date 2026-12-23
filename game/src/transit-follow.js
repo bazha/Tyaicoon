@@ -506,7 +506,7 @@ export function createTransitFollow(index, options = {}) {
   const events = [], hiddenByHub = new Map();
   let previousShown = new Map();
   const actual = new Map();           // trip id -> shown metre at the last tick
-  const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, catchUpMs: 0, catchUpSlices: 0, hiddenWhy: {}};
+  const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, trackHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, catchUpMs: 0, catchUpSlices: 0, hiddenWhy: {}};
 
   // A tick is a generator that yields when the slice's deadline passes (sliced across frames, see advance); run to
   // the end at once it is the same computation, so the result does not depend on the slicing.
@@ -898,6 +898,16 @@ export function createTransitFollow(index, options = {}) {
         e.metre = metre;
         stats.crossingHolds++;
       }
+    }
+    // A bus stays in front of tram tracks until it can cross them (traffic-tracks.js), as long as a queue may hold it.
+    if (o.trackHold) for (const e of entries) {
+      if (performance.now() > deadline) yield;
+      const was = actual.get(e.trip[0]);
+      if (e.kind !== 'move' || !was || e.metre <= was.metre) continue;
+      const stop = o.trackHold(e, was.metre, t);
+      if (stop == null || stop >= e.metre) continue;
+      const metre = Math.max(stop, was.metre, index.state(e.trip, t - o.carBudget)?.meter ?? -Infinity);
+      if (metre < e.metre) { e.metre = metre; stats.trackHolds++; }
     }
     // Positions on the centreline (for leaders) and a grid.
     const grid = new Map(), cellOf = (x, z) => Math.floor(x / o.cell) + ',' + Math.floor(z / o.cell);
