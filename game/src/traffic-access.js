@@ -205,7 +205,11 @@ export function createAccessDemand(net){
     const free=cars.filter(car=>!(car.turnIn || car.localDestination || car.committed || car.changing || car.backing) && car.next);
     arrivals=arrivals.filter(e=>{
       const left=wayIn(e.site),near=[];
-      for(const car of free)if(!car.turnIn && left.has(car.lane))near.push([left.get(car.lane)-car.m,car]);
+      for(const car of free){
+        // The last lane of the way in can be long: the car itself has to be within reach.
+        const metres=left.get(car.lane)-car.m;
+        if(!car.turnIn && metres<=ARRIVAL_REACH_M)near.push([metres,car]);
+      }
       near.sort((a,b)=>a[0]-b[0] || (a[1].id<b[1].id?-1:1));
       for(const [,car] of near){
         if(!leadsIn(e.site,car.lane,car.next.lane)){
