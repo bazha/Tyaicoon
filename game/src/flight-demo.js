@@ -2,11 +2,13 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createFlightLayer} from './flight-entry.js';
+import {surveyDays} from './flight-service.js';
 import {occupanciesOf} from './turnaround-layer.js';
 import {createPracticeField,createPracticePoolDecals,createPracticeRoadMarks,practiceCarryOn,practiceMastPools,practiceObjects,practiceRouter,practiceService,practiceTaxiGraph} from './flight-apron.js';
 import {createAirfieldObjects} from './airfield-objects.js';
 import {chooseProfile,readSignals} from './device-profile.js';
-import schedule from '../tests/fixtures/flights.json';
+import example from '../tests/fixtures/flights.json';
+import week from '../tests/fixtures/flights-week.json';
 import airfields from '../tests/fixtures/flight-network.json';
 
 const params=new URLSearchParams(location.search);
@@ -48,6 +50,10 @@ dome.renderOrder=-10;
 scene.add(dome);
 const airport=airfields.airfields[0];
 const network=practiceRouter(airport);
+// ?schedule=week plays a fictional week with overnight stays and resident aircraft: a Tuesday, from the apron view.
+const weekly=params.get('schedule')==='week', schedule=weekly?week:example, serviceDate=weekly?'2026-06-16':example.date;
+const options={runway:'18',followMe:'always'};
+const residents=weekly?surveyDays(schedule,{...airport,...network},options,Array.from({length:7},(_,i)=>`2026-06-${15+i}`)).residents:undefined;
 // The practice field serves every stand with a hand-written service table and sends a follow-me car to every arrival.
 // The floodlight masts along the apron edge go through the object layer, as a scene's do; its mast pools are what the game's tile lighting
 // paints into the ground. This page has no tile lighting, so a stand-in draws them (flight-apron.js).
@@ -56,7 +62,7 @@ const objects=createAirfieldObjects({scene,manifest:{airfield_objects:objectsLeg
 const service=practiceService(airport.stands);
 const roadMarks=createPracticeRoadMarks(scene,service.roads);
 const poolDecals=createPracticePoolDecals(scene,practiceMastPools(objectsLegend,profile.airfieldMastPools));
-const layer=createFlightLayer({scene,block:{schedule,options:{runway:'18',followMe:'always'}},airfields,profile,network,
+const layer=createFlightLayer({scene,block:{schedule,options,residents},date:serviceDate,airfields,profile,network,
   serviceTable:service,project:p=>p,objects,carryOn:practiceCarryOn(practiceTaxiGraph(airport))});
 scene.getObjectByName('Scheduled aircraft').castShadow=true;
 const shotsAt={lamps:43198.04,final:43193.08,touchdown:43200.08,takeoff:44139.08,above:43500.08,cockpit:43164.08};
@@ -74,7 +80,8 @@ const spots={
 };
 for(const spot of Object.values(spots)) if(spot.stand) spot.occupancy=occupanciesOf(layer.service,spot.stand)[0];
 // The default moment of a stand view: the service in full swing, 4 minutes after the aircraft stopped.
-for(const [key,spot] of Object.entries(spots)) shotsAt[key]=spot.at??spot.occupancy.start+240.08;
+for(const [key,spot] of Object.entries(spots)) shotsAt[key]=spot.at??(spot.occupancy?.start??43200)+240.08;
+if(weekly) { slider.min=0; slider.max=86399; }
 let seconds,night=false,playing=false,previous=0,shadowAt=null;
 function lighting(value) {
   night=value;
@@ -93,7 +100,7 @@ function lighting(value) {
 const focus={}, delta=new T.Vector3(), previousFocus=new T.Vector3();
 function subject() {
   const view=get('view').value;
-  return view==='above'||spots[view]?null:layer.service.trips[view==='takeoff'?0:8];
+  return view==='above'||spots[view]?null:layer.service.trips[view==='takeoff'?0:8]??layer.service.trips[0];
 }
 function shot(key) {
   get('view').value=key;
@@ -156,7 +163,7 @@ function draw() {
     sun.position.set(-450,560,-250).add(previousFocus);
   }
   dome.position.copy(camera.position);
-  layer.frame(camera,seconds,night,schedule.date);
+  layer.frame(camera,seconds,night,serviceDate);
   renderer.render(scene,camera);
   slider.value=seconds;
   document.querySelector('output').value=new Date(seconds*1000).toISOString().slice(11,19);
@@ -180,7 +187,7 @@ function inspect() {
 }
 function show(key,dark=false) { lighting(dark); shot(key); draw(); }
 resize();
-show(Object.hasOwn(shotsAt,params.get('view'))?params.get('view'):'final',params.has('night'));
+show(Object.hasOwn(shotsAt,params.get('view'))?params.get('view'):weekly?'apron':'final',params.has('night'));
 addEventListener('resize',()=>{resize();draw();});
 get('view').onchange=e=>show(e.target.value,night);
 get('night').onclick=()=>{lighting(!night);draw();};

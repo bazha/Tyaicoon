@@ -50,9 +50,52 @@ Use the [example timetable](../game/tests/fixtures/flights.json) and [example ai
 
 Choose one direction per day by deterministic weighted draw from `runway_shares_monthly`. Prefer the exact month, then the same month of other years. An explicit designator overrides it. With no evidence select the first ordered end and report the assumption. Wind and observed clearance are unavailable. The timetable minute anchors touchdown or the start of take-off roll in the game. It does not establish an observed runway time. The preferred interval is 90 seconds. Hourly demand can reduce this to a simulation minimum of 60 seconds. The planner also separates runway occupancy by at least one second and sequences arrivals from 35 km through the 10 km final. A physically infeasible hour fails validation. When a service repeats in one direction on a day, only its first occurrence keeps the identity. Later slots preserve the directional hourly count as unassigned demand. Validation is per local day. Cross-midnight approach spacing is unverified.
 
-Only matching known carriers and matching model types can pair. Turnaround bounds vary by size from 25 to 90 minutes. Unpaired movements reserve up to 900 seconds by default. A missing stand uses a remote taxi transfer on the graph or a synthetic parking row in the practice scene. Unknown types use an explicitly estimated A320. Short fields can require a reported reduced-weight roll. The build and viewer both reject lost movements. The first failing day and any rejected indices are written to the requested report.
+Only matching known carriers and matching model types can pair. Turnaround bounds vary by size from 25 to 90 minutes. Unpaired movements reserve up to 900 seconds by default, unless they are the two ends of an [overnight stay](#overnight-stays). A missing stand uses a remote taxi transfer on the graph or a synthetic parking row in the practice scene. Unknown types use an explicitly estimated A320. Short fields can require a reported reduced-weight roll. The build and viewer both reject lost movements. The first failing day and any rejected indices are written to the requested report.
 
 The [path model](../game/src/flight-path.js) uses estimated metres per second and synthetic curves for fixed-wing traffic. It uses a 3° final from 10 km before the threshold, a flare, a touchdown target normally 300 m down the runway, a slowing roll, a line-up, type-dependent rotation, climb and turn toward the other airport. Airframe aliases are shared with the speed table. Rotorcraft require separate paths and are excluded. Gear extends over the first kilometre of final and retracts three to six seconds after lift-off. Rotation pivots about the main wheels, limited by the actual model geometry. Initial climb speed is held until 900 m above the field. Turns and descent are game animation. They provide no aviation procedure or terrain clearance. The card identifies modelled fields. The light wash estimates two fixed-wing landing beams over a local runway plane and a shorter taxi beam. No photometric or manufacturer-specific lighting data was used.
+
+## Overnight stays
+
+An aircraft that lands in the evening and leaves next morning stays on its stand through midnight ([`flight-nights.js`](../game/src/flight-nights.js)). The planner of one day pairs only within a turnaround, so the evening of each day is joined to the morning of the next from both plans. The rules are those of a turnaround: one known carrier, one model type, no contradicting source types, at least the minimum turn. A night runs from noon to noon, so a day looks the same whichever day the clock started from. A departure later on the same day takes the longest waiting aircraft first. Such an arrival is no overnight stay, and neither is a morning departure that an earlier arrival of its own day explains.
+
+- The stand is the arrival's, else the departure's, else the planner's next choice, provided no other booking of either day needs it through the whole stay. Without such a stand the two movements stay apart and the report has an `overnight unpaired` issue.
+- No runway time, hourly count or same-day pair changes. Both movements get `overnight: {role, partner: {date, time, flight_number, other_city, ...}}`, one `stand` and an `occupancy` that runs over midnight (above 86400 or below 0). `pair` stays null, because it is an index within one day.
+- A dated table loops, so its evening joins its own morning. The joining is an estimate: no source says which airframe flew.
+
+## Resident aircraft
+
+`residents` in the flight file lists a few aircraft that are on no timetable: `[{stand, role, type, status: "Synthetic"}]` with the role `business`, `light` or `freighter` ([`flight-residents.js`](../game/src/flight-residents.js)). The build command chooses them from the stands without a bridge that no covered day uses, one for every five stands of the airfield and at most eight. They wear neutral paint, never move and never appear in `plan.movements` or on the board. The planner asks for a resident's stand last. When a changed board needs it anyway, the resident is away for that day. The airfield network has no hangars, so no aircraft is placed at one.
+
+## Place names
+
+`schedule.places` gives readable names to the airports the timetable refers to, and to no others:
+
+```json
+{"status": "Derived", "source": {"url": "https://ourairports.com/data/", "date": "2026-01-02", "license": "Public domain", "attribution": "OurAirports"},
+ "columns": ["iata", "icao", "city", "country", "name", "label"],
+ "rows": [["QAA", "ZZAA", "Sampleton", "SE", "Sampleton North Airport", "Sampleton North"]]}
+```
+
+Add it to a compiled timetable from a downloaded OurAirports `airports.csv`:
+
+```sh
+./city municipal flight-places ../study/flights.json --ourairports ../study/ourairports --date 2026-01-02 --overrides ../study/place-names.json
+```
+
+`country` is the ISO code. `city` is the municipality without its district, or the place the airport is named for when OurAirports lists that place within 120 km (London for Luton). `label` is set only where the city has several airports with scheduled services. The command prints the codes with no unambiguous match. They get no row. The optional overrides file corrects `city`, `label` or `name` by code after review. The build command checks every cell, rejects duplicate codes and drops airports the timetable does not name.
+
+Every movement of a plan and every board row then has `other_city`, `other_country` (English, from the browser's region names), `other_name` and `other_label` (the label, else the city, else the name). Movements also have `other_country_code`. All are null when unknown. `airline_name` is the board label, else the only label that `options.brands` maps to the carrier, else the carrier's name in the livery catalogue, else null.
+
+## What an aircraft is doing
+
+[`flight-activity.js`](../game/src/flight-activity.js) answers for the interface, without DOM or three.js:
+
+- `flightActivity({trip, offset}, seconds, {step})` returns `{phase, step, since, change: {phase, at}, next: {kind, at}}`, or null when the aircraft is not in the scene. `phase` is `approaching`, `landing`, `taxi-in`, `stand`, `overnight`, `pushback`, `taxi-out`, `takeoff`, `climb` or `resident`. `change` is the next phase and `next` this aircraft's next `landing` or `takeoff`. Either can be null. `step` is the turnaround label the caller passes (`turnaround.status(movement, seconds)`), kept only at the stand.
+- A stay reads as `stand` for 45 minutes after the stop and from 60 minutes before the pushback, and as `overnight` between them.
+- `service.aircraftOf(movement, seconds)` returns the `{trip, offset}` that flies a movement now, or null. `service.nextMovements(seconds, n)` returns the next runway events as `{at, kind, direction, movement}`, up to the end of tomorrow.
+- All times are on the clock of the current day: 86400 and above is tomorrow, below 0 is yesterday.
+
+The [practice week](../game/tests/fixtures/flights-week.json) is fictional and shows all of this. Open the demo with `flight-day.html?schedule=week`.
 
 ## Network handoff
 
