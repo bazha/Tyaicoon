@@ -5,6 +5,7 @@ import {createFlightPath,flightSpeedStatus} from './flight-path.js';
 import {createGroundPath} from './flight-ground.js';
 import {flightNetwork} from './flight-frame.js';
 import {linkNights,checkNights,unlinkNight} from './flight-nights.js';
+import {joinDay,parkLone,spreadLone} from './flight-stays.js';
 import {chooseResidents,residentTrips,usedStands} from './flight-residents.js';
 
 const day=86400;
@@ -309,7 +310,7 @@ function index(rotations,offset,buckets,targets) {
 
 function planDay(schedule,field,options,date) {
   const config={...options,date,network:field.route?field:null};
-  const plan=planFlightDay(schedule,field,config);
+  const plan=spreadLone(joinDay(planFlightDay(schedule,field,config),field,config),field,config);
   try { checkFlightDay(schedule,plan,config); }
   catch(error) { error.dropped=plan.dropped; throw error; }
   return plan;
@@ -326,6 +327,7 @@ function planTrips(plan,field) {
 // One day on its own, without the aircraft that stay over from or until another day.
 export function compileDay(schedule,field,options) {
   const {plan,trips}=planTrips(planDay(schedule,field,options,options.date??schedule.date),field);
+  parkLone([{plan,trips}]);
   return {plan,trips};
 }
 
@@ -343,6 +345,7 @@ export function compileDays(schedule,field,options,dates) {
   for(const [i,j,pairs] of linked) checkNights(pairs,plans[i],plans[j],config);
   const days=plans.map(plan=>planTrips(plan,field));
   for(const [i,j,pairs] of linked) joinNights(pairs,days[i],days[j],config.unpairedSeconds);
+  parkLone(days,Boolean(schedule.date));
   return days.map(({plan,trips})=>({plan,trips}));
 }
 
@@ -394,6 +397,9 @@ export function compileService(block,networkBlock,network=null,localDate,elevati
       m.status={...m.status,airline_name:'Derived'};
     }
   }
+  // Which flights one aircraft flies is never published: the card says so.
+  for(const {plan} of new Set(days)) for(const m of plan.movements)
+    m.partnerNumber=m.pair!==null ? plan.movements[m.pair]?.flight_number??null : m.overnight?.partner.flight_number??null;
   const residents=residentTrips(block.residents,field,[[before.plan,-day],[current.plan,0],[after.plan,day]]);
   for(const {m} of residents) {
     const key=m.type+'/resident';
@@ -418,7 +424,7 @@ export function compileService(block,networkBlock,network=null,localDate,elevati
     },
     // The aircraft {trip, offset} that flies a movement and is in the scene at the clock time, or null.
     aircraftOf(movement,seconds) {
-      return aircraft.find(({trip,offset})=>seconds>=trip.start+offset && seconds<trip.end+offset
+      return aircraft.find(({trip,offset,gone})=>!gone && seconds>=trip.start+offset && seconds<trip.end+offset
         && (trip.m===movement || trip.legs?.includes(movement))) ?? null;
     }};
 }

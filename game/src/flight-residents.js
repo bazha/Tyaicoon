@@ -65,7 +65,7 @@ export function cleanResidents(rows, field) {
 // a changed board can need the stand, and then the resident is away for that day.
 export function residentTrips(rows, field, plans) {
   const booked = plans.flatMap(([plan, offset]) => plan.movements.filter(m => m.stand && m.occupancy)
-    .map(m => ({stand: m.stand, type: m.type, start: m.occupancy.start + offset, end: m.occupancy.end + offset})));
+    .map(m => ({stand: m.stand, type: m.type, start: Math.min(m.occupancy.start, m.stay?.start ?? Infinity) + offset, end: Math.max(m.occupancy.end, m.stay?.end ?? 0) + offset})));
   const trips = [];
   for (const row of cleanResidents(rows, field)) {
     const stand = field.stands.find(s => s.id === row.stand);
