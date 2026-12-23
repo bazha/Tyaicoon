@@ -23,46 +23,35 @@ NAMESAKE_KM = 120.0              # how far the city an airport is named for may 
 TAIL = re.compile(r"[\s,]+(international\s+)?(airport|airfield|aerodrome)\b.*$", re.IGNORECASE)
 AIRPORT = re.compile(r"\b(airport|airfield|aerodrome)$", re.IGNORECASE)
 MAX_TEXT = 120
+MAX_OWN = 22                     # characters that tell an airport from the others of its city
+PLAIN = {"international", "airport", "airfield", "intl", "taiwan", "domestic", "regional", "municipal",
+         "terminal"}                     # tell nothing apart
+ARTICLES = {"al", "at", "da", "de", "del", "do", "el", "la", "le", "of"}
 UNPRINTABLE = {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"}
-# The city of airports whose record alone does not tell it: neither the municipality nor the airport's name leads to the
-# city it serves. Checked by hand. Everything else goes by rule; a study corrects its own with --overrides.
-CITIES = {
-    # The municipality is a suburb or a village and the source lists nothing else in the city or on the island.
-    "ACE": "Lanzarote", "ADB": "Izmir", "AOI": "Ancona", "ATH": "Athens", "BAY": "Baia Mare", "BEM": "Beni Mellal",
-    "BWK": "Brač", "CHQ": "Chania", "CRV": "Crotone", "CUF": "Cuneo", "EAS": "San Sebastián", "KNO": "Medan", "LUG": "Lugano",
-    "DJE": "Djerba", "EBL": "Erbil", "EDI": "Edinburgh", "EFL": "Kefalonia", "ESM": "Esmeraldas", "FMO": "Münster",
-    "FUE": "Fuerteventura", "GJL": "Jijel", "HEA": "Herat", "IAR": "Yaroslavl", "IOM": "Isle of Man", "KGS": "Kos",
-    "LLW": "Lilongwe", "LPA": "Gran Canaria", "MVD": "Montevideo", "NGO": "Nagoya", "NOC": "Knock", "OUD": "Oujda",
-    "PAD": "Paderborn", "RMU": "Murcia", "SAG": "Shirdi", "SPX": "Cairo", "TZL": "Tuzla",
-    # The name leads elsewhere or nowhere.
-    "GOI": "Goa", "GOX": "Goa",                         # a state, not a town: Vasco da Gama and Mopa in the source
-    "KUL": "Kuala Lumpur", "SZB": "Kuala Lumpur",       # Sepang and Subang
-    "KUT": "Kutaisi",                                   # Kopitnari, a village; the name begins with a king
-    "MFM": "Macau",                                     # Nossa Senhora do Carmo, a parish
-    "PKC": "Petropavlovsk-Kamchatsky",                  # named for Yelizovo, the town beside it
-    "TPE": "Taipei",                                    # Taoyuan
-}
-# English names of cities that the source also spells in the local language, so that two airports of one city share it.
-ENGLISH = {
-    ("AT", "wien"): "Vienna", ("BE", "antwerpen"): "Antwerp", ("BE", "bruxelles"): "Brussels", ("CH", "geneve"): "Geneva",
-    ("CZ", "praha"): "Prague", ("DE", "frankfurt am main"): "Frankfurt", ("DE", "koln"): "Cologne",
-    ("DE", "munchen"): "Munich", ("DE", "nurnberg"): "Nuremberg", ("DK", "kobenhavn"): "Copenhagen",
-    ("ES", "sevilla"): "Seville", ("GR", "athina"): "Athens", ("IT", "firenze"): "Florence", ("IT", "genova"): "Genoa",
-    ("IT", "milano"): "Milan", ("IT", "napoli"): "Naples", ("IT", "roma"): "Rome", ("IT", "torino"): "Turin",
-    ("IT", "venezia"): "Venice", ("PL", "warszawa"): "Warsaw", ("PT", "lisboa"): "Lisbon", ("RO", "bucuresti"): "Bucharest",
-    ("RS", "beograd"): "Belgrade", ("RU", "moskva"): "Moscow", ("SE", "goteborg"): "Gothenburg", ("UA", "kiev"): "Kyiv",
-}
+# Letters, marks and symbols that show nothing: fillers, the empty Braille pattern, joiners and variation selectors.
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+# Reviewed names (airport_cities.json): the city of airports whose record does not lead to it, and the English names of cities
+# the source also spells in the local language, so that two airports of one city share it. A study corrects its own with --overrides.
+REVIEWED = json.loads(Path(__file__).with_name("airport_cities.json").read_text(encoding="utf-8"))
+CITIES = {code: city for code, (city, _) in REVIEWED["cities"].items()}
+LABELS = REVIEWED["labels"]
+ENGLISH = {(country, local): english for country, local, english in REVIEWED["english"]}
+
+
+def _hidden(char):
+    return unicodedata.category(char) in UNPRINTABLE or bool(BLANK.match(char))
 
 
 def printable(text):
-    """Text for a page, the rule of `plainText` in game/src/flight-places.js: no control, format or separator characters."""
-    return 0 < len(text) <= MAX_TEXT and not any(unicodedata.category(c) in UNPRINTABLE for c in text)
+    """Text for a page, the rule of `plainText` in game/src/flight-places.js: up to MAX_TEXT code points, at least one of them
+    not a space, and no control, format, separator or invisible characters."""
+    return len(text) <= MAX_TEXT and not any(map(_hidden, text)) and any(unicodedata.category(c) != "Zs" for c in text)
 
 
 def _clean(text):
     """A cell of the source without the characters `printable` refuses; None when nothing is left or it is too long."""
     text = " ".join("".join(" " if unicodedata.category(c) in {"Cc", "Zl", "Zp"} else c for c in text or ""
-                            if unicodedata.category(c) not in {"Cf", "Cs", "Co"}).split())
+                            if unicodedata.category(c) in {"Cc", "Zl", "Zp"} or not _hidden(c)).split())
     return text if printable(text) else None
 
 
@@ -110,10 +99,11 @@ def _words(name):
 class Cities:
     """Which city each airport serves.
 
-    A municipality of the source is where the airport lies or the city it serves. The name of an airport begins with its
-    city, with a region or with a person. So a name is taken for the city only on evidence: the place is listed nearby and
-    another scheduled airport serves it too, or it has more airports and heliports than the municipality, which the
-    record mentions nowhere else. In doubt the municipality stays: it is what the source says.
+    A municipality of the source is where the airport lies or the city it serves, and the name of an airport begins with its
+    city, with a region or with a person. The name's place is taken for the city when the source lists it nearby and one of
+    these holds: another scheduled airport serves it, the name goes on with the municipality ("Rostock-Laage"), or the
+    municipality has no more airports and heliports than it. Otherwise the municipality stays, as the source says it.
+    Airports for which this is wrong are in the reviewed table.
     """
 
     def __init__(self, rows):
@@ -151,7 +141,12 @@ class Cities:
         observed = (town, "Observed" if town else None)
         lead = self._leading(row["name"], row)
         if not town or _serves(row["municipality"]):
-            return observed if town or not lead else (lead, "Derived")
+            if town:
+                return observed
+            # Without a municipality the airport's own short name is that of its place: "Birdsville Airport".
+            short = _short(row["name"])
+            own = short if short != row["name"] and len(short.split()) <= 2 else None
+            return (lead or own, "Derived") if lead or own else observed
         same = _key(row["iso_country"], town)
         if not lead or _key(row["iso_country"], lead) == same:
             # The record's other names: "Milan Bergamo Airport", "Tokyo Narita Airport".
@@ -159,10 +154,10 @@ class Cities:
             return (self._leading(other, row), "Derived") if other else observed
         if self._near(self.served, lead, row):
             return lead, "Derived"
-        said = f" {_fold(row['name'])} {_fold(row.get('keywords') or '')} "
-        if f" {_fold(town)} " in said or len(self._near(self.towns, lead, row)) <= len(self._near(self.towns, town, row)):
-            return observed
-        return lead, "Derived"
+        rest = f" {_fold(' '.join(_words(row['name'])[len(lead.split()):]))} "
+        if f" {_fold(town)} " in rest or len(self._near(self.towns, lead, row)) >= len(self._near(self.towns, town, row)):
+            return lead, "Derived"
+        return observed
 
     def other_name(self, row):
         """A keyword that names the airport for a city other than its municipality, which another airport serves too."""
@@ -172,6 +167,10 @@ class Cities:
             if city and _key(row["iso_country"], city) != town and self._near(self.served, city, row):
                 return other.strip()
         return None
+
+    def led_by(self, row):
+        """The other name of an airport whose own name does not tell its city."""
+        return None if row["iata_code"] in CITIES or self._leading(row["name"], row) else self.other_name(row)
 
     def of(self, row):
         """`(city, basis)`: Observed is the municipality of the source, Derived is by rule, Override is from a table here."""
@@ -184,18 +183,34 @@ class Cities:
 
 
 def _label(row, city, shared, other=None):
-    """What tells the airports of one city apart: "London Luton", "Milan Bergamo"."""
+    """What tells the airports of one city apart, as short as it can be: "London Luton", "Rome Ciampino"."""
     if not city or not shared:
         return None
-    short = _short(other or row["name"])
-    words = _words(short)
-    for n in range(min(4, len(words)), 0, -1):
-        if _key(row["iso_country"], " ".join(words[:n])) == _key(row["iso_country"], city):
-            # The local spelling at the beginning gives way to the city: "Milano Linate" is Milan Linate.
-            if n == len(words):
-                return None
-            return short if _fold(" ".join(words[:n])) == _fold(city) else f"{city} {' '.join(words[n:])}"
-    return short if _fold(city).split()[0] in _fold(short).split() else f"{city} {short}"
+    key = _key(row["iso_country"], city)
+    # Only the first of several names: "Ciampino–G. B. Pastine", "Ezeiza International Airport - Ministro Pistarini".
+    for name in re.split(r"\s[–—-]\s|[–—/(\"]", other or row["name"]):
+        parts = re.split(r"(\s+|-)", name.strip())           # words at the even places, what joins them between
+        words, joins = parts[::2], ["", *parts[1::2]]
+        # The city goes from the beginning, also in the local language: "Milano Linate" is Milan Linate.
+        for n in range(len(words), 0, -1):
+            if _key(row["iso_country"], " ".join(words[:n])) == key:
+                words, joins = words[n:], joins[n:]
+                break
+        inside = _fold(city).split()
+        own = [(w, j) for w, j in zip(words, joins) if _fold(w) and _fold(w) not in inside]
+        while own and _fold(own[0][0]) in PLAIN:
+            own.pop(0)
+        text = ""
+        for word, join in own:
+            if text and len(text) + len(join) + len(word) > MAX_OWN:
+                break
+            if _fold(word) not in PLAIN:
+                text += (join if text else "") + word
+        while text and _fold(text.split()[-1]) in ARTICLES:
+            text = text[:-len(text.split()[-1])].strip()
+        if text:
+            return f"{city} {text}"
+    return None
 
 
 def referenced(schedule):
@@ -251,7 +266,7 @@ def places_table(schedule, airports, overrides=None):
             city, basis = change["city"], "Override"
         city = _clean(city)
         shared = bool(city) and cities[_key(row["iso_country"], city)] > 1
-        label = change.get("label") or _clean(_label(row, city, shared, judge.other_name(row) if basis == "Derived" else None))
+        label = change.get("label") or (LABELS.get(row["iata_code"]) if shared else None) or _clean(_label(row, city, shared, judge.led_by(row)))
         rows.append([three, four, city, row["iso_country"] or None, change.get("name") or _clean(row["name"]), label,
                      basis if city else None])
     rows.sort(key=lambda r: (r[0] or "", r[1] or ""))

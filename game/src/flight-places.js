@@ -3,9 +3,13 @@
 // {columns: [iata, icao, city, country, name, label, basis], rows}. `basis` says where the city comes from (Observed in the
 // source, Derived by rule or Override); a table without that column is accepted. An unknown code or an empty cell is null, never a guess.
 const columns = ['iata', 'icao', 'city', 'country', 'name', 'label', 'basis'];
-// Text that can be shown on a page: no control or format characters (bidirectional overrides among them) and no line or
-// paragraph separators. harness/flight_places.py `printable` is the same rule.
-export const plainText = (v, max = 120) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(v);
+// Text that can be shown on a page: up to `max` code points, at least one of them not a space, and no control or format
+// characters (bidirectional overrides among them), no line or paragraph separators and no letters, marks or symbols that show
+// nothing (fillers, the empty Braille pattern, joiners, variation selectors). harness/flight_places.py `printable` is the same
+// rule; tests/fixtures/plain-text.json holds both to it.
+const hidden = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
+export const plainText = (v, max = 120) => typeof v === 'string' && v.length <= 2 * max && [...v].length <= max
+  && !hidden.test(v) && /\P{Zs}/u.test(v);
 const text = v => plainText(v);
 const patterns = {iata: /^[A-Z]{3}$/, icao: /^[A-Z0-9]{4}$/, country: /^[A-Z]{2}$/, basis: /^(Observed|Derived|Override)$/};
 

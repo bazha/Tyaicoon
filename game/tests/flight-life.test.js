@@ -9,7 +9,7 @@ import {createFlightLayer} from '../src/flight-layer.js';
 import {planFlightDay} from '../src/flight-plan.js';
 import {flightActivity, timelineOf} from '../src/flight-activity.js';
 import {residentCap, chooseResidents, cleanResidents} from '../src/flight-residents.js';
-import {brandNames, cleanPlaces, placeLookup} from '../src/flight-places.js';
+import {brandNames, cleanPlaces, placeLookup, plainText} from '../src/flight-places.js';
 import {applyBoard} from '../src/flight-board.js';
 import {occupanciesOf} from '../src/turnaround-layer.js';
 import {practiceRouter} from '../src/flight-apron.js';
@@ -212,4 +212,10 @@ test('a night on the apron stays within one body draw on the phone profile', () 
   assert.equal(stats.visible, 6 + survey.residents.length);
   assert.equal(stats.drawCalls, 2);
   layer.dispose();
+});
+
+test('the text rule is that of the harness', () => {
+  const rows = fixture('plain-text');
+  assert.ok(rows.length > 42);
+  for (const [text, shown] of rows) assert.equal(plainText(text), shown, JSON.stringify(text));
 });
