@@ -194,3 +194,24 @@ test('a car leaves a site whose inner end is too short for it', () => {
   assert.equal(access.departuresDropped, 0, JSON.stringify(access));
   assert.ok(out.garage >= 27, `${out.garage} of 30`);
 });
+
+test('a car takes an arrival within 500 m, however long its lane is', () => {
+  // The street before the junction is 1500 m long, and the entrance is 200 m behind the junction.
+  const raw = quarter({even: 24 * 120}, {});
+  raw.bbox[0] = -.02;
+  raw.lanes.push(lane('street-0', 1, 0, 1, [-1800, 0], [-300, 0]), lane('away', 9, 1, 20, [-300, 0], [-300, -300]));
+  raw.movements.push({from: 'street-0', to: 'away', turn: 'right'}, {from: 'street-0', to: 'street-1', turn: 'through'});
+  const net = buildNetwork(raw, profile, date), at = id => net.lanes.get(id);
+  prepareTripRoutes(net);
+  const offer = metres => {
+    const access = createAccessDemand(net), street = at('street-0');
+    const car = {id: 'car', lane: street, m: street.length + 200 - metres, length: 4.6, speed: 8, next: street.next[0]};
+    access.due(NINE, NINE + 40);
+    access.turnIn([car], c => c.lane.next);
+    return [car.turnIn?.site.id, car.next.lane.id];
+  };
+  assert.deepEqual(offer(1600), [undefined, 'away'], 'too far: it keeps to its own way');
+  assert.deepEqual(offer(520), [undefined, 'away']);
+  assert.deepEqual(offer(480), ['garage', 'street-1']);
+  assert.deepEqual(offer(400), ['garage', 'street-1']);
+});
