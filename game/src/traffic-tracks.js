@@ -188,10 +188,21 @@ export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,open,arriva
 const STEP_M=2,CHUNK_M=64;
 const TRAM_NEAR_M=15;        // a held tram this close is about to go
 
+const TRAM_MPS=10,TRAM_MPS2=1; // how a tram that is not at full speed goes on
+
 // The tracks across a bus route, worked out for the part of it in use. at(metre) is [longitude, latitude, heading] on
 // the route, level(metre) is false where the road is on a bridge or in a tunnel.
 export function busCrossings(tracks,project,{at,level,length,halfWidth=1.275}){
   const chunks=new Map();
+  // Where each tram shape is on this crossing, in its metres: more than once when a trip comes by again.
+  function passes(track,along){
+    const found=new Map();
+    for(const [shape,from,to] of track.on){
+      if(!found.has(shape))found.set(shape,[]);
+      found.get(shape).push(from+along*(to-from));
+    }
+    return found;
+  }
   function chunk(k){
     if(chunks.has(k))return chunks.get(k);
     const found=[];
@@ -200,7 +211,7 @@ export function busCrossings(tracks,project,{at,level,length,halfWidth=1.275}){
       const [u,v]=project(at(Math.min(length,m+STEP_M)));
       if(level(m))for(const {at:a,along,track,half} of tracks.across(x,z,u-x,v-z,halfWidth))
         found.push({from:m+a*STEP_M-half,to:m+a*STEP_M+half,half,
-          trams:new Map(track.on.map(([shape,from,to])=>[shape,from+along*(to-from)]))});
+          trams:passes(track,along)});
       x=u;z=v;
     }
     chunks.set(k,found);
@@ -242,13 +253,15 @@ export function busTrackHold({metre,length,speed,goal},{crossings,poseAt,obstacl
 
   function tramComing(group,need){
     const clear=(need-metre)/Math.max(speed,4)+MARGIN_S;
-    return trams.some(tram=>group.some(span=>{
-      if(!span.trams.has(tram.shape))return false;
-      const at=span.trams.get(tram.shape),left=at-span.half-(tram.metre+tram.length/2);
+    return trams.some(tram=>group.some(span=>(span.trams.get(tram.shape)??[]).some(at=>{
+      const left=at-span.half-(tram.metre+tram.length/2);
       if(tram.metre-tram.length/2>at+span.half)return false;
       if(left<=0)return true;
-      return tram.speed>.3 ? left/tram.speed<clear : tram.held && left<TRAM_NEAR_M;
-    }));
+      if(tram.speed<=.3)return tram.held && left<TRAM_NEAR_M;
+      // A tram that has just set off gets faster on its way.
+      const later=Math.min(TRAM_MPS,Math.sqrt(tram.speed**2+2*TRAM_MPS2*left));
+      return left/Math.max(tram.speed,(tram.speed+later)/2)<clear;
+    })));
   }
   // Nobody stands, or will soon stand, where the bus has to be.
   function room(start,end){

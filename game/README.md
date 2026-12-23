@@ -25,9 +25,13 @@ Near a [configured platform](../docs/RAIL.md), open the train board, pick **Watc
 
 ## Flights in motion
 
-[Fly to another city](../docs/CITY-CARD.md) in opted-in builds. Click a runway or parking stand, check the destination address and select an airport. Escape cancels a departure. Skip flight goes straight to the other site. After touchdown the camera pulls back and returns control to you.
+[Fly to another city](../docs/CITY-CARD.md) in opted-in builds. The button appears only while at least one other listed city can be reached. At an airport with a timetable it is inside the arrivals and departures. Check the destination address and select an airport. Escape cancels a departure. Skip flight goes straight to the other site. After touchdown the camera pulls back and returns control to you.
 
-[Replay a service day](../docs/FLIGHT-DAY.md) from the city clock. In Now mode a configured [passenger board](../docs/FLIGHT-DAY.md#optional-dated-passenger-board) updates movement times. Open Flight board near the airport or select an aircraft to compare plan and status. Run `npm run build:flights` here for the fictional practice field, with approach, landing, take-off, lighting and apron cameras.
+[Replay a service day](../docs/FLIGHT-DAY.md) from the city clock. In Now mode a configured [passenger board](../docs/FLIGHT-DAY.md#optional-dated-passenger-board) updates movement times. Click the runway, the apron or the terminal, or press **Flights**, for the arrivals and departures of the next 12 hours. A row with an arrow opens the aircraft and follows it. The card of an aircraft says who it is, what it is doing and what comes next; the codes and what is modelled are under Details.
+
+One line above the hour names the next landing or take-off at the airport in view ([next-event.js](src/next-event.js)). In view means the camera is within 4.5 km of a runway and below 4 km, with some of the runway or a stand on the screen. The line counts down within an hour, gives the hour up to 12 hours ahead and is absent beyond that. Press it to see where it happens. **Skip to it** appears when the event is more than ten minutes away and moves the city clock to about 40 seconds before it; the clock button at the bottom left returns to now. A railway station with a timetable uses the same line. Another kind of place needs only a provider, described at the top of that file.
+
+Run `npm run build:flights` here for the fictional practice field, with approach, landing, take-off, lighting and apron cameras.
 
 ## Aircraft gallery
 
@@ -60,7 +64,7 @@ Restart the dev server after rebuilding a district. It stages a snapshot of the 
 | Mouse, touch, keyboard and camera flights | [camera rig](src/camera-rig.js), [camera math](src/camera-math.js), [view defaults](src/experience.js) | Ground anchor, tilt, clipping and Home |
 | Buildings and roofs | [architecture](src/architecture.js), [building fabric](src/building-fabric.js), [roof geometry](src/fabric-roofs.js) | Silhouette, courtyards, nearby ordinary buildings |
 | Terrain, rivers and fountains | [land cover](src/land-cover.js), [water](src/hydrography.js), [ferry example](../docs/WATER.md), [basins](src/fountains.js), [jets](src/fountain-water.js) | Dry and operating states, waterline and bridge clearance |
-| Day and night | [city clock](src/city-clock.js), [sun](src/sun.js), [street lights](src/street-lighting.js), [airfield lights and PAPI](src/airfield-lights.js), [buildings](src/building-light.js) | Service date, zone, shadow direction and pavement |
+| Day and night | [city clock](src/city-clock.js), [sun](src/sun.js), [street lights](src/street-lighting.js), [airfield lights and PAPI](src/airfield-lights.js), [festive decorations](src/decorations.js) and [lights on homes](src/festive-homes.js), [buildings](src/building-light.js) | Service date, zone, shadow direction and pavement |
 | Road movement | [simulation](src/traffic-sim.js), [worker](src/traffic-worker.js), [drivers](src/traffic-drivers.js), [signals](src/traffic-signals.js), [drawing](src/road-traffic.js) | Lane placement, queues, intersection turns and vehicle counts |
 | Bus movement and selection | [timetable](src/transit-service.js), [lane paths](src/transit-lane-path.js), [follow camera](src/transit-follow.js), [fleet geometry](src/vehicle-fleet.js) | Stops, vehicle body, trip direction and continuity |
 | Search, selection, sharing and facts | [HUD](src/hud/hud.js), [selection](src/hud/selectable.js), [facts](src/hud/facts.js), [story lines](src/hud/discovery.js), [credits](src/hud/credits.js) | Click two neighbouring buildings and inspect their different sources |

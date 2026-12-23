@@ -39,9 +39,9 @@ from shapely import constrained_delaunay_triangles, union_all
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
-from .business_signs import letters_width
 from .landmark_next import _Surfaces
 from .geo import polygon_rings as _rings
+from .sign_letters import letters_width
 
 SINK_M = 1.5
 _GLASS = ["#2c3b44", "#33454f", "#3c505b", "#466069", "#557079"]

@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .context import ROOT, write_bytes, write_json
+from .context import ROOT, engine_edited, write_bytes, write_json
 
 # sys.monitoring (code recording, CodeRecorder) arrived in Python 3.12.
 MIN_PYTHON = (3, 12)
@@ -42,6 +42,7 @@ if sys.version_info < MIN_PYTHON:
 REGISTRY_VERSION = 1
 ALL = "*"
 MANIFEST_VERSION = 1
+RECEIPTS = ".build"  # model, tile and fact receipts beside the stages (build_cache.py), with a cap of their own
 DEFAULT_CAP_BYTES = 2 * 1024**3
 KEEP_RUNS = 2
 HARNESS = Path(__file__).absolute().parent
@@ -132,7 +133,13 @@ def _closure(names):
             continue
         seen.add(name)
         if name not in _closures:
-            _closures[name] = _harness_imports(ast.parse(_module_source(name)), module_level=True)
+            try:
+                tree = ast.parse(_module_source(name))
+            except (SyntaxError, ValueError):
+                if not engine_edited():
+                    raise
+                continue  # half written during this build, which stores and looks up nothing any more
+            _closures[name] = _harness_imports(tree, module_level=True)
         queue.extend(_closures[name] - seen)
     return seen
 
@@ -388,7 +395,7 @@ def collect_dependencies(recorder, args):
     files = {}
     derived = getattr(context, "build_cache", None)
     for path in sorted(recorder.files):
-        if derived and Path(path).is_relative_to(derived):
+        if derived and Path(path).is_relative_to(derived.parent):
             continue  # Model receipts are results, not inputs.
         if (label := _file_label(path, cache_root, config_root, recorder.catalogues)) is not None:
             files[label] = _file_state(path, cache_root)
@@ -571,6 +578,8 @@ class Pipeline:
             attributes=stage.attributes,
         )
         hit = store.lookup(area, stage.name, static, context, args) if store and stage.cache else None
+        if hit is not None and engine_edited():  # the files that named this entry no longer hold the code that runs
+            hit = None
         if hit is not None:
             entry, deps, entry_id = hit
             for key in entry["removed"]:
@@ -610,7 +619,7 @@ class Pipeline:
             receipts = recorder.receipts()
             hashes.clear()
             hashes.update(after)
-            if store and stage.cache:
+            if store and stage.cache and not engine_edited():
                 entry = dict(
                     slots={k: state[k] for k in changed},
                     hashes={k: after[k] for k in changed},
@@ -742,7 +751,8 @@ class StageStore:
         write_json(runs_path, runs[-KEEP_RUNS:])
 
     def size(self):
-        return sum(p.stat().st_size for p in self.root.rglob("*") if p.is_file())
+        folders = [p for p in self.root.iterdir() if p.name != RECEIPTS]
+        return sum(p.stat().st_size for folder in folders for p in folder.rglob("*") if p.is_file())
 
     # Published outputs: a city stage's result that area builds find by a content key (for example the matched
     # transit shapes by feed and extract), as JSON, never pickled, so reading one runs no code. Not pruned.
@@ -829,5 +839,9 @@ def stages_command(args):
             )
         return
     store = StageStore(args.stage_cache or default_root(args.cache))
-    result = store.prune(args.cap or DEFAULT_CAP_BYTES, dry_run=args.dry_run)
+    from . import build_cache
+
+    cap = args.cap or DEFAULT_CAP_BYTES
+    result = store.prune(cap, dry_run=args.dry_run)
+    result["receipts"] = build_cache.prune(store.root / RECEIPTS, cap, dry_run=args.dry_run)
     print(json.dumps(dict(root=str(store.root), **result), indent=2))

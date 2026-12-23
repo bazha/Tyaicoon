@@ -124,11 +124,12 @@ test('a bus finds the tracks of its route, but not under a bridge', () => {
   const [span, ...rest] = route(() => true);
   assert.equal(rest.length, 0);
   assert.ok(Math.abs((span.from + span.to) / 2 - (300 + TRACK)) < .1, JSON.stringify(span));
-  assert.ok(Math.abs(span.trams.get('line') - 200) < .1);
+  assert.equal(span.trams.get('line').length, 1);
+  assert.ok(Math.abs(span.trams.get('line')[0] - 200) < .1);
   assert.deepEqual(route(() => false), []);
 });
 
-const spans = [{from: 60, to: 63, half: 1.5, trams: new Map([['line', 200]])}];
+const spans = [{from: 60, to: 63, half: 1.5, trams: new Map([['line', [200]]])}];
 const busHold = (bus, {bodies = [], trams = [], crossings = () => spans} = {}) => busTrackHold({metre: 50, length: 12, speed: 8, goal: 58, ...bus},
   {crossings, trams, gap: 2, poseAt: (m, length) => ({x: m, z: 0, dx: 1, dz: 0, length, width: 2.2}), obstacles: () => bodies});
 const body = (x, speed, more) => ({x, z: 0, dx: 1, dz: 0, length: 12, width: 2.5, speed, ...more});
@@ -148,7 +149,18 @@ test('a bus waits for room behind the tracks and for a tram', () => {
   assert.equal(busHold({}, tram({metre: 200, speed: 0})), stop, 'it stands on the crossing');
   assert.equal(busHold({}, tram({metre: 175, speed: 0})), null, 'it stands at its stop');
   assert.equal(busHold({}, tram({metre: 175, speed: 0, held: true})), stop, 'it is about to go');
+  assert.equal(busHold({}, tram({metre: 175, speed: .5})), stop, 'it has just set off');
   const two = [spans[0], {...spans[0], from: 70, to: 73}];
   assert.equal(busHold({}, {crossings: () => two, bodies: [body(90, 0)]}), stop, 'no room between two tracks');
   assert.equal(busHold({metre: 58, goal: 66}, {crossings: () => two, bodies: [body(90, 0)]}), null, 'on the first it goes on over the second');
+});
+
+test('a bus waits each time a tram trip comes by the same crossing', () => {
+  // The tram goes south over the street, around the block and south over it again.
+  const loop = [[1.75, -200, 0], [1.75, 200, 400], [101.75, 200, 500], [101.75, -200, 900], [1.75, -200, 1000], [1.75, 200, 1400]].map(([x, z, m]) => [...xy(x, z), m]);
+  const {net} = simulate('tram'), trips = {...service('tram'), shapes: {line: loop}};
+  const crossings = busCrossings(trackCrossings(net, trips), net.project, {at: m => [...xy(m - 61, 0), 0], level: () => true, length: 150});
+  const tram = metre => busHold({}, {crossings, trams: [{shape: 'line', metre, length: 30, speed: 10, held: false}]});
+  for (const metre of [150, 1150]) assert.ok(Math.abs(tram(metre) - 52.7) < .1, `${metre}: ${tram(metre)}`);
+  for (const metre of [20, 230, 1000, 1230]) assert.equal(tram(metre), null, `${metre}: no tram is near`);
 });

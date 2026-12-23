@@ -53,6 +53,12 @@ A repeated `--tiles` build checks the contents of the existing render, propertie
 
 Stage-cache entries written before entry ids covered the stored contents are not read: the first build of every district after that update runs cold once.
 
+Compiled landmark models and settled overlaps survive engine edits. Each is keyed by its inputs, the runtime and the code within reach of its recipe: the recipe's module and everything that module imports, at any depth and inside functions too. An edit elsewhere in `harness/` keeps them, and checkouts that use one cache share them. Stages, tiles and facts still depend on the whole engine. To keep a recipe's reach short, take `Model` from [landmark_model.py](../harness/landmark_model.py), not from `architecture.py`. A recipe depends on the whole engine if a module within its reach imports anything beyond `collections`, `functools`, `itertools`, `math`, `numpy`, `re` and `shapely`, opens a file or uses `random`, or if the recipe comes from outside `harness/`.
+
+If a file of the engine changes while a build runs, that build finishes with the code it has loaded: from then on it stores nothing, and it reads only models whose key was already known when the file changed. After a successful build the model, tile and fact receipts used longest ago are removed while all of them exceed 2 GB. Those the build has used always stay. `./city municipal stages prune --dry-run` shows what would go, and `--cap BYTES` sets another limit.
+
+When models are missing and compiling them takes more than half a second, a few processes share the work: half of the processors, at most 4. `--model-workers N` sets another number, and 1 keeps all of it in the main process. The output is the same with any number. Each worker takes about 50 MB of memory plus the model it is at. Only recipes that do not depend on the whole engine (see above) go to a worker. If a worker dies or the engine is edited, the main process compiles the rest and says so. The code is in [model_workers.py](../harness/model_workers.py).
+
 Use `--no-stage-cache` to recompute stages, models, tiles and facts without reading or updating build receipts. Use `--cache` or `CITY_CACHE` to select an external directory you own. The defaults are `~/Library/Application Support/Tyaicoon/sources` on macOS and `$XDG_DATA_HOME/tyaicoon/sources` on Linux, falling back to `~/.local/share/tyaicoon/sources`. Intermediate data lives under `.stages/`. Keep the cache local and separate from any files you publish.
 
 ### Smaller tiles
@@ -628,6 +634,60 @@ For scheduled service, add this object to the area. Use a GTFS ZIP with the text
 Use feeds with routes, trips, stops, explicit arrival and departure times, and calendar or calendar exceptions. Shapes are optional. Without a usable shape, the exported call stays unmatched. The schedule covers the supplied feed for the service date. Use a local subset when the feed is large.
 
 Where the OpenStreetMap stops carry the feed's `stop_id` in a tag, name that tag in the area's `transit` object, for example `"platform_ref_tag": "ref"`. The [lane sequences](MUNICIPAL.md) then link each call to its mapped platform. Shapes that only trams or trains use get no lane sequence: they stay on the timetable's shape.
+
+### Festive decorations
+
+Trees, garlands and other things that a place puts up for some days of the year go into a file of their own. Name it as `decorations_file` in the area. [Alder Harbor](../examples/harbor/decorations.json) has a small tree that stays until 6 January and a garland that comes down after 27 December. Build it with `./city build harbor --tiles` and open the game with `?date=2026-12-24&time=20:00`, then with `?date=2027-01-03&time=20:00`.
+
+```json
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "spring-fair", "from": "2026-03-06", "to": "2026-03-08",
+      "source": {"name": "Programme of the fair", "url": "https://example.org/fair", "date": "2026-02-10"},
+      "models": {"post": {"tubes": [{"color": "#46505a", "radius_m": 0.05, "path": [[0, 0, 0], [0, 0, 4]]}]}},
+      "sites": [{"model": "post", "at": [25.001, 54.001]}, {"model": "post", "at": [25.0012, 54.001]}],
+      "strings": [{"path": [[25.001, 54.001], [25.0012, 54.001]], "height_m": 4, "sag_m": 0.5, "every_m": 0.8, "color": "#ffd68f", "size_m": 0.4}]
+    }
+  ]
+}
+```
+
+- Each group has its own days, also beside another group in the same square. `from` and `to` are both included and use the city's local date. `MM-DD` comes back every year and may cross New Year. `YYYY-MM-DD` is one edition. Use the same form for both.
+- A model is in metres, `[east, north, up]`. It has `solids` (`color`, `vertices`, triangular `faces`), `tubes` (`color`, `radius_m`, `path`), `bulbs` (`color`, `size_m`, `at` with a list of points) and `pools` of light on the ground (`color`, `radius_m`, `strength`, `at` with one point). `glow` makes a solid or a tube shine at night. A pool is a flat disc, so leave it out on a slope or beside a wall.
+- A site puts a `model` `at` a longitude and latitude inside the area, turned clockwise by `turn_deg`. It stands on the measured ground, or on the paving where the point lies in a mapped square. `standing_m` raises it. The pavement of a street is drawn about 0.6 m above the ground.
+- A string hangs along its `path` of posts at `height_m`, with `sag_m` between two posts and a bulb `every_m`. Draw the posts as sites.
+- `source` is optional and joins the credits of the scene.
+
+The build refuses unknown keys, days that are not in the calendar and places outside the area. It writes one small `decorations-*.json` per group. The game asks for that file on the first day shown that belongs to the group, and never outside its days. By day the objects stand unlit. They light up with the street lamps, and the lamp switch turns them off too. The date of the city clock decides, so `season=` changes the leaves and the snow and leaves the decorations alone. A visible group costs one draw by day and at most three at night.
+
+This works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read the setting yet.
+
+### Lights on homes
+
+A group may have `homes`: strings of lights along the roofs of ordinary homes, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
+
+```json
+{
+  "id": "homes", "from": "12-06", "to": "01-06",
+  "homes": {
+    "seed": "alder", "share": 0.4,
+    "things": {"eaves": 5, "gable": 3, "outline": 1},
+    "palettes": {"warm": 9, "amber": 3, "mixed": 3},
+    "neighbourhoods": [{"polygon": [[25.0, 54.0], [25.01, 54.0], [25.01, 54.01], [25.0, 54.01]], "share": 0.7, "palettes": {"mixed": 1}}],
+    "without": ["building-osm-way-12"]
+  }
+}
+```
+
+- `share` of the homes have lights, from 0 to 1. A larger share adds homes and keeps the others.
+- `things` and `palettes` are weights, and a name left out is not used. `eaves` and `gable` are on the side of the nearest road, and `outline` goes around the roof. A home whose roof has no room for one takes the next. Palettes: `warm`, `amber`, `cool` and `mixed`.
+- `neighbourhoods` change `share`, `things` or `palettes` inside a `polygon`. Where two overlap, the first one counts.
+- `without` lists the ids of buildings to leave out. The build stops if one is no longer there, so that a changed id does not bring the lights back. A building with a new id gets a new choice.
+- Only buildings with the use `residential` and a pitched roof take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone.
+
+The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws each at once. How near is `festiveHomeMetres` of the device profile (`device-profile.js`): 2,000 m on `high`, 900 m on `low` and 600 m on `minimal`.
 
 ## Check open water
 

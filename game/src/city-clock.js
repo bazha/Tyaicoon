@@ -70,7 +70,7 @@ export function startLight(data, {search = globalThis.location?.search ?? '', st
 }
 
 // `cascades` is the sun from cascades.js (setSun / setLight); `sky` the hemisphere light.
-export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate) {
+export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate, decorations) {
   const {latitude, longitude, bundled, profile, spec} = clockSite(data);
   if (!spec) return null;
   const get = (id) => document.getElementById(id);
@@ -132,7 +132,9 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       const hour = Number(local.time.slice(0, 2)) + Number(local.time.slice(3)) / 60;
       setBuildingTime(new Date(local.date + 'T12:00:00Z').getUTCDay(), hour, power);
       const dim = 1 - 0.18 * smooth(0, 1, hour) * (1 - smooth(4, 5, hour));
-      lighting.setIntensity(get('street-lights-on').checked ? power * dim : 0);
+      const lamps = get('street-lights-on').checked ? power * dim : 0;
+      lighting.setIntensity(lamps);
+      decorations?.setLamps(lamps);
       advertising?.setNight(power);
       airfield?.setNight(power);
       const stopNight = power > 0.5;
@@ -150,6 +152,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     if (shownDate !== local.date) {
       shownDate = local.date;
       onDate?.(shownDate);
+      decorations?.setDate(shownDate);
       midnight = civilInstant(local.date, '00:00', formatter);
       const table = data.liveTransit;
       serviceOrigin = table?.date === local.date && table.serviceTimeZone === spec.timeZone &&
@@ -264,7 +267,9 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       }
       previous = now;
       // Keep the on-demand viewer idle when the clock is paused.
-      if (speed && Math.abs(instant - lastPaint) >= 5000) paint();
+      // Midnight paints at once: serviceDate() and localSeconds() always name the same day.
+      const local = instant / 1000 + localOffset;
+      if (speed && (Math.abs(instant - lastPaint) >= 5000 || local < 0 || local >= dayMs / 1000)) paint();
     },
   };
 }

@@ -11,7 +11,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from . import build_cache, experience, research, scene_tiles, stages, tile_packs
+from . import build_cache, experience, model_workers, research, scene_tiles, stages, tile_packs
 from .area_pipeline import AREA, scene_of
 from .bundle_io import store
 from .context import (
@@ -20,6 +20,7 @@ from .context import (
     BuildContext,
     area,
     digest,
+    engine_edited,
     recording_profile_reads,
     unread_profile_keys,
     write_json,
@@ -44,6 +45,12 @@ def load_area(name):
     if source["status"] == "Observed" and source["license"] != OSM_SOURCE["license"]:
         raise ValueError("For OpenStreetMap input use ODbL 1.0")
     return config
+
+
+def positive(text):
+    if (value := int(text)) < 1:
+        raise argparse.ArgumentTypeError("expected at least 1")
+    return value
 
 
 def export(path, out, city=None):
@@ -94,13 +101,14 @@ def _build_locked(args, config, directory):
     if args.tiles:
         scene_tiles.city_frame(args.config)
     context = BuildContext(config, args.cache, offline=True)
+    context.model_workers = getattr(args, "model_workers", None) or model_workers.default_workers()
     stage_cache = root = None
     if not args.no_stage_cache:
         stage_cache = stages.StageStore(stages.default_root(context.cache))
         scope = build_cache.fingerprint(
             [build_cache.source_key(), config["_directory"], list(map(str, context.roots))]
         )
-        root = stage_cache.root / ".build" / config["id"] / scope
+        root = stage_cache.root / stages.RECEIPTS / config["id"] / scope
         context.build_cache = root
     state = {}
     rows = AREA.run(context, state, args, store=stage_cache)
@@ -121,6 +129,10 @@ def _build_locked(args, config, directory):
         add_water_service(scene, json.loads(profile_path.read_text()), folder=profile_path.parent)
     scene["experience"] = experience.derive(scene, config.get("experience"))
     experience.validate(scene["experience"], scene)
+    if config.get("decorations_file"):
+        from .decorations import decorate
+
+        decorate(context, scene, directory)
     if config.get("intro_file") or config.get("credits_file"):
         from .presentation import compile_presentation
 
@@ -266,6 +278,11 @@ def _build_locked(args, config, directory):
         print(f"Verified {bundle / 'scene.json'}")
     if args.preview:
         preview(path)
+    if stage_cache:
+        # Last, so that a failed build drops nothing.
+        build_cache.prune(stage_cache.root / stages.RECEIPTS, stages.DEFAULT_CAP_BYTES)
+        if engine_edited():
+            print("Note: the engine was edited during this build, so later results were not cached.", file=sys.stderr)
     return config, rows
 
 
@@ -314,6 +331,10 @@ def main():
     builder.add_argument("--cache", type=Path, default=os.environ.get("CITY_CACHE", DEFAULT_CACHE))
     builder.add_argument(
         "--no-stage-cache", action="store_true", help="Recompute all stages, models, tiles and facts."
+    )
+    builder.add_argument(
+        "--model-workers", type=positive, metavar="N",
+        help="Compile missing landmark models in N processes (default: half the processors, at most 4).",
     )
     builder.add_argument("--offline", action="store_true", help="Local inputs only (the default).")
     commands.add_parser("stages", help="List stages, versions and their dependencies.")

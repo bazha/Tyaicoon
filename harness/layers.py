@@ -310,11 +310,13 @@ def architecture(context, scene, args, *, signs_first=False):
     if not signs_first:
         signs(context, scene, models)
     if "settle_overlaps" in config:
-        from .model_overlaps import settings, settle_model
+        from .model_overlaps import settings, settle
+        from .model_workers import ModelWorkers
 
         if settings(config["settle_overlaps"]):
-            for model in models:
-                settle_model(model, getattr(context, "build_cache", None))
+            with ModelWorkers(context) as workers:
+                for model in models:
+                    workers.put(model, settle, model["parts"], settle, model["parts"])
     if models:
         scene["architecture"] = models
         if len({model["target"] for model in models}) != len(models):

@@ -73,6 +73,7 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
+import {createDecorations} from './decorations.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
 import {onWeatherChange} from './weather.js';
@@ -1188,7 +1189,11 @@ async function loadViewer(data, baseUrl) {
     seasonButton('water-season', 'Open summer ferry scene', hydro.view);
   }
   streaming.onVisualChange(render);
-  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate);
+  // Decorations of some days of the year (decorations.js): the clock tells them the date and the power of the street lamps.
+  const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
+    project: streaming.sceneFrame.project, changed: () => { cascades.invalidate('all'); render(); },
+    drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
+  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations);
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
@@ -1218,16 +1223,31 @@ async function loadViewer(data, baseUrl) {
   let fleetPreview, scheduled, displayBodies=[];
   // Aircraft and paint are optional. A scene without a timetable requests no flight modules.
   let flights=null,flightError=null,journey=null;
+  // One quiet line about the next arrival or departure at the airport or station in view (next-event.js). Nothing is loaded
+  // or run for a city with neither.
+  let nextEvents=null;
+  const airportView = !surveyMode && params.get('hud') !== '0';
+  async function addPlace(place) {
+    if(!place || !clock || !airportView) return;
+    const [{createNextEventLine}]=await Promise.all([import('./next-event.js'),import('./flight-card.css')]);
+    if(discarded) return;
+    (nextEvents??=createNextEventLine({clock,camera,controls,parent:element('hud')})).add(place);
+  }
+  addPlace(rail?.place);
   function disableFlights(error) {
     flightError=String(error?.message??error);
     console.warn('Flight layer unavailable:',flightError);
+    nextEvents?.remove(flights?.ui.place);
     flights?.dispose();
     flights=null;
   }
   if (clock && data.flight_day && data.airfield_network) {
     import('./flight-entry.js').then(async ({loadFlightLayer})=>{
       const layer=await loadFlightLayer({scene,block:data.flight_day,baseUrl,airfields:data.airfield_network,
-        clock,redraw:render,showBoard:!surveyMode && params.get('hud')!=='0',
+        clock,redraw:render,
+        view:airportView ? {controls,follow:ride,parent:element('hud'),
+          inside:(x,z)=>{ const b=experience.bounds; return x>=b.minX && x<=b.maxX && z>=b.minZ && z<=b.maxZ; }} : null,
+        terminal:airport=>{ const at=citySettings.airportArrivals?.[airport]?.lookAt; return Array.isArray(at) ? model.project(at) : null; },
         boardUrl:import.meta.env?.VITE_FLIGHT_BOARD_URL,boardAirport:import.meta.env?.VITE_FLIGHT_BOARD_AIRPORT,
         boardSource:import.meta.env?.VITE_FLIGHT_BOARD_SOURCE,
         frame:streaming.sceneFrame,datum:data.terrain?.datum_m,elevation:model.elevation,profile,date:clock.serviceDate(),
@@ -1235,6 +1255,8 @@ async function loadViewer(data, baseUrl) {
         serviceTable:data.airfield_objects?.service??null,objects:streaming.airfieldObjects});
       if(discarded) { layer.dispose(); return; }
       flights=layer;
+      layer.ui.setTravel(()=>journey?.offer(layer.airport)??null);
+      addPlace(layer.ui.place);
       render();
     }).catch(disableFlights);
   }
@@ -1254,6 +1276,8 @@ async function loadViewer(data, baseUrl) {
     railCorridor?.dispose();
     levelCrossings?.dispose();
     journey?.dispose();
+    nextEvents?.dispose();
+    nextEvents=null;
     flights?.dispose();
     operatingTraffic?.dispose?.();
     base?.stopWorker();
@@ -1396,6 +1420,7 @@ async function loadViewer(data, baseUrl) {
     const openingShot=window.__postcard?.player;
     try {
       openingShot?.before(camera,massing);
+      decorations?.follow(camera);
       if (perf && !yard) perf.render(scene,camera);
       else renderer.render(yard ?? scene,camera);
     } finally { openingShot?.after(camera); }
@@ -1450,6 +1475,7 @@ async function loadViewer(data, baseUrl) {
     refreshMoving(time);
     perf?.tick(time);
     journey?.paint(time,sunVector.y<0);
+    nextEvents?.frame(time);
     controls.update();
     const movingView = cameraMoved && !perfFlags.shots && !yard;
     if (measureMotion) motion.frame(time, cameraMoved && !document.hidden && !introRun?.active());
@@ -2251,6 +2277,11 @@ async function loadViewer(data, baseUrl) {
     }
     // Empty space: the ground, something unnamed, nothing at all.
     if (!chosen || chosen.ground || !chosen.type) {
+      if (flights) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const point = controls.groundAt(rect.left + (1 + position.x) * rect.width / 2, rect.top + (1 - position.y) * rect.height / 2);
+        if (point && !point.clamped && flights.ui.pickField(point.x, point.z)) { if (selectedFeature) selectMesh(null); return; }
+      }
       if (journey?.pick(position,renderer.domElement)) return;
       if (selectedFeature) selectMesh(null);
       return;
@@ -2267,7 +2298,14 @@ async function loadViewer(data, baseUrl) {
       }
     }
     selectCandidate(chosen);
+    if (flights && chosen.type === 'building') flights.ui.pickTerminal(chosen.hit.point.x, chosen.hit.point.z, chosen.feature?.properties, footprintOf(chosen.feature));
     goalsApi?.complete('select');
+  }
+  // The outer rings of a building in scene metres.
+  function footprintOf(feature) {
+    const {type, coordinates} = feature?.geometry ?? {};
+    const rings = type === 'Polygon' ? [coordinates[0]] : type === 'MultiPolygon' ? coordinates.map(part => part[0]) : [];
+    return rings.flat().map(point => model.project(point));
   }
   function selectCandidate(chosen, returnCard) {
     const record = chosen.moving?.read() ?? null, feature = record ?? chosen.feature;
@@ -2644,7 +2682,8 @@ async function loadViewer(data, baseUrl) {
   if (travel) Promise.all([travel,firstPlayable]).then(([setup])=>{
     if (!setup || discarded) return;
     journey=setup.install({scene,camera,controls,frame:streaming.sceneFrame,model,
-      select:()=>selectMesh(null),reducedMotion,redraw:render});
+      select:()=>{ selectMesh(null); flights?.ui.close(); },reducedMotion,redraw:render,
+      scheduled:airport=>airportView && flights?.airport===airport});
     journey.arrive();
     render();
   }).catch(error=>console.warn('Airport unavailable',error)).finally(revealCity);
@@ -2894,6 +2933,8 @@ async function loadViewer(data, baseUrl) {
     airfieldLights: () => streaming.airfield.stats(),
     // Airfield objects: rows, instances drawn, the device cap, draw calls, triangles, mast pools (airfield-objects.js).
     airfieldObjects: () => streaming.airfieldObjects.stats(),
+    // Decorations of some days of the year: which groups are loaded, visible and lit, and their draw calls (decorations.js).
+    decorations: () => decorations?.stats() ?? [],
     loadSteps: () => loadSteps.map(entry => ({...entry})),
     // Where a stop's marker belongs on the screen (CSS px, page coordinates): over its own shelter or sign, whatever stands in front of it.
     stopAnchor: id => {

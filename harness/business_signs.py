@@ -19,6 +19,7 @@ from shapely.geometry import LineString, Point, shape
 
 from .architecture import Model
 from .geo import NorthFrame
+from .sign_letters import letters_width
 
 
 class Frame(NorthFrame):
@@ -183,9 +184,6 @@ def wall_strips(props):
     )
 
 
-GLYPH_W = {"M": 5, "W": 5, "N": 4, " ": 1}
-
-
 def premise_kind(t):
     if t.get("shop") and t["shop"] not in ("no", "vacant"):
         return "shop:" + t["shop"]
@@ -348,10 +346,6 @@ def lettering(text, max_chars):
     clean = re.sub(r"[^A-ZŠ ]+", " ", base)
     clean = re.sub(r" +", " ", clean).strip()
     return clean[:max_chars].strip()
-
-
-def letters_width(text, height):
-    return sum(GLYPH_W.get(c, 3) + 1 for c in text) * height / 5
 
 
 def vertices_of(part):

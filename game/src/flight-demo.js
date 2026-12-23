@@ -2,12 +2,20 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createFlightLayer} from './flight-entry.js';
+import {surveyDays} from './flight-service.js';
 import {occupanciesOf} from './turnaround-layer.js';
 import {createPracticeField,createPracticePoolDecals,createPracticeRoadMarks,practiceCarryOn,practiceMastPools,practiceObjects,practiceRouter,practiceService,practiceTaxiGraph} from './flight-apron.js';
 import {createAirfieldObjects} from './airfield-objects.js';
 import {chooseProfile,readSignals} from './device-profile.js';
-import schedule from '../tests/fixtures/flights.json';
+import {createNextEventLine} from './next-event.js';
+import {createRide} from './hud/ride.js';
+import './hud/hud.css';
+import example from '../tests/fixtures/flights.json';
+import week from '../tests/fixtures/flights-week.json';
 import airfields from '../tests/fixtures/flight-network.json';
+
+// Invented cities for the fixture's invented airports, in the fields a real schedule carries.
+const cities={ZZQA:'Port Alder',ZZQB:'Birchhaven',ZZQC:'Cedarbridge',ZZQD:'Dunmere',ZZQE:'Elmstad',ZZQF:'Fernmouth',ZZQG:'Glenholm',ZZQH:'Hollyport',ZZQJ:'Juniper Bay'};
 
 const params=new URLSearchParams(location.search);
 const shots=params.has('shots');
@@ -48,6 +56,11 @@ dome.renderOrder=-10;
 scene.add(dome);
 const airport=airfields.airfields[0];
 const network=practiceRouter(airport);
+// ?schedule=week plays a fictional week with overnight stays and resident aircraft: a Tuesday, from the apron view.
+const weekly=params.get('schedule')==='week', schedule=weekly?week:example, serviceDate=weekly?'2026-06-16':example.date;
+for(const f of schedule.flights) f.other_city??=cities[f.other_airport]??null;
+const options={runway:'18',followMe:'always'};
+const {residents,visits}=weekly?surveyDays(schedule,{...airport,...network},options,Array.from({length:7},(_,i)=>`2026-06-${15+i}`)):{};
 // The practice field serves every stand with a hand-written service table and sends a follow-me car to every arrival.
 // The floodlight masts along the apron edge go through the object layer, as a scene's do; its mast pools are what the game's tile lighting
 // paints into the ground. This page has no tile lighting, so a stand-in draws them (flight-apron.js).
@@ -56,9 +69,30 @@ const objects=createAirfieldObjects({scene,manifest:{airfield_objects:objectsLeg
 const service=practiceService(airport.stands);
 const roadMarks=createPracticeRoadMarks(scene,service.roads);
 const poolDecals=createPracticePoolDecals(scene,practiceMastPools(objectsLegend,profile.airfieldMastPools));
-const layer=createFlightLayer({scene,block:{schedule,options:{runway:'18',followMe:'always'}},airfields,profile,network,
+// The game's camera rig and clock, as far as the airport interface uses them. Captures (?shots) leave the interface out, as
+// they leave out the page's own controls; ?ui=1 puts it back.
+const listeners=[];
+const rig={target:controls.target,getDistance:()=>camera.position.distanceTo(controls.target),busy:()=>false,cancelMotion() {},
+  addEventListener(type,fn) { listeners.push(fn); },
+  async flyTo({target,distance=rig.getDistance(),azimuth=controls.getAzimuthalAngle(),polar=controls.getPolarAngle()}) {
+    if(!spots[get('view').value]) get('view').value='above';
+    shadowAt=null; controls.enabled=true;
+    controls.target.set(target.x,target.y,target.z);
+    camera.position.setFromSphericalCoords(distance,Math.min(polar,1.5),azimuth).add(controls.target);
+    camera.near=2; camera.fov=42; camera.updateProjectionMatrix();
+    controls.update();
+    return true;
+  }};
+controls.addEventListener('start',()=>listeners.forEach(fn=>fn()));
+const demoClock={live:false,get paused() {return !playing;},localSeconds:()=>seconds,serviceDate:()=>serviceDate,
+  playAt(date,at) { seconds=at; if(!playing) get('play').click(); }};
+const ride=createRide({button:get('ride-button'),controls:rig,camera,getTransit:()=>null,reducedMotion:false,onStart() {}});
+const view=shots&&!params.has('ui') ? null : {controls:rig,follow:ride,parent:get('hud')};
+const layer=createFlightLayer({clock:demoClock,view,scene,block:{schedule,options,residents,visits},date:serviceDate,airfields,profile,network,
   serviceTable:service,project:p=>p,objects,carryOn:practiceCarryOn(practiceTaxiGraph(airport))});
 scene.getObjectByName('Scheduled aircraft').castShadow=true;
+const events=view && createNextEventLine({clock:demoClock,camera,controls:rig,parent:view.parent});
+events?.add(layer.ui.place);
 const shotsAt={lamps:43198.04,final:43193.08,touchdown:43200.08,takeoff:44139.08,above:43500.08,cockpit:43164.08};
 // Review views of the turnaround. They look at the ground, not at an airborne subject: the camera stays where it is put.
 // Stand S4 (no bridge) is occupied 43359 to 46266 s, S5 (a contact stand with a jet bridge, a B738) 41426 to 44456 s, and by 43500 s every
@@ -74,7 +108,8 @@ const spots={
 };
 for(const spot of Object.values(spots)) if(spot.stand) spot.occupancy=occupanciesOf(layer.service,spot.stand)[0];
 // The default moment of a stand view: the service in full swing, 4 minutes after the aircraft stopped.
-for(const [key,spot] of Object.entries(spots)) shotsAt[key]=spot.at??spot.occupancy.start+240.08;
+for(const [key,spot] of Object.entries(spots)) shotsAt[key]=spot.at??(spot.occupancy?.start??43200)+240.08;
+if(weekly) { slider.min=0; slider.max=86399; }
 let seconds,night=false,playing=false,previous=0,shadowAt=null;
 function lighting(value) {
   night=value;
@@ -93,7 +128,7 @@ function lighting(value) {
 const focus={}, delta=new T.Vector3(), previousFocus=new T.Vector3();
 function subject() {
   const view=get('view').value;
-  return view==='above'||spots[view]?null:layer.service.trips[view==='takeoff'?0:8];
+  return view==='above'||spots[view]?null:layer.service.trips[view==='takeoff'?0:8]??layer.service.trips[0];
 }
 function shot(key) {
   get('view').value=key;
@@ -156,7 +191,7 @@ function draw() {
     sun.position.set(-450,560,-250).add(previousFocus);
   }
   dome.position.copy(camera.position);
-  layer.frame(camera,seconds,night,schedule.date);
+  layer.frame(camera,seconds,night,serviceDate);
   renderer.render(scene,camera);
   slider.value=seconds;
   document.querySelector('output').value=new Date(seconds*1000).toISOString().slice(11,19);
@@ -180,14 +215,20 @@ function inspect() {
 }
 function show(key,dark=false) { lighting(dark); shot(key); draw(); }
 resize();
-show(Object.hasOwn(shotsAt,params.get('view'))?params.get('view'):'final',params.has('night'));
+show(Object.hasOwn(shotsAt,params.get('view'))?params.get('view'):weekly?'apron':'final',params.has('night'));
 addEventListener('resize',()=>{resize();draw();});
 get('view').onchange=e=>show(e.target.value,night);
 get('night').onclick=()=>{lighting(!night);draw();};
 get('play').onclick=()=>{playing=!playing;get('play').textContent=playing?'Pause':'Play';};
 slider.oninput=()=>{seconds=Number(slider.value);draw();};
 controls.addEventListener('change',()=>{if(!playing) draw();});
-canvas.addEventListener('click',e=>layer.pick({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera,canvas));
+canvas.addEventListener('click',e=>{
+  const position={x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight};
+  if(layer.pick(position,camera,canvas) || !view) return;
+  const ray=new T.Raycaster(),ground=new T.Vector3();
+  ray.setFromCamera(position,camera);
+  if(ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),ground)) layer.ui.pickField(ground.x,ground.z);
+});
 renderer.setAnimationLoop(time=>{
   if(playing) {
     seconds+=Math.min(.1,(time-previous)/1000)*Number(get('speed').value);
@@ -196,6 +237,7 @@ renderer.setAnimationLoop(time=>{
     draw();
   } else if(spots[get('view').value]) draw();   // the ground views keep drawing: plans are built one per 120 ms and beacons blink
   previous=time;
+  if(view) { ride.frame(time); events.frame(time); }
 });
 window.__flightDemo={inspect,show,layer,camera,controls,scene,renderer,
   lamps(visible) {
@@ -242,6 +284,8 @@ if (params.has('loadCheck')) {
   renderer.render(scene,camera);
   window.__flightLoadCheck={
     inspect() {
+      // The lamps are counted while a frame is drawn, so the very first frame has none of them yet.
+      renderer.render(scene,camera);
       const {visible,triangles,paintBytes,movements,issues,dropped,aircraft}=fleetLayer.stats();
       const {calls}=renderer.info.render;
       const {textures,geometries}=renderer.info.memory;

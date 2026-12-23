@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from shapely.geometry import shape
 
 from . import build_cache, city_facts
-from .context import digest, write_bytes
+from .context import digest, engine_edited, write_bytes
 from .scene_tiles import Frame
 
 
@@ -78,7 +78,7 @@ def compile_facts(bundle, scene, config, *, cache=None):
             ]
         )
         previous = build_cache.load(cache / "facts", facts_key)
-        if previous and all(
+        if previous and not engine_edited() and all(
             build_cache.matches(folder / ref["file"], ref["sha256"])
             for ref in [previous["sources"], previous["city"], previous["routes"], *previous["tiles"].values()]
         ):

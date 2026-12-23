@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from . import flight_archive
+from . import flight_archive, flight_places
 from .context import ROOT, area, digest, write_json
 from .flight_history import observations
 from .flight_tracks import runway_ends
@@ -322,6 +322,8 @@ def _check(args):
 def command(args):
     if args.command == "check-flights":
         return _check(args)
+    if args.command == "flight-places":
+        return flight_places.command(args)
     config = area(args.city)
     zone_name = args.time_zone or next(
         (config[k]["timeZone"] for k in ("clock", "daylight") if config.get(k, {}).get("timeZone")), None
@@ -475,6 +477,12 @@ def add_commands(commands):
     step.add_argument(
         "--table", type=Path, help="Use a dated timetable or reported movement table instead of tracks."
     )
+    places = commands.add_parser("flight-places", help="Add city and airport names to a compiled timetable.")
+    places.add_argument("week", type=Path)
+    places.add_argument("--ourairports", type=Path, required=True, metavar="FOLDER", help="Folder with airports.csv.")
+    places.add_argument("--date", required=True, help="Date the OurAirports file was downloaded, YYYY-MM-DD.")
+    places.add_argument("--overrides", type=Path, help="Reviewed {code: {city, label, name}} corrections.")
+    places.add_argument("--out", type=Path, help="Write a copy instead of updating the timetable.")
     check = commands.add_parser("check-flights", help="Compare a compiled week with independent counts.")
     check.add_argument("week", type=Path)
     check.add_argument("--reference", type=Path)

@@ -12,7 +12,7 @@ import shapely
 
 from harness.architecture import Model
 from harness.layers import architecture
-from harness.model_overlaps import settle, settle_model
+from harness.model_overlaps import _near_pairs, settle
 from harness.model_surfaces import _sides, _Surfaces
 
 WALL, TRIM, GLASS = "#c8b89a", "#8a4a3c", "#39434a"
@@ -186,12 +186,14 @@ class SettleTest(unittest.TestCase):
     def test_a_model_is_settled_again_only_when_it_changed(self):
         parts = house((1, 3, 1, 2, TRIM, 0.0))
         fresh = json.loads(json.dumps(settle(parts)))
-        with tempfile.TemporaryDirectory() as folder, patch("harness.model_overlaps.settle", side_effect=settle) as work:
+        with tempfile.TemporaryDirectory() as folder, patch("harness.model_overlaps._near_pairs", wraps=_near_pairs) as work:
             for change, runs in ((parts, 1), (parts, 1), (parts[:2], 2)):
-                model = dict(target="house", parts=copy.deepcopy(change))
-                settle_model(model, Path(folder))
+                models = [dict(target="house", parts=copy.deepcopy(change))]
+                context = SimpleNamespace(config={"settle_overlaps": True}, build_cache=Path(folder) / "engine")
+                with patch("harness.architecture.compile_architecture", return_value=models), patch("harness.streetscape.compile_streetscapes", return_value=[]):
+                    settled = architecture(context, dict(buildings={}, geography={}), SimpleNamespace())[0]["parts"]
                 self.assertEqual(work.call_count, runs)
-                self.assertEqual(json.loads(json.dumps(model["parts"])), fresh if change is parts else change)
+                self.assertEqual(json.loads(json.dumps(settled)), fresh if change is parts else change)
 
 
 if __name__ == "__main__":

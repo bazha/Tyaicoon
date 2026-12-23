@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,6 +19,8 @@ from urllib.parse import urlsplit
 from . import city_defaults as defaults
 
 ROOT = Path(__file__).absolute().parents[1]
+HARNESS = ROOT / "harness"
+STARTED = time.time_ns()
 if defaults.CACHE is not None:
     DEFAULT_CACHE = defaults.CACHE
 elif sys.platform == "darwin":
@@ -36,6 +39,21 @@ def source_roots():
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def engine_edited(folder=HARNESS, since=STARTED):
+    """Whether a module or table of the engine changed after this process started. The running code and the files then
+    differ, so a result fits no key and must not be cached."""
+    with os.scandir(folder) as entries:  # asked for every cached model
+        for entry in entries:
+            if entry.name.endswith((".py", ".json")):
+                try:
+                    stat = entry.stat()
+                except FileNotFoundError:  # being replaced
+                    return True
+                if max(stat.st_mtime_ns, stat.st_ctime_ns) > since:  # a copy can keep the modification time
+                    return True
+    return False
 
 
 def write_bytes(path, data):

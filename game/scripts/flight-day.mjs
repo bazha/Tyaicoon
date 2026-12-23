@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve, dirname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { flightNetwork } from '../src/flight-frame.js';
-import { compileDay } from '../src/flight-service.js';
+import { compileDay, surveyDays } from '../src/flight-service.js';
+import { cleanPlaces, plainText } from '../src/flight-places.js';
 
 const DAY = 86400000;
 const statuses = new Set(['Observed', 'Derived', 'Estimated', 'Synthetic', 'missing']);
@@ -94,7 +95,7 @@ function cleanSchedule(raw) {
       throw Error('Invalid flight time or direction');
     if (row.date != null) isoDate(row.date);
     for (const [key, pattern] of [
-      ['airline_name',/^[^\x00-\x1f\x7f]{1,100}$/u], ['other_iata',/^[A-Z]{3}$/], ['airline', /^[A-Z]{3}$/], ['type', /^[A-Z][A-Z0-9]{1,4}$/],
+      ['airline_name',{test:v=>plainText(v,100)}], ['other_iata',/^[A-Z]{3}$/], ['airline', /^[A-Z]{3}$/], ['type', /^[A-Z][A-Z0-9]{1,4}$/],
       ['flight_number', /^[A-Z0-9]{2,3}[0-9]{1,4}[A-Z]?$/],
       ['other_airport', /^[A-Z]{4}$/], ['origin', /^[A-Z]{4}$/], ['destination', /^[A-Z]{4}$/]
     ]) if (row[key] != null && (typeof row[key] !== 'string' || !pattern.test(row[key])))
@@ -110,6 +111,13 @@ function cleanSchedule(raw) {
     }
     return f;
   });
+  if (raw.places != null) {
+    // Only the airports this timetable names. The table never carries the world.
+    const codes = new Set(s.flights.flatMap(f => [f.other_iata, f.other_airport, f.origin, f.destination]).filter(Boolean));
+    s.places = cleanPlaces(raw.places, codes);
+    if (statuses.has(raw.places.status)) s.places.status = raw.places.status;
+    if (raw.places.source) s.places.source = provenance(raw.places.source, {});
+  }
   const synthetic = raw.status === 'Synthetic';
   if (!synthetic) {
     const sources = Array.isArray(raw.sources) && raw.sources.length ? raw.sources : [typeof raw.source==='object'?raw.source:null];
@@ -126,6 +134,14 @@ function cleanOptions(raw = {}) {
     for(const [label,code] of Object.entries(raw.brands)) {
       if(!label.trim()||typeof code!=='string'||!/^[A-Z]{3}$/.test(code)) throw Error('Invalid brand mapping');
       options.brands[label]=code;
+    }
+  }
+  if (raw.designators != null) {
+    options.designators = {};
+    for (const [key, value] of Object.entries(raw.designators)) {
+      if (!/^(?=.?[A-Z])[A-Z0-9]{2}$/.test(key) || !Array.isArray(value) || value.length !== 2
+          || !(value[0] === null || /^[A-Z]{3}$/.test(value[0])) || !plainText(value[1])) throw Error('Invalid designator');
+      options.designators[key] = [...value];
     }
   }
   if (raw.remoteAirlines != null) {
@@ -266,10 +282,12 @@ export function main(args) {
         exit:m.exit?.id??null,exitSpeed:m.exitSpeed??null})),
       assumptions: plan.assumptions };
   });
-  const report = { version: 1, airport: schedule.airport, days };
+  const { nights, residents, visits } = surveyDays(schedule, field, options, dates);
+  nights.forEach((night, i) => Object.assign(days[i], { overnight: night.overnight, overnightWithoutStand: night.withoutStand }));
+  const report = { version: 1, airport: schedule.airport, residents, visits, days };
   const write = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
   if (flags['--out']) {
-    const payload = JSON.stringify({ schedule, options }) + '\n';
+    const payload = JSON.stringify({ schedule, options, residents, visits }) + '\n';
     const hash = createHash('sha256').update(payload).digest('hex');
     const file = 'flight-day-' + hash.slice(0,16) + '.json';
     const path = join(dirname(flags['--out']),file);

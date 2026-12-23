@@ -2,73 +2,13 @@
 """Compile landmark recipes into self-contained, metre-based scene geometry."""
 
 import json
-import math
-import re
 
 from shapely.geometry import Point, Polygon, shape
 
 from .geo import METRES_PER_DEGREE_LAT, metres_per_degree_lon
 from .geography_osm import _coordinates, _tags, area_document
-
-
-def _number(value):
-    value = float(value)
-    if not math.isfinite(value):
-        raise ValueError("A model coordinate must be finite.")
-    return round(value, 4)
-
-
-def _point(values):
-    if len(values) != 3:
-        raise ValueError("A model point needs three coordinates.")
-    return [_number(v) for v in values]
-
-
-class Model:
-    """Local Y is up. Each primitive carries its own exterior material color."""
-
-    def __init__(self):
-        self.parts = []
-        # What a recipe declares for the far city (harness/landmark_generic.py massing_proxy): body height and
-        # roof, and the vertical elements; never written to the scene.
-        self.massing = {}
-
-    def _add(self, kind, color, **fields):
-        if not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
-            raise ValueError(f"Expected a six-digit material color, got {color!r}.")
-        self.parts.append(dict(kind=kind, color=color, **fields))
-
-    def box(self, center, size, color, yaw=0):
-        self._add("box", color, center=_point(center), size=_point(size), yaw=_number(yaw))
-
-    def cylinder(self, center, radius_top, radius_bottom, height, color, sides=24, yaw=0):
-        self._add(
-            "cylinder",
-            color,
-            center=_point(center),
-            top=_number(radius_top),
-            bottom=_number(radius_bottom),
-            height=_number(height),
-            sides=int(sides),
-            yaw=_number(yaw),
-        )
-
-    def beam(self, start, end, radius, color, sides=8):
-        self._add(
-            "beam", color, start=_point(start), end=_point(end), radius=_number(radius), sides=int(sides)
-        )
-
-    def sphere(self, center, size, color, sides=16):
-        self._add("sphere", color, center=_point(center), size=_point(size), sides=int(sides))
-
-    def mesh(self, vertices, faces, color):
-        vertices = [_point(vertex) for vertex in vertices]
-        triangles = [[int(index) for index in face] for face in faces]
-        if not triangles or any(
-            len(face) != 3 or min(face) < 0 or max(face) >= len(vertices) for face in triangles
-        ):
-            raise ValueError("A mesh must reference valid triangles.")
-        self._add("mesh", color, vertices=vertices, faces=triangles)
+from .landmark_model import Model as Model
+from .landmark_model import _number, draw
 
 
 def catalog_entries(entries, area):
@@ -97,6 +37,13 @@ def compile_architecture(context, buildings, geography):
     """Resolve recipes against stable geographic IDs before the game loads."""
     if not (context.config.get("architecture_file") or context.config.get("architecture_imports")):
         return []
+    from .model_workers import ModelWorkers
+
+    with ModelWorkers(context) as workers:
+        return _compile(context, buildings, geography, workers)
+
+
+def _compile(context, buildings, geography, workers):
     from .city_defaults import DECK_RECIPES, FIT_DECK, LANDMARKS
     from .landmark_community_pitch import community_football_pitch
     from .landmark_facades import diagonal_office, panel_hotel
@@ -238,29 +185,19 @@ def compile_architecture(context, buildings, geography):
         if spec["recipe"] not in recipes:
             raise ValueError(f"Unknown recipe {spec['recipe']!r} for {target}. Choose from {sorted(recipes)}")
 
-        def compile_model():
-            model = Model()
-            recipes[spec["recipe"]](model, frame)
-            if not model.parts:
-                raise ValueError(f"Empty landmark model for {target}.")
-            return model.parts
-
-        if root := getattr(context, "build_cache", None):
-            from .build_cache import recipe
-
-            parts = recipe(root, spec, feature, frame, compile_model)
-        else:
-            parts = compile_model()
+        # Cache only the pure recipe. Path/deck edits run in catalogue order even on hits.
+        recipe = recipes[spec["recipe"]]
         result.append(
             dict(
                 target=target,
                 origin=[round(lon, 10), round(lat, 10)],
                 name=spec.get("name") or feature["properties"].get("name"),
-                parts=parts,
+                parts=None,
                 evidence=spec["evidence"],
                 sources=spec["sources"],
             )
         )
+        workers.put(result[-1], recipe, [spec, feature, frame], draw, recipe, frame)
         if anchor := spec.get("ground_anchor"):
             result[-1]["ground_anchor"] = dict(
                 location=anchor["location"], offset_m=_number(anchor["offset_m"])

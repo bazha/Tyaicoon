@@ -9,7 +9,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from deploy.scene_assets import flight_day_reference, read_flight_day
+from deploy.scene_assets import decoration_references, flight_day_reference, read_flight_day
 
 from .geography_osm import OSM_SOURCE
 from .preview import draw
@@ -32,6 +32,7 @@ def runtime_files(manifest):
             if not re.fullmatch(r"(traffic-network|transit|transit-lanes|transit-setbacks)-[0-9a-f]{16}\.json", name):
                 raise ValueError(f"Unexpected companion filename: {name}")
             names.add(name)
+    names |= {ref["file"] for ref in decoration_references(manifest)}
     if ref := flight_day_reference(manifest):
         names.add(ref["file"])
     return names
