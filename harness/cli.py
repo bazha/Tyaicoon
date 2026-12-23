@@ -122,6 +122,10 @@ def _build_locked(args, config, directory):
         add_water_service(scene, json.loads(profile_path.read_text()), folder=profile_path.parent)
     scene["experience"] = experience.derive(scene, config.get("experience"))
     experience.validate(scene["experience"], scene)
+    if config.get("decorations_file"):
+        from .decorations import decorate
+
+        decorate(context, scene, directory)
     if config.get("intro_file") or config.get("credits_file"):
         from .presentation import compile_presentation
 

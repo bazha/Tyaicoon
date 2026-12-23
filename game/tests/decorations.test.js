@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import {createDecorations, decorationGeometry, standsOn} from '../src/decorations.js';
+
+const content = {version: 1, models: {
+  star: {tubes: [{color: '#ffffff', radius: 0.1, glow: 2, path: [0, 0, 1, 0, 0, 2]}],
+    bulbs: [{color: '#ff0000', size: 0.2, at: [1, 0, 3]}], pools: [{color: '#ffffff', radius: 2, strength: 0.5, at: [0, 0, 0]}]},
+  lamp: {bulbs: [{color: '#ff0000', size: 0.2, at: [1, 0, 3]}]},
+}, sites: [['star', 10, -20, 5, 0], ['star', 0, 0, 0, 90]]};
+const project = ([lon, lat]) => [lon, -lat];
+const tree = {id: 'tree', from: '12-01', to: '01-06', file: 'decorations-1.json'};
+const garland = {id: 'garland', from: '2026-12-06', to: '2026-12-27', file: 'decorations-2.json'};
+const answer = {ok: true, json: async () => content};
+
+function scene(groups = [tree, garland], options = {}) {
+  const asked = [], parent = new THREE.Group();
+  const decorations = createDecorations({groups, baseUrl: 'https://example.org/town/', parent, project,
+    load: async url => { asked.push(url.pathname.split('/').pop()); return answer; }, ...options});
+  const seen = () => parent.children.filter(o => o.visible).map(o => o.name.split(': ')[1]).sort();
+  return {decorations, parent, asked, seen};
+}
+
+test('a window holds both its days, crosses New Year and can be one edition or one day', () => {
+  const on = (day, from, to) => standsOn(day, {from, to});
+  for (const day of ['2026-12-05', '2026-12-31', '2027-01-01', '2030-01-06']) assert.ok(on(day, '12-05', '01-06'), day);
+  for (const day of ['2026-12-04', '2027-01-07', '2026-07-01', null, undefined]) assert.ok(!on(day, '12-05', '01-06'), String(day));
+  assert.ok(on('2027-01-06', '2026-12-05', '2027-01-06'));
+  assert.ok(!on('2027-12-24', '2026-12-05', '2027-01-06'));
+  assert.deepEqual(['2026-06-23', '2026-06-24', '2026-06-25'].map(day => on(day, '06-24', '06-24')), [false, true, false]);
+  assert.deepEqual(['2028-02-29', '2027-02-28', '2027-03-01'].map(day => on(day, '02-29', '02-29')), [true, false, false]);
+  assert.deepEqual(['2027-02-28', '2027-03-01'].map(day => on(day, '02-29', '03-02')), [false, true]);
+});
+
+test('sites are placed east, north and up and turn clockwise', () => {
+  const {body, bulbs, pools} = decorationGeometry(content, project);
+  const at = i => new THREE.Vector3().fromBufferAttribute(bulbs.attributes.position, i).toArray().map(v => Math.round(v * 1000) / 1000 + 0);
+  assert.deepEqual(at(0), [11, 8, 20]);
+  assert.deepEqual(at(1), [0, 3, 1]);   // turned a quarter, east points south
+  assert.equal(body.attributes.position.count, 2 * 4 * 6);
+  assert.equal(pools.attributes.position.count, 8);
+  const bare = decorationGeometry({...content, sites: [['lamp', 0, 0, 0, 0]]}, project);
+  assert.equal(bare.body, null);
+  assert.equal(bare.pools, null);
+  assert.throws(() => decorationGeometry({...content, version: 2}, project), /version/);
+});
+
+test('each group is asked for in its own days, once, while the date moves forward and backward', async () => {
+  const {decorations, parent, asked, seen} = scene();
+  const walk = async (day, visible, files) => {
+    await decorations.setDate(day);
+    assert.deepEqual(seen(), visible, day);
+    assert.equal(asked.length, files, day);
+  };
+  await walk('2026-07-01', [], 0);
+  await walk('2026-12-01', ['tree'], 1);
+  await walk('2026-12-24', ['garland', 'tree'], 2);
+  await walk('2026-12-28', ['tree'], 2);     // the tree outlasts the garland
+  await walk('2027-01-01', ['tree'], 2);
+  await walk('2027-01-07', [], 2);
+  await walk('2026-12-24', ['garland', 'tree'], 2);
+  await walk('2027-12-24', ['tree'], 2);     // the garland was one edition
+  await walk('2027-02-01', [], 2);
+  assert.equal(parent.children.length, 2);
+  assert.deepEqual(decorations.stats().map(g => [g.drawCalls, g.lit]), [[0, false], [0, false]]);
+});
+
+test('the objects stand unlit by day and light up with the street lamps', async () => {
+  const {decorations} = scene([tree]);
+  await decorations.setDate('2026-12-24');
+  assert.deepEqual(decorations.stats(), [{id: 'tree', loaded: true, loading: false, visible: true, drawCalls: 1, lit: false}]);
+  decorations.setLamps(0.4);
+  assert.equal(decorations.stats()[0].drawCalls, 3);
+  assert.ok(decorations.stats()[0].lit);
+  decorations.setLamps(0);
+  assert.equal(decorations.stats()[0].drawCalls, 1);
+});
+
+test('a date left while its file loads shows nothing, and coming back asks for nothing more', async () => {
+  let arrive;
+  const asked = [];
+  const {decorations, parent, seen} = scene([tree], {load: url => { asked.push(url); return new Promise(resolve => { arrive = () => resolve(answer); }); }});
+  const loading = decorations.setDate('2026-12-24');
+  for (const day of ['2027-03-01', '2026-12-24', '2027-03-01']) decorations.setDate(day);
+  arrive();
+  await loading;
+  assert.deepEqual(seen(), []);
+  await decorations.setDate('2026-12-25');
+  assert.deepEqual(seen(), ['tree']);
+  assert.equal(asked.length, 1);
+  assert.equal(parent.children.length, 1);
+});
+
+test('a file that is missing for a moment is asked for again while its days last', async () => {
+  let missing = 2;
+  const waits = [];
+  const load = async () => missing-- > 0 ? {ok: false, status: 404} : answer;
+  const {decorations, seen} = scene([tree], {load, wait: async seconds => { waits.push(seconds); }});
+  await decorations.setDate('2026-12-24');
+  assert.deepEqual(seen(), ['tree']);
+  assert.equal(waits.length, 2);
+
+  missing = Infinity;
+  const left = scene([tree], {load, wait: async () => { left.decorations.setDate('2027-03-01'); }});
+  await left.decorations.setDate('2026-12-24');
+  assert.deepEqual(left.seen(), []);
+  missing = 0;
+  await left.decorations.setDate('2026-12-24');
+  assert.deepEqual(left.seen(), ['tree']);
+});
+
+test('a group that fails leaves the others alone and is tried again on another date', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  let broken = true;
+  const load = async url => url.pathname.endsWith('2.json') && broken ? {ok: true, json: async () => ({version: 9})} : answer;
+  const {decorations, seen} = scene([tree, garland], {load});
+  await decorations.setDate('2026-12-24');
+  assert.deepEqual(seen(), ['tree']);
+  assert.equal(warn.mock.callCount(), 1);
+  broken = false;
+  await decorations.setDate('2026-12-25');
+  assert.deepEqual(seen(), ['garland', 'tree']);
+});
