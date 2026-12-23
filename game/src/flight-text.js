@@ -43,23 +43,33 @@ export function legLength(m) {
 // Without a name the carrier's code is still better than nothing.
 const whose=(m,owner)=>owner.name ?? (m.carrier ? 'Airline '+m.carrier : 'Airline not known');
 
+const leavesIn=days=>days<=0 ? 'Leaves later today' : days===1 ? 'Leaves tomorrow' : 'Leaves in '+days+' days';
+
 // The three lines of an aircraft card. a: aircraftOf(), activity: activityOf(), step: what the stand is doing (null when unknown).
 export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=null}={}) {
   const arrival=a.arrival, departure=a.departure,
     m=arrival && (!departure || ['approaching','landing','taxi-in'].includes(activity.phase)) ? arrival : departure ?? arrival;
   if(!m) {
     const r=a.resident, at=r?.residentStand;
+    // Between two of its flights, days apart.
+    if(r?.visit) {
+      const owner=airlineOf(r,liveryOf);
+      return {number:null,color:owner.color,who:[whose(r,owner),whole(typeOf(r))].filter(Boolean).join(' · '),
+        doing:['Here for several days · stand '+(at.ref??at.id)],next:[leavesIn(r.visit.to-1-Math.floor(seconds/86400))]};
+    }
     return {number:null,color:null,who:[r?.title,whole(typeOf(r))].filter(Boolean).join(' · ') || 'Aircraft',
       doing:[(r?.role==='freighter' ? 'Cargo aircraft' : 'Privately operated')+(at?' · parked at stand '+(at.ref??at.id):' · parked here')],next:['Not a scheduled flight']};
   }
   const owner=airlineOf(m,liveryOf);
   const from=arrival && placeOf(arrival,cities), to=departure && placeOf(departure,cities);
   const stand=standName(m) ?? standName(arrival) ?? standName(departure);
-  const arrived=(tail='')=>arrival ? ['Landed',...place('from',from),' at '+clockTime(arrival.time)+tail] : null;
+  // A stay of days says how long ago it landed.
+  const ago=arrival?.visit ? Math.floor(seconds/86400)-Math.floor((arrival.time+a.offset)/86400) : 0;
+  const arrived=(tail='')=>arrival ? ['Landed',...place('from',from),' at '+clockTime(arrival.time)+(ago===1?' yesterday':ago>1?' '+ago+' days ago':'')+tail] : null;
   const takeoff=departure && legTime(a,departure)-seconds;
   const leaves=departure && ['Takes off in '+countdown(takeoff)+' · runway\u00a0'+departure.end.designator+lateText(departure)];
   const work=stepText(activity.step ?? step);
-  const unknown=['Next flight not in this schedule'], length=departure && legLength(departure);
+  const unknown=[arrival?.visit && !departure ? leavesIn(arrival.visit.nights-ago) : 'Next flight not in this schedule'], length=departure && legLength(departure);
   let doing,next;
   // An aircraft without the leg its phase speaks of is described by where it stands.
   const lacks=['approaching','landing'].includes(activity.phase) ? !arrival : ['pushback','taxi-out','takeoff','climb'].includes(activity.phase) && !departure;
@@ -90,7 +100,7 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
       next=length ? [length] : null;
       break;
     case 'overnight':
-      doing=arrived(' · parked overnight') ?? ['Parked overnight'+(stand?' at '+stand:'')];
+      doing=arrived(' · parked overnight') ?? [(departure?.visit ? 'Here for several days' : 'Parked overnight')+(stand?' · '+stand:'')];
       next=departs(a,activity,seconds,cities) ?? unknown;
       break;
     case 'resident':

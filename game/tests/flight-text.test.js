@@ -159,6 +159,17 @@ test('a night on the stand leaves the next morning, and a resident flies nothing
   assert.equal(aircraftFor({buckets:[[{target:{trip:a.trip,offset:0},start:0,end:60}]]},departure,5),null);
 });
 
+test('a stay of days says since when and until when',()=>{
+  const visit={nights:3,from:0,to:3}, landed={...arrival,visit}, here={arrival:landed,departure:null,offset:-86400,trip:{overnight:true}};
+  assert.deepEqual(card('overnight',10*H,here).slice(1),['Landed from London STN at 14:00 yesterday · parked overnight','Leaves in 2 days']);
+  const away={arrival:null,departure:{...departure,visit},offset:0,trip:{overnight:true}};
+  assert.deepEqual(card('overnight',10*H,away).slice(1),['Here for several days · stand 24','Departs to Milan BGY at 15:00']);
+  const between={arrival:null,departure:null,offset:-86400,resident:{resident:true,visit:{...visit,from:-1,to:2},airline_name:'Test Air',type:'B738',residentStand:{id:'x',ref:'7'}}};
+  assert.deepEqual(card('resident',10*H,between),['Test Air · Boeing 737-800','Here for several days · stand 7','Leaves tomorrow']);
+  const joined={...both,departure:{...departure,visit},arrival:landed,trip:{legs:[1,2],nights:3,overnight:true},offset:-2*86400};
+  assert.deepEqual(card('overnight',10*H,joined).slice(1),['Landed from London STN at 14:00 2 days ago · parked overnight','Departs to Milan BGY at 15:00 tomorrow']);
+});
+
 test('the stand equipment says nothing about an aircraft that sleeps, and the board name wins over the city',()=>{
   const night={arrival,departure:{...departure,time:6*H},trip:{overnight:true},offset:0};
   assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6*H}},{step:'Servicing'})[1],'Landed from London STN at 14:00 · parked overnight');

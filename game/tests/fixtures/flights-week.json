@@ -84,185 +84,4606 @@
   ]
  },
  "flights": [
-  {"weekday": 0, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 415, "direction": "departure", "flight_number": "QD204", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 450, "direction": "departure", "flight_number": "QF206", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1250, "direction": "arrival", "flight_number": "QQ401", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1325, "direction": "arrival", "flight_number": "QS403", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 0, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 415, "direction": "departure", "flight_number": "QD204", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 450, "direction": "departure", "flight_number": "QF206", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1250, "direction": "arrival", "flight_number": "QQ401", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1325, "direction": "arrival", "flight_number": "QS403", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 1, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 415, "direction": "departure", "flight_number": "QD204", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 450, "direction": "departure", "flight_number": "QF206", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1250, "direction": "arrival", "flight_number": "QQ401", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1325, "direction": "arrival", "flight_number": "QS403", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 2, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 415, "direction": "departure", "flight_number": "QD204", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 450, "direction": "departure", "flight_number": "QF206", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1250, "direction": "arrival", "flight_number": "QQ401", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1325, "direction": "arrival", "flight_number": "QS403", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 3, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 415, "direction": "departure", "flight_number": "QD204", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 450, "direction": "departure", "flight_number": "QF206", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1250, "direction": "arrival", "flight_number": "QQ401", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1325, "direction": "arrival", "flight_number": "QS403", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 4, "minute": 1432, "direction": "arrival", "flight_number": "QV500", "airline": "SAS", "type": "A320", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 35, "direction": "departure", "flight_number": "QV501", "airline": "SAS", "type": "A320", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 415, "direction": "departure", "flight_number": "QD204", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 450, "direction": "departure", "flight_number": "QF206", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 5, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 355, "direction": "departure", "flight_number": "QA201", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 370, "direction": "departure", "flight_number": "QB202", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 385, "direction": "departure", "flight_number": "QC203", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 430, "direction": "departure", "flight_number": "QE205", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 520, "direction": "arrival", "flight_number": "QG300", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 565, "direction": "departure", "flight_number": "QG301", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 610, "direction": "arrival", "flight_number": "QH302", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 660, "direction": "departure", "flight_number": "QH303", "airline": "SAS", "type": "A320", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 700, "direction": "arrival", "flight_number": "QJ304", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 745, "direction": "departure", "flight_number": "QJ305", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 790, "direction": "arrival", "flight_number": "QK306", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 820, "direction": "arrival", "flight_number": "QL308", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 830, "direction": "departure", "flight_number": "QK307", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 875, "direction": "departure", "flight_number": "QL309", "airline": "DLH", "type": "A320S", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 905, "direction": "arrival", "flight_number": "QM310", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 950, "direction": "departure", "flight_number": "QM311", "airline": "FIN", "type": "AT76", "other_iata": "ZQB", "other_airport": "ZZQB", "other_position": [2, 53], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1010, "direction": "arrival", "flight_number": "QN312", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1055, "direction": "departure", "flight_number": "QN313", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1195, "direction": "arrival", "flight_number": "QP400", "airline": "BTI", "type": "BCS3", "other_iata": "ZQE", "other_airport": "ZZQE", "other_position": [-2, 49], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1250, "direction": "arrival", "flight_number": "QQ401", "airline": "LOT", "type": "E195", "other_iata": "ZQD", "other_airport": "ZZQD", "other_position": [9, 47], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1290, "direction": "arrival", "flight_number": "QR402", "airline": "WZZ", "type": "A321S", "other_iata": "ZQF", "other_airport": "ZZQF", "other_position": [1, 48], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1325, "direction": "arrival", "flight_number": "QS403", "airline": "DLH", "type": "A320S", "other_iata": "ZQG", "other_airport": "ZZQG", "other_position": [-3, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1370, "direction": "arrival", "flight_number": "QT404", "airline": "BTI", "type": "BCS3", "other_iata": "ZQA", "other_airport": "ZZQA", "other_position": [4, 52], "status": {"type": "Synthetic", "airline": "Synthetic"}},
-  {"weekday": 6, "minute": 1405, "direction": "arrival", "flight_number": "QU405", "airline": "RYR", "type": "B738", "other_iata": "ZQC", "other_airport": "ZZQC", "other_position": [-1, 54], "status": {"type": "Synthetic", "airline": "Synthetic"}}
+  {
+   "weekday": 0,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 415,
+   "direction": "departure",
+   "flight_number": "QD204",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 450,
+   "direction": "departure",
+   "flight_number": "QF206",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1250,
+   "direction": "arrival",
+   "flight_number": "QQ401",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1325,
+   "direction": "arrival",
+   "flight_number": "QS403",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 0,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 415,
+   "direction": "departure",
+   "flight_number": "QD204",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 450,
+   "direction": "departure",
+   "flight_number": "QF206",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 680,
+   "direction": "arrival",
+   "flight_number": "QX511",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 910,
+   "direction": "departure",
+   "flight_number": "QY512",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1250,
+   "direction": "arrival",
+   "flight_number": "QQ401",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1325,
+   "direction": "arrival",
+   "flight_number": "QS403",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 1,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 415,
+   "direction": "departure",
+   "flight_number": "QD204",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 450,
+   "direction": "departure",
+   "flight_number": "QF206",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1250,
+   "direction": "arrival",
+   "flight_number": "QQ401",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1325,
+   "direction": "arrival",
+   "flight_number": "QS403",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 2,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 415,
+   "direction": "departure",
+   "flight_number": "QD204",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 450,
+   "direction": "departure",
+   "flight_number": "QF206",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1250,
+   "direction": "arrival",
+   "flight_number": "QQ401",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1325,
+   "direction": "arrival",
+   "flight_number": "QS403",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 3,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 415,
+   "direction": "departure",
+   "flight_number": "QD204",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 450,
+   "direction": "departure",
+   "flight_number": "QF206",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 680,
+   "direction": "arrival",
+   "flight_number": "QX511",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 910,
+   "direction": "departure",
+   "flight_number": "QY512",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1250,
+   "direction": "arrival",
+   "flight_number": "QQ401",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1325,
+   "direction": "arrival",
+   "flight_number": "QS403",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 4,
+   "minute": 1432,
+   "direction": "arrival",
+   "flight_number": "QV500",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 35,
+   "direction": "departure",
+   "flight_number": "QV501",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 415,
+   "direction": "departure",
+   "flight_number": "QD204",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 450,
+   "direction": "departure",
+   "flight_number": "QF206",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 880,
+   "direction": "arrival",
+   "flight_number": "QZ513",
+   "airline": "TYC",
+   "type": "E190",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 5,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 355,
+   "direction": "departure",
+   "flight_number": "QA201",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 370,
+   "direction": "departure",
+   "flight_number": "QB202",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 385,
+   "direction": "departure",
+   "flight_number": "QC203",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 430,
+   "direction": "departure",
+   "flight_number": "QE205",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 520,
+   "direction": "arrival",
+   "flight_number": "QG300",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 565,
+   "direction": "departure",
+   "flight_number": "QG301",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 585,
+   "direction": "arrival",
+   "flight_number": "QD501",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 610,
+   "direction": "arrival",
+   "flight_number": "QH302",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 660,
+   "direction": "departure",
+   "flight_number": "QH303",
+   "airline": "SAS",
+   "type": "A320",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 700,
+   "direction": "arrival",
+   "flight_number": "QJ304",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 740,
+   "direction": "arrival",
+   "flight_number": "QW503",
+   "airline": "THY",
+   "type": "A321",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Observed",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 745,
+   "direction": "departure",
+   "flight_number": "QJ305",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 790,
+   "direction": "arrival",
+   "flight_number": "QK306",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 820,
+   "direction": "arrival",
+   "flight_number": "QL308",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 830,
+   "direction": "departure",
+   "flight_number": "QK307",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 840,
+   "direction": "arrival",
+   "flight_number": "QA505",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 860,
+   "direction": "arrival",
+   "flight_number": "QC507",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 875,
+   "direction": "departure",
+   "flight_number": "QL309",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 900,
+   "direction": "departure",
+   "flight_number": "QA506",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 905,
+   "direction": "arrival",
+   "flight_number": "QM310",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 920,
+   "direction": "departure",
+   "flight_number": "QW504",
+   "airline": "THY",
+   "type": null,
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 930,
+   "direction": "departure",
+   "flight_number": "QC508",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 940,
+   "direction": "arrival",
+   "flight_number": "QF509",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 950,
+   "direction": "departure",
+   "flight_number": "QM311",
+   "airline": "FIN",
+   "type": "AT76",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 970,
+   "direction": "departure",
+   "flight_number": "QD502",
+   "airline": "NAX",
+   "type": "B738",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1000,
+   "direction": "departure",
+   "flight_number": "QZ514",
+   "airline": "TYC",
+   "type": "E190",
+   "other_iata": "ZQB",
+   "other_airport": "ZZQB",
+   "other_position": [
+    2,
+    53
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1005,
+   "direction": "departure",
+   "flight_number": "QF510",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1010,
+   "direction": "arrival",
+   "flight_number": "QN312",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1055,
+   "direction": "departure",
+   "flight_number": "QN313",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1195,
+   "direction": "arrival",
+   "flight_number": "QP400",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQE",
+   "other_airport": "ZZQE",
+   "other_position": [
+    -2,
+    49
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1250,
+   "direction": "arrival",
+   "flight_number": "QQ401",
+   "airline": "LOT",
+   "type": "E195",
+   "other_iata": "ZQD",
+   "other_airport": "ZZQD",
+   "other_position": [
+    9,
+    47
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1290,
+   "direction": "arrival",
+   "flight_number": "QR402",
+   "airline": "WZZ",
+   "type": "A321S",
+   "other_iata": "ZQF",
+   "other_airport": "ZZQF",
+   "other_position": [
+    1,
+    48
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1325,
+   "direction": "arrival",
+   "flight_number": "QS403",
+   "airline": "DLH",
+   "type": "A320S",
+   "other_iata": "ZQG",
+   "other_airport": "ZZQG",
+   "other_position": [
+    -3,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1370,
+   "direction": "arrival",
+   "flight_number": "QT404",
+   "airline": "BTI",
+   "type": "BCS3",
+   "other_iata": "ZQA",
+   "other_airport": "ZZQA",
+   "other_position": [
+    4,
+    52
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  },
+  {
+   "weekday": 6,
+   "minute": 1405,
+   "direction": "arrival",
+   "flight_number": "QU405",
+   "airline": "RYR",
+   "type": "B738",
+   "other_iata": "ZQC",
+   "other_airport": "ZZQC",
+   "other_position": [
+    -1,
+    54
+   ],
+   "status": {
+    "type": "Synthetic",
+    "airline": "Synthetic"
+   }
+  }
  ]
 }

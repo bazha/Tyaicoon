@@ -60,7 +60,7 @@ export function timelineOf(trip) {
 export function runwayEvents(trip) {
   if (trip.resident) return [];
   const legs = trip.legs ?? [trip.m];
-  return legs.map((m, i) => ({kind: m.direction === 'arrival' ? 'landing' : 'takeoff', at: m.time + (trip.overnight && i ? DAY : 0), movement: m}));
+  return legs.map((m, i) => ({kind: m.direction === 'arrival' ? 'landing' : 'takeoff', at: m.time + (i ? (trip.nights ?? (trip.overnight ? 1 : 0)) * DAY : 0), movement: m}));
 }
 
 // aircraft: {trip, offset}, such as the `target` of a service bucket row or of `service.aircraftOf(movement, seconds)`.

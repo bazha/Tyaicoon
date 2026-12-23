@@ -282,12 +282,12 @@ export function main(args) {
         exit:m.exit?.id??null,exitSpeed:m.exitSpeed??null})),
       assumptions: plan.assumptions };
   });
-  const { nights, residents } = surveyDays(schedule, field, options, dates);
+  const { nights, residents, visits } = surveyDays(schedule, field, options, dates);
   nights.forEach((night, i) => Object.assign(days[i], { overnight: night.overnight, overnightWithoutStand: night.withoutStand }));
-  const report = { version: 1, airport: schedule.airport, residents, days };
+  const report = { version: 1, airport: schedule.airport, residents, visits, days };
   const write = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
   if (flags['--out']) {
-    const payload = JSON.stringify({ schedule, options, residents }) + '\n';
+    const payload = JSON.stringify({ schedule, options, residents, visits }) + '\n';
     const hash = createHash('sha256').update(payload).digest('hex');
     const file = 'flight-day-' + hash.slice(0,16) + '.json';
     const path = join(dirname(flags['--out']),file);

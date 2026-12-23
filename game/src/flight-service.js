@@ -5,8 +5,9 @@ import {createFlightPath,flightSpeedStatus} from './flight-path.js';
 import {createGroundPath} from './flight-ground.js';
 import {flightNetwork} from './flight-frame.js';
 import {linkNights,checkNights,unlinkNight} from './flight-nights.js';
-import {joinDay,parkLone,spreadLone} from './flight-stays.js';
+import {giveWay,joinDay,parkLone,spreadLone} from './flight-stays.js';
 import {chooseResidents,residentTrips,usedStands} from './flight-residents.js';
+import {applyVisits,chooseVisits,joinVisits} from './flight-visits.js';
 
 const day=86400;
 export const bucketSeconds=60;
@@ -216,7 +217,7 @@ function rotations(plan,field,network) {
     const a=legs[i];
     if(!a) continue;
     const m=a.m,b=legs[m.pair];
-    if(m.overnight) { nights.set(m,a); continue; }
+    if(m.overnight || m.visit) { nights.set(m,a); continue; }
     if(b) {
       if(!a.arrival) continue;
       if(!a.m.overflow && !b.m.overflow && a.end<=b.start) {
@@ -255,6 +256,12 @@ function reserveStand(leg) {
   leg.parked=leg.arrival?[leg.ground.end,leg.end]:[leg.start,leg.ground.start];
 }
 
+function leaveLone(leg,side) {
+  if(leg.m.overflow) side.plan.issues.push({kind:leg.m.overflow,sourceIndex:leg.m.sourceIndex,reason:leg.m.standReason});
+  else reserveStand(leg);
+  side.trips.push(leg);
+}
+
 // One trip from yesterday's landing to today's take-off, on the evening's clock.
 function joinNights(pairs,evening,morning,unpairedSeconds) {
   for(const [m,n] of pairs) {
@@ -262,11 +269,7 @@ function joinNights(pairs,evening,morning,unpairedSeconds) {
     evening.nights.delete(m); morning.nights.delete(n);
     if(m.overflow || n.overflow || a.ground.end>=b.ground.start+day) {
       unlinkNight(m,n,unpairedSeconds);
-      for(const [leg,side] of [[a,evening],[b,morning]]) {
-        if(leg.m.overflow) side.plan.issues.push({kind:leg.m.overflow,sourceIndex:leg.m.sourceIndex,reason:leg.m.standReason});
-        else reserveStand(leg);
-        side.trips.push(leg);
-      }
+      leaveLone(a,evening); leaveLone(b,morning);
       continue;
     }
     const change=(a.ground.end+b.ground.start+day)/2;
@@ -343,15 +346,23 @@ export function compileDays(schedule,field,options,dates) {
     return [i,j,pairs];
   });
   for(const [i,j,pairs] of linked) checkNights(pairs,plans[i],plans[j],config);
+  applyVisits(plans,schedule.date?[]:options.visits,field,config);
+  giveWay(plans,options.keep,field,config,Boolean(schedule.date));
   const days=plans.map(plan=>planTrips(plan,field));
   for(const [i,j,pairs] of linked) joinNights(pairs,days[i],days[j],config.unpairedSeconds);
+  joinVisits(days,plans,field,(leg,side)=>{
+    // Without its partner it has the short booking of a lone movement again.
+    const {m}=leg, seconds=config.unpairedSeconds ?? 900;
+    m.occupancy=leg.arrival ? {start:m.time,end:Math.min(day,m.time+seconds)} : {start:Math.max(0,m.time-seconds),end:m.time};
+    leaveLone(leg,side);
+  });
   parkLone(days,Boolean(schedule.date));
   return days.map(({plan,trips})=>({plan,trips}));
 }
 
 // For the build: the nights that follow each date and the resident aircraft, on stands that no covered date uses.
 export function surveyDays(schedule,field,options,dates) {
-  const config={...options,network:field.route?field:null}, used=new Map(), nights=[];
+  const config={...options,network:field.route?field:null}, used=new Map(), nights=[], plans=[];
   const join=(i,evening,morning)=>{
     const pairs=linkNights(evening,morning,field,config);
     checkNights(pairs,evening,morning,config);
@@ -360,9 +371,11 @@ export function surveyDays(schedule,field,options,dates) {
       withoutStand:evening.issues.filter(issue=>issue.kind==='overnight unpaired').length};
   };
   const first=planDay(schedule,field,options,dates[0]);
+  plans.push(first);
   let last=first;
   for(let i=1;i<dates.length;i++) {
     const next=planDay(schedule,field,options,dates[i]);
+    plans.push(next);
     if(next.date===shift(last.date,1)) join(i-1,last,next);
     else { usedStands([last],used); nights[i-1]={date:last.date,overnight:null,withoutStand:null}; }
     last=next;
@@ -371,17 +384,20 @@ export function surveyDays(schedule,field,options,dates) {
   const weekly=dates.length===7 && schedule.flights.every(f=>f.date==null);
   if(schedule.date || weekly) join(dates.length-1,last,first);
   else { usedStands([last],used); nights[dates.length-1]={date:last.date,overnight:null,withoutStand:null}; }
-  return {nights,residents:chooseResidents(field,used)};
+  const visits=weekly && dates.every((date,i)=>!i || date===shift(dates[i-1],1)) ? chooseVisits(plans,field,config) : [];
+  for(const v of visits) used.set(v.stand+'/'+v.type,{stand:field.stands.find(s=>s.id===v.stand),type:v.type});
+  return {nights,visits,residents:chooseResidents(field,used)};
 }
 
 const shift=(date,days)=>new Date(Date.parse(date+'T00:00Z')+days*day*1000).toISOString().slice(0,10);
 
-export function compileService(block,networkBlock,network=null,localDate,elevation=null) {
+// `keep`: lone arrivals that must stay where they are because somebody watches them (flight-stays.js `giveWay`).
+export function compileService(block,networkBlock,network=null,localDate,elevation=null,keep=null) {
   const {schedule,options={}}=block;
   const field=network?.runways?network:{...flightNetwork(networkBlock,schedule.airport),...network};
   if(elevation) field.terrainHeight=elevation;
   const date=options.date??schedule.date??localDate;
-  const config={...options,residentStands:(block.residents??[]).map(r=>r.stand)};
+  const config={...options,residentStands:(block.residents??[]).map(r=>r.stand),visits:block.visits,keep};
   // A dated example loops as one day. Weekly tables use the adjacent weekdays.
   const days=schedule.date?compileDays(schedule,field,config,[date]):compileDays(schedule,field,config,[shift(date,-1),date,shift(date,1)]);
   const [before,current,after]=schedule.date?[days[0],days[0],days[0]]:days;
@@ -399,7 +415,8 @@ export function compileService(block,networkBlock,network=null,localDate,elevati
   }
   // Which flights one aircraft flies is never published: the card says so.
   for(const {plan} of new Set(days)) for(const m of plan.movements)
-    m.partnerNumber=m.pair!==null ? plan.movements[m.pair]?.flight_number??null : m.overnight?.partner.flight_number??null;
+    m.partnerNumber=m.pair!==null ? plan.movements[m.pair]?.flight_number??null : (m.overnight??m.visit)?.partner.flight_number??null;
+  // Neighbouring days hold trips of the same visit: the one of the day in view tells it.
   const residents=residentTrips(block.residents,field,[[before.plan,-day],[current.plan,0],[after.plan,day]]);
   for(const {m} of residents) {
     const key=m.type+'/resident';
@@ -407,6 +424,8 @@ export function compileService(block,networkBlock,network=null,localDate,elevati
     m.aircraftDescriptor=descriptors.get(key);
   }
   const buckets=Array.from({length:day/bucketSeconds},()=>[]), aircraft=[];
+  // A watched aircraft that landed before the compiled days stands on until nobody looks.
+  for(const k of keep?.watched??[]) if(k.trip && k.offset<-day) index([k.trip],k.offset,buckets,aircraft);
   index(current.trips,0,buckets,aircraft);
   index(before.trips,-day,buckets,aircraft);
   index(after.trips,day,buckets,aircraft);

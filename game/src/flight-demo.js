@@ -60,7 +60,7 @@ const network=practiceRouter(airport);
 const weekly=params.get('schedule')==='week', schedule=weekly?week:example, serviceDate=weekly?'2026-06-16':example.date;
 for(const f of schedule.flights) f.other_city??=cities[f.other_airport]??null;
 const options={runway:'18',followMe:'always'};
-const residents=weekly?surveyDays(schedule,{...airport,...network},options,Array.from({length:7},(_,i)=>`2026-06-${15+i}`)).residents:undefined;
+const {residents,visits}=weekly?surveyDays(schedule,{...airport,...network},options,Array.from({length:7},(_,i)=>`2026-06-${15+i}`)):{};
 // The practice field serves every stand with a hand-written service table and sends a follow-me car to every arrival.
 // The floodlight masts along the apron edge go through the object layer, as a scene's do; its mast pools are what the game's tile lighting
 // paints into the ground. This page has no tile lighting, so a stand-in draws them (flight-apron.js).
@@ -88,7 +88,7 @@ const demoClock={live:false,get paused() {return !playing;},localSeconds:()=>sec
   playAt(date,at) { seconds=at; if(!playing) get('play').click(); }};
 const ride=createRide({button:get('ride-button'),controls:rig,camera,getTransit:()=>null,reducedMotion:false,onStart() {}});
 const view=shots&&!params.has('ui') ? null : {controls:rig,follow:ride,parent:get('hud')};
-const layer=createFlightLayer({clock:demoClock,view,scene,block:{schedule,options,residents},date:serviceDate,airfields,profile,network,
+const layer=createFlightLayer({clock:demoClock,view,scene,block:{schedule,options,residents,visits},date:serviceDate,airfields,profile,network,
   serviceTable:service,project:p=>p,objects,carryOn:practiceCarryOn(practiceTaxiGraph(airport))});
 scene.getObjectByName('Scheduled aircraft').castShadow=true;
 const events=view && createNextEventLine({clock:demoClock,camera,controls:rig,parent:view.parent});

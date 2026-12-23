@@ -126,6 +126,8 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     for(const {trip,offset,gone} of service.aircraft ?? []) {
       if(gone || t<trip.start+offset || t>=trip.end+offset) continue;
       const a=aircraftOf(trip,offset);
+      // One stay of days, whichever of its flights this plan knows.
+      if(old.trip.visit) { if(trip.visit===old.trip.visit) return a; continue; }
       if(old.resident || a.resident) {
         if(old.resident && a.resident && old.resident.role===a.resident.role && old.resident.residentStand.id===a.resident.residentStand.id) return a;
         continue;

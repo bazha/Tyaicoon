@@ -7,7 +7,7 @@ import * as T from 'three';
 import {compileService, surveyDays} from '../src/flight-service.js';
 import {checkFlightDay, planFlightDay, standConflict, standHolds, standsCrowd} from '../src/flight-plan.js';
 import {outlineGap, parkedOutline} from '../src/flight-outline.js';
-import {GROUND_S, LONE_MAX_S, READY_S} from '../src/flight-stays.js';
+import {giveWay, joinDay, movementKey, GROUND_S, LONE_MAX_S, STAY_MAX_S, READY_S} from '../src/flight-stays.js';
 import {createFlightLayer, flightDetails} from '../src/flight-layer.js';
 import {practiceRouter} from '../src/flight-apron.js';
 
@@ -110,10 +110,12 @@ test('the same moment looks the same whichever day the clock started from', () =
 test('an aircraft without a partner stands for hours before it is taken away, and is ready an hour ahead', () => {
   const s = compile([flight(1, 600, 'arrival', 'QA1', 'RYR'), flight(1, 900, 'departure', 'QB1', 'BTI')]);
   const a = s.aircraftOf(by(s, 'QA1'), 11 * H).trip, d = s.aircraftOf(by(s, 'QB1'), 14.9 * H).trip;
-  assert.equal(a.end, a.m.time + LONE_MAX_S);
+  assert.equal(a.end, a.m.time + STAY_MAX_S);
   assert.ok(a.leaves - a.m.time >= GROUND_S[0] && a.leaves - a.m.time <= GROUND_S[1]);
-  assert.ok(d.m.time - d.start >= READY_S[0] && d.m.time - d.start <= READY_S[1]);
-  assert.equal(on(s, 12 * H).length, 1);
+  // It may come while nobody looks from half a day ahead, and is due up to an hour ahead.
+  assert.ok(d.m.time - d.due >= READY_S[0] && d.m.time - d.due <= READY_S[1]);
+  assert.equal(d.start, d.m.time - LONE_MAX_S);
+  assert.equal(on(s, 12 * H).length, 2);
   // The only stand: the arrival is there until the next aircraft needs it, no minute longer.
   const tight = structuredClone(airfields);
   tight.airfields[0].stands = tight.airfields[0].stands.slice(0, 1);
@@ -135,6 +137,61 @@ test('the viewer takes a lone arrival away only while nobody looks', () => {
   assert.equal(layer.service.aircraftOf(trip.m, trip.leaves + 3800), null);
   assert.equal(look(apron, trip.leaves - 60), 1, 'and back when the clock goes back');
   layer.dispose();
+});
+
+test('a lone departure comes only while nobody looks, and a page just opened has it', () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(54, 1, .5, 20000), clock = {localSeconds: () => 0, serviceDate: () => dates[1]};
+  const make = () => createFlightLayer({scene, clock, block: {schedule: {...week, flights: [flight(1, 900, 'departure', 'QA1', 'RYR')]}, options}, airfields, network, date: dates[1], profile: {name: 'low'}, atlas: () => new T.Texture()});
+  const look = (layer, at, t) => { camera.position.set(200, 850, 0); camera.up.set(0, 0, -1); camera.lookAt(...at); layer.frame(camera, t, false, dates[1]); return layer.stats().visible; };
+  const apron = [200, 0, 0], sky = [200, 5000, 0], layer = make(), {trip} = layer.service.aircraft.find(a => a.offset === 0);
+  assert.equal(look(layer, apron, trip.start - 60), 0);
+  for (let t = trip.start; t < trip.due; t += 300) assert.equal(look(layer, apron, t), 0, 'not in front of the camera');
+  look(layer, sky, trip.due - 200);
+  assert.equal(look(layer, apron, trip.due - 100), 1);
+  layer.dispose();
+  const opened = make();
+  assert.equal(look(opened, apron, trip.start + 600), 1);
+  opened.dispose();
+});
+
+test('a watched aircraft keeps its stand and the flight that wanted it goes elsewhere', () => {
+  // The timetable asks for the stand on which the lone QA1 waits.
+  const stand = airport.stands[0].id;
+  const flights = [{...flight(1, 600, 'arrival', 'QA1', 'RYR'), stand}, {...flight(1, 900, 'arrival', 'QB1', 'BTI', 'B738'), stand}, flight(1, 950, 'departure', 'QB2', 'BTI', 'B738')];
+  const camera = new T.PerspectiveCamera(54, 1, .5, 20000);
+  let now = 0;
+  const layer = createFlightLayer({scene: new T.Scene(), clock: {localSeconds: () => now, serviceDate: () => dates[1]}, block: {schedule: {...week, flights}, options}, airfields, network, date: dates[1], profile: {name: 'low'}, atlas: () => new T.Texture()});
+  const lone = () => layer.service.aircraft.find(r => r.trip.m?.flight_number === 'QA1' && r.offset === 0), other = () => by(layer.service, 'QB1');
+  const {plan} = layer.service;
+  assert.equal(lone().trip.end, other().time, 'QB1 is planned for the same stand');
+  camera.position.set(200, 850, 0); camera.up.set(0, 0, -1); camera.lookAt(200, 0, 0);
+  for (now = 11 * H; now < 18 * H; now += 60) {
+    layer.frame(camera, now, false, dates[1]);
+    assert.ok(layer.service.aircraftOf(by(layer.service, 'QA1'), now), String(now / H));
+  }
+  assert.notEqual(layer.service.plan, plan, 'planned anew');
+  assert.notEqual(other().stand.id, lone().trip.m.stand.id);
+  assert.deepEqual(layer.service.plan.movements.map(m => m.time), plan.movements.map(m => m.time), 'no runway time changes');
+  layer.dispose();
+});
+
+test('giving way moves both flights of an aircraft that has not come yet and nothing that is here', () => {
+  const cfg = {...options, date: dates[1], network: null}, S = (id, x) => ({...airport.stands[0], id, stop: [x, 0]}), field = {...airport, stands: [S('A', 0), S('B', 80), S('C', 160)]};
+  const plan = joinDay(planFlightDay({...week, flights: [flight(1, 600, 'arrival', 'QA1', 'RYR'), flight(1, 900, 'arrival', 'QB1', 'BTI'), flight(1, 950, 'departure', 'QB2', 'BTI')]}, field, cfg), field, cfg);
+  const row = n => plan.movements.find(m => m.flight_number === n);
+  for (const m of plan.movements) m.stand = field.stands[0];
+  const keep = (present = []) => ({watched: [{date: dates[1], sourceIndex: 0, flight_number: 'QA1', type: row('QA1').type, stand: 'A'}], moves: new Map(), present: new Map(present)});
+  giveWay([plan], keep([[movementKey(dates[1], row('QB1')), 'A'], [movementKey(dates[1], row('QB2')), 'A']]), field, cfg);
+  assert.deepEqual(plan.movements.map(m => m.stand.id), ['A', 'A', 'A']);
+  const k = keep();
+  giveWay([plan], k, field, cfg);
+  assert.equal(row('QA1').stand.id, 'A');
+  assert.ok(row('QB1').stand.id !== 'A' && row('QB1').stand === row('QB2').stand);
+  // A later plan of the same day puts them on the same stand.
+  const to = row('QB1').stand.id;
+  row('QB1').stand = row('QB2').stand = field.stands[0];
+  giveWay([plan], {...k, watched: []}, field, cfg);
+  assert.deepEqual([row('QB1').stand.id, row('QB2').stand.id], [to, to]);
 });
 
 // Every pair of aircraft that stands at the same time, by the drawn outlines and not by the planner's own rule.

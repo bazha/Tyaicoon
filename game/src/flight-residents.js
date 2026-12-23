@@ -61,6 +61,18 @@ export function cleanResidents(rows, field) {
   });
 }
 
+// An aircraft that only stands, nose wheel at the stop.
+export function parkedTrip(m, stand, field, start, end) {
+  const {airframe} = m.aircraftDescriptor, heading = stand.heading_deg * Math.PI / 180, nose = (.5 - airframe.noseGear) * airframe.length;
+  const x = stand.stop[0] - nose * Math.sin(heading), z = stand.stop[1] + nose * Math.cos(heading);
+  const y = stand.elevation_m ?? field.terrainHeight?.(x, z) ?? field.elevation_m ?? 0;
+  return {m, resident: true, start, end, parked: [start, end], sample(t, out) {
+    Object.assign(out, {x, y, z, heading, ground: y, grade: 0, pitch: 0, bank: 0, speed: 0, gear: 1, phase: 'parked',
+      beacon: false, nav: false, landing: false, strobe: false});
+    return m;
+  }};
+}
+
 // One parked trip per resident whose stand nothing books between midnight and midnight. `plans` are [plan, offset] pairs:
 // a changed board can need the stand, and then the resident is away for that day.
 export function residentTrips(rows, field, plans) {
@@ -70,18 +82,11 @@ export function residentTrips(rows, field, plans) {
   for (const row of cleanResidents(rows, field)) {
     const stand = field.stands.find(s => s.id === row.stand);
     if (booked.some(b => standConflict({type: row.type, start: 0, end: DAY}, stand, b))) continue;
-    const aircraftDescriptor = lookupAircraft(row.type, null), {airframe} = aircraftDescriptor;
-    const heading = stand.heading_deg * Math.PI / 180, nose = (.5 - airframe.noseGear) * airframe.length;
-    const x = stand.stop[0] - nose * Math.sin(heading), z = stand.stop[1] + nose * Math.cos(heading);
-    const y = stand.elevation_m ?? field.terrainHeight?.(x, z) ?? field.elevation_m ?? 0;
+    const aircraftDescriptor = lookupAircraft(row.type, null);
     // `stand` stays null: the turnaround equipment serves scheduled aircraft only. `residentStand` says where it is.
     const m = {resident: true, role: row.role, title: titles[row.role], type: row.type, typeStatus: 'Synthetic', status: {type: 'Synthetic'},
       direction: null, airline: null, airline_name: null, flight_number: null, pair: null, stand: null, residentStand: stand, aircraftDescriptor};
-    trips.push({m, resident: true, start: 0, end: DAY, parked: [0, DAY], sample(t, out) {
-      Object.assign(out, {x, y, z, heading, ground: y, grade: 0, pitch: 0, bank: 0, speed: 0, gear: 1, phase: 'parked',
-        beacon: false, nav: false, landing: false, strobe: false});
-      return m;
-    }});
+    trips.push(parkedTrip(m, stand, field, 0, DAY));
   }
   return trips;
 }

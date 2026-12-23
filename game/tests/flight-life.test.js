@@ -9,6 +9,7 @@ import {createFlightLayer} from '../src/flight-layer.js';
 import {planFlightDay} from '../src/flight-plan.js';
 import {flightActivity, timelineOf} from '../src/flight-activity.js';
 import {residentCap, chooseResidents, cleanResidents} from '../src/flight-residents.js';
+import {cleanVisits} from '../src/flight-visits.js';
 import {brandNames, cleanPlaces, placeLookup, plainText} from '../src/flight-places.js';
 import {applyBoard} from '../src/flight-board.js';
 import {occupanciesOf} from '../src/turnaround-layer.js';
@@ -19,7 +20,7 @@ const week = fixture('flights-week'), airfields = fixture('flight-network'), air
 const network = practiceRouter(airport), options = {runway: '18'};
 const dates = Array.from({length: 7}, (_, i) => `2026-06-${15 + i}`);
 const survey = surveyDays(week, {...airport, ...network}, options, dates);
-const block = {schedule: week, options, residents: survey.residents};
+const block = {schedule: week, options, residents: survey.residents, visits: survey.visits};
 const service = (date, b = block) => compileService(b, airfields, network, date);
 const ground = new Set(['parked', 'taxi', 'hold', 'pushback', 'lineup', 'rollout', 'exit', 'takeoff-roll']);
 
@@ -63,8 +64,10 @@ test('a seek gives the pose of continuous play and a second compile the same ser
 test('no movement, runway time or same-day pair changes and no two aircraft share a stand', () => {
   for (const date of dates) {
     const s = service(date), plain = planFlightDay(week, airport, {...options, date, network});
-    const facts = m => [m.sourceIndex, m.time, m.direction, m.pair, m.type, m.runwayOccupancy];
+    const facts = m => [m.sourceIndex, m.time, m.direction];
     assert.deepEqual(s.plan.movements.map(facts), plain.movements.map(facts));
+    // The turnarounds of the plan stay; longer stays only join what it left alone.
+    plain.movements.forEach((m, i) => { if (m.pair !== null) assert.deepEqual([s.plan.movements[i].pair, s.plan.movements[i].type], [m.pair, m.type]); });
     assert.deepEqual(s.plan.issues, []);
     for (let t = 0; t < 86400; t += 300) {
       const parked = present(s, t).filter(r => r.pose.phase === 'parked');
@@ -218,4 +221,46 @@ test('the text rule is that of the harness', () => {
   const rows = fixture('plain-text');
   assert.ok(rows.length > 42);
   for (const [text, shown] of rows) assert.equal(plainText(text), shown, JSON.stringify(text));
+});
+
+test('the practice week shows every kind of stay and a busy afternoon', () => {
+  const tuesday = service(dates[1]), by = (s, n) => s.plan.movements.find(m => m.flight_number === n);
+  assert.equal(by(tuesday, 'QD501').longStay, true);
+  assert.equal(tuesday.plan.movements[by(tuesday, 'QD501').pair].flight_number, 'QD502');
+  assert.deepEqual([by(tuesday, 'QW504').type, by(tuesday, 'QW504').typeAdopted.from], ['A321', 'A320']);
+  for (const n of ['QX511', 'QY512']) assert.ok(by(tuesday, n).stay && by(tuesday, n).pair === null, n);
+  const afternoon = present(tuesday, 14.5 * 3600).filter(r => ['parked', 'taxi', 'hold', 'pushback'].includes(r.pose.phase)).length;
+  assert.ok(afternoon >= 8, String(afternoon));
+  assert.deepEqual(survey.visits.map(v => [v.arrival.flight_number, v.departure.flight_number, v.nights]), [['QZ513', 'QZ514', 1]]);
+});
+
+// A week whose carrier flies in on one day and out days later.
+const days = (from, nights, more = {}) => [{...week.flights[0], weekday: from, minute: 870, direction: 'arrival', flight_number: 'QA1', airline: 'TYC', type: 'E190', ...more},
+  {...week.flights[0], weekday: (from + nights) % 7, minute: 700, direction: 'departure', flight_number: 'QA2', airline: 'TYC', type: 'E190'}];
+test('an aircraft that stays for days is there on every one of them, on one stand', () => {
+  for (const nights of [2, 3, 6]) {
+    const schedule = {...week, flights: days(2, nights)}, {visits} = surveyDays(schedule, {...airport, ...network}, options, dates);
+    assert.deepEqual(visits.map(v => [v.nights, v.type, v.status]), [[nights, 'E190', 'Estimated']]);
+    for (let d = 0; d < 7; d++) for (const minute of [600, 1000]) {
+      const s = service(dates[d], {schedule, options, visits}), after = (d * 1440 + minute - 2 * 1440 - 870 + 7 * 1440) % (7 * 1440);
+      const here = present(s, minute * 60);
+      assert.deepEqual(here.map(r => (r.m.stand ?? r.m.residentStand).id), after < nights * 1440 + 700 - 870 ? [visits[0].stand] : [], `${nights} nights, day ${d}, ${minute}`);
+      assert.ok(s.plan.movements.every(m => !m.stay), 'no lone movement is left');
+    }
+  }
+  // A type that is not its own, a stand that is not there and a day that does not match are refused.
+  const {visits: [v]} = surveyDays({...week, flights: days(2, 2)}, {...airport, ...network}, options, dates);
+  for (const wrong of [{nights: 3}, {nights: 8}, {stand: 'none'}, {airline: 'x'}, {arrival: {...v.arrival, weekday: 9}}])
+    assert.throws(() => cleanVisits([{...v, ...wrong}], airport), /visiting/);
+});
+
+test('a visit is left out where a changed board lacks its flight or needs its stand', () => {
+  const schedule = {...week, flights: days(2, 2)}, {visits} = surveyDays(schedule, {...airport, ...network}, options, dates);
+  // The departure of the second day after is seen from the day before it: the arrival is a lone one then, still on its stand.
+  const without = service(dates[3], {schedule: {...schedule, flights: schedule.flights.slice(0, 1)}, options, visits}), [{trip}] = without.aircraft;
+  assert.ok(without.aircraft.length === 1 && trip.leaves && !trip.visit && !trip.m.visit);
+  const other = {...week.flights[0], weekday: 2, minute: 900, direction: 'arrival', flight_number: 'QB7', airline: 'BTI', type: 'BCS3', stand: visits[0].stand};
+  const needed = service(dates[2], {schedule: {...schedule, flights: [...schedule.flights, other]}, options, visits});
+  assert.equal(needed.plan.movements.find(m => m.flight_number === 'QB7').stand.id, visits[0].stand);
+  assert.ok(!needed.plan.movements.some(m => m.visit));
 });

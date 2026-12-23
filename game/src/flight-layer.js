@@ -8,14 +8,18 @@ import {boardLines} from './flight-board-view.js';
 import {createFlightRefresh} from './flight-refresh.js';
 import {bucketSeconds,compileService} from './flight-service.js';
 import {createFlightUI} from './flight-ui.js';
-import {aircraftOf} from './flight-ui-data.js';
+import {movementKey} from './flight-stays.js';
+import {aircraftOf,nightsOf} from './flight-ui-data.js';
 import {createTurnaroundLayer} from './turnaround-layer.js';
 
 import * as followMeModule from './flight-followme.js';
 
+// How long before a watched aircraft loses its stand the plan is changed for it, and the step of a clock that was set.
+const GIVE_WAY_S=2400, JUMP_S=600;
 const pad=n=>String(n).padStart(2,'0');
 // The card's Details: where each thing on the card comes from, one short sentence each.
 export function flightDetails(m,standStatus=null) {
+  if(m.visit && m.resident) return ['Between two flights of the published timetable that are days apart.','That it is one aircraft, its type and its stand: assumed.'];
   if(m.resident) return [(m.role==='freighter'?'Cargo':'Private')+' flights are not in the timetable.','Its type, colours and stand are simulated.'];
   const arrival=m.direction==='arrival', number=m.flight_number||m.callsign, minute=m.scheduledMinute??m.minute;
   const stand=m.stand && !m.overflow ? 'Stand '+(m.stand.ref??m.stand.id) : null;
@@ -32,7 +36,7 @@ export function flightDetails(m,standStatus=null) {
     'Aircraft type: '+type+(m.visualType && m.visualType!==m.type && !m.typeFallback ? ', drawn as a similar model' : '')+'.',
     ...(standStatus ? ['At the stand: '+standStatus+' (simulated).'] : []),
     (stand ? stand+', path' : 'Parking, path')+' and runway '+m.end.designator+': simulated.',
-    ...(m.partnerNumber ? ['Same aircraft as '+m.partnerNumber+(m.longStay?' after a long stay':m.overnight?' over a night':'')+': assumed.']
+    ...(m.partnerNumber ? ['Same aircraft as '+m.partnerNumber+(m.longStay?' after a long stay':m.overnight?' over a night':m.visit?' after days here':'')+': assumed.']
       : m.stay ? ['Time on the stand: simulated, its '+(arrival?'next':'earlier')+' flight is not in the timetable.'] : [])];
 }
 
@@ -65,7 +69,16 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
   // equipment it replaces, and how to read the scene's coordinates. Without a table there is no turnaround layer.
   serviceTable=null,objects=null,project=null,frame:sceneFrame=null,followMe=followMeModule,carryOn=null}) {
   const capacity=40;
-  let service=compileService(block,airfields,network,date,elevation), activeBlock=block;
+  // The movements of the aircraft in the scene now, by their days.
+  const present=()=>{
+    const keys=new Map(), t=lastSeconds??0;
+    for(const {trip,offset,gone} of service.aircraft) if(!gone && t>=trip.start+offset && t<trip.end+offset)
+      (trip.legs??[trip.m]).forEach((m,i)=>{ if(m.direction) keys.set(movementKey(dayOf((loops() ? 0 : offset)+(i ? nightsOf(trip)*86400 : 0)),m),m.stand?.id); });
+    return keys;
+  };
+  const compile=(from,day)=>compileService(from,airfields,network,day,elevation,
+    kept.length||moves.size ? {watched:kept,moves,present:present()} : null);
+  let kept=[],moves=new Map(),refused=new Set(),service=compile(block,date), activeBlock=block;
   const terminalAt=terminal?.(block.schedule.airport)??null;
   if(terminalAt) service.field.terminal=terminalAt;
   const bodies=mixedBodies(capacity,atlas), fleet=createAircraftLayer({capacity,bodies,lamps:flightLamps,reuseHandles:true});
@@ -106,7 +119,7 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     const next=feed?applyBoard(block,feed,day,now):null;
     if(next) for(const row of next.block.schedule.flights) row.boardInfo.source=boardSource;
     // Keep the current layer if a bad feed cannot produce a complete plan.
-    const candidate=compileService(next?.block??block,airfields,network,day,elevation);
+    const candidate=compile(next?.block??block,day);
     if(next && candidate.plan.dropped.length) throw Error('Incomplete board plan');
     bodies.prepare(candidate.descriptors);
     service=candidate;
@@ -119,32 +132,76 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     redraw?.();
     return board;
   }}) : null;
-  // A lone arrival whose ground time is over leaves its stand while nobody looks at it, never in view (flight-stays.js,
-  // `trip.leaves`). Moving the clock back to before that brings it back. The keys outlive a new plan of the same days.
-  let away=new Set();
+  // An aircraft without a partner flight (flight-stays.js) comes to its stand and leaves it only while nobody looks: a departure
+  // between `trip.start` and its pushback, an arrival after `trip.leaves`, and neither while its card is open. A clock that was
+  // set, or a page just opened, shows the stand as it is by then. The keys outlive a new plan of the same days.
+  let away=new Set(),here=new Set(),late=null,fresh=true,lastSeconds=null,lastDate=null;
   const stayKey=r=>Date.parse(service.plan.date)/1000+r.offset+'/'+(r.trip.m.flight_number??r.trip.m.sourceIndex);
   function keepAway() {
-    const kept=new Set();
-    for(const r of service.aircraft) if(r.trip.leaves!=null && away.has(stayKey(r))) { r.gone=true; kept.add(stayKey(r)); }
-    away=kept;
+    const gone=new Set(),come=new Set();
+    for(const r of service.aircraft) {
+      if(r.trip.leaves!=null && away.has(stayKey(r))) { r.gone=true; gone.add(stayKey(r)); }
+      if(r.trip.due!=null) { if(here.has(stayKey(r))) come.add(stayKey(r)); else r.gone=true; }
+    }
+    away=gone; here=come;
   }
   // `seen`: whether the camera has it in view. True when it is not there.
   function isAway(r,seconds,seen) {
-    if(r.trip.leaves==null) return false;
-    const over=seconds-r.offset>=r.trip.leaves;
-    if(r.gone ? !over : over && !seen && !ui.holds(r.trip)) {
+    const {leaves,due,parked,end}=r.trip;
+    if(leaves==null && due==null) return false;
+    const t=seconds-r.offset;
+    if(due!=null) {
+      if(r.gone && (!seen || fresh || t>=parked[1])) { r.gone=false; here.add(stayKey(r)); }
+      return Boolean(r.gone);
+    }
+    const over=t>=leaves, watched=seen || ui.holds(r.trip);
+    if(r.gone ? !over : over && !watched) {
       r.gone=!r.gone;
       away[r.gone?'add':'delete'](stayKey(r));
     }
+    // Still watched shortly before its stand is needed: the flight that needs it goes to another one.
+    if(!r.gone && watched && end-t<GIVE_WAY_S && !refused.has(stayKey(r)) && !kept.some(k=>k.key===stayKey(r))) late=r;
     return Boolean(r.gone);
   }
+  const dayOf=offset=>new Date(Date.parse(service.plan.date)+offset*1000).toISOString().slice(0,10);
+  const loops=()=>Boolean(activeBlock.schedule.date || activeBlock.options?.date);
+  function keepWatched() {
+    const {trip,offset}=late, {m}=trip;
+    kept.push({key:stayKey(late),date:dayOf(loops() ? 0 : offset),sourceIndex:m.sourceIndex,flight_number:m.flight_number??null,type:m.type,stand:m.stand.id});
+    late=null;
+    const old={service,kept:kept.slice(0,-1),moves:new Map(moves)}, was=present();
+    replan(activeBlock,service.plan.date);
+    // The change is for what has not come yet. If it would shift an aircraft that stands here, the old plan stays.
+    if([...present()].some(([key,stand])=>was.has(key) && was.get(key)!==stand)) {
+      ({service,kept,moves}=old);
+      refused.add(stayKey({trip,offset}));
+      keepAway();
+      ui.rebind();
+    }
+  }
+  // The plan of a day, with those that are watched now where they are. What landed two days ago is in no plan any more: it
+  // goes on in the trip it came with.
+  function replan(from,day) {
+    const by=(Date.parse(service.plan.date)-Date.parse(day))/1000;
+    kept=kept.filter(k=>loops() || service.aircraft.some(r=>!r.gone && r.trip.leaves!=null && stayKey(r)===k.key));
+    if(!loops() && by===-86400) for(const r of service.aircraft) {
+      if(r.gone || r.trip.leaves==null || r.offset+by>=-86400) continue;
+      let k=kept.find(k=>k.key===stayKey(r));
+      if(!k) kept.push(k={key:stayKey(r),date:dayOf(r.offset),sourceIndex:r.trip.m.sourceIndex,flight_number:r.trip.m.flight_number??null,type:r.trip.m.type,stand:r.trip.m.stand.id});
+      k.trip={...r.trip,end:Infinity,parked:[r.trip.parked[0],Infinity]};
+      k.offset=r.offset+by;
+    }
+    service=compile(from,day);
+    if(terminalAt) service.field.terminal=terminalAt;
+    keepAway();
+    prepare();
+    ui.rebind();
+  }
+  keepAway();
   function frame(camera,time,night,localDate) {
     refresh?.sync();
     if(localDate && !block.options?.date && !block.schedule.date && service.plan.date!==localDate) {
-      service=compileService(block,airfields,network,localDate,elevation);
-      keepAway();
-      prepare();
-      ui.rebind();
+      replan(block,localDate);
     }
     if(lastNight!==night) { fleet.setNight(night); lastNight=night; }
     const seconds=((time%86400)+86400)%86400;
@@ -154,6 +211,10 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     const reach=night?24000:18000;
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     setPlanes(planes,vp.elements,Math.max(0,reach-camera.far));
+    // A clock that moved on by itself, or one that was set.
+    const gap=lastSeconds===null ? Infinity : ((seconds-lastSeconds)%86400+86400)%86400;
+    fresh=gap>JUMP_S || lastDate!==null && lastDate!==service.plan.date && seconds>=lastSeconds;
+    lastSeconds=seconds; lastDate=service.plan.date;
     let visible=0;
     for(let i=0;i<candidates.length;i++) {
       const c=candidates[i];
@@ -180,6 +241,7 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
       }
       if(j<capacity) { possible[j]=r; distances[j]=d; visible=Math.min(capacity,visible+1); }
     }
+    if(late) keepWatched();
     let changed=count>0||visible>0;
     if(turnaround && turnaround.frame(camera,seconds,night)) changed=true;
     for(let i=0;i<visible;i++) possible[i].retain=true;

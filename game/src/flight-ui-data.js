@@ -102,7 +102,9 @@ export function aircraftOf(trip,offset=0) {
   return {...legs,trip,offset};
 }
 // The runway time of a leg on the clock. A trip that stays the night starts on one day and leaves on the next (`overnight`).
-export const legTime=(a,m)=>m.time+a.offset+(a.trip?.overnight && m===a.departure ? DAY : 0);
+// How many midnights lie between the two flights of a trip.
+export const nightsOf=trip=>trip?.legs ? trip.nights ?? (trip.overnight ? 1 : 0) : trip?.overnight && !trip.m ? 1 : 0;
+export const legTime=(a,m)=>m.time+a.offset+(m===a.departure ? nightsOf(a.trip)*DAY : 0);
 // The published time of a movement in seconds from the midnight its `time` counts from: what a timetable or a board shows.
 // The runway time `time` is the simulation's. A flight announced for before midnight and flown after it is negative here.
 export const publishedTime=m=>{
