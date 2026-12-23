@@ -241,6 +241,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       paint();
     },
     goLive,
+    // The same instant again, paused or not: what the calendar covers has changed (calendar-areas.js), and with it the next boundary.
+    refresh: paint,
     get railReplay() { return datedReplay; },
     get live() { return live; },
     // For the time control (hud/time-of-day.js): the local time, and the sun of the shown day by local minute.
@@ -278,7 +280,9 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       previous = now;
       // Keep the on-demand viewer idle when the clock is paused.
       // A boundary of the calendar is painted by the tick that reaches it, however many a fast clock passes at once.
-      if (speed && (instant >= nextChange || Math.abs(instant - lastPaint) >= 5000)) paint();
+      // Midnight paints at once: serviceDate() and localSeconds() always name the same day.
+      const local = instant / 1000 + localOffset;
+      if (speed && (instant >= nextChange || Math.abs(instant - lastPaint) >= 5000 || local < 0 || local >= dayMs / 1000)) paint();
     },
   };
 }

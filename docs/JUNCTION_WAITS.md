@@ -47,6 +47,8 @@ A car does not stop on tram tracks and lets the tram pass (`traffic-tracks.js`).
 
 Tracks too close together to stand between are crossed in one go. The same holds for a junction without a light right behind the tracks: the car takes its way through before it goes onto the tracks and keeps it until it is through. After 16 s of waiting the others are held back for up to 10 s so that the junction empties.
 
+A bus follows the same rule for the tracks across its route. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 240 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.
+
 Limits: only trams with `tram` as their mode and streets at ground level count. Where a street runs along the track, cars and trams share it as before. A long tram section cuts a tight curve and can still touch a car that waits in front of it.
 
 ## When they block one another all the same

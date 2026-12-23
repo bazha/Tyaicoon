@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import {createCityCalendar} from '../src/city-calendar.js';
 import {createDecorations, decorationGeometry, standsOn} from '../src/decorations.js';
+import {WAITS_S} from '../src/named-fetch.js';
 import {civilInstant, clockFormatter} from '../src/start-time.js';
 
 const content = {version: 1, models: {
@@ -195,4 +196,171 @@ test('the shadows are drawn again when the calendar puts a group up or away, and
   assert.equal(await shown('2026-12-27T23:59'), 1);
   assert.equal(await shown('2026-12-28T00:00'), 2);
   assert.equal(await shown('2026-12-20T12:00'), 3);
+});
+
+// Groups with a box, a metre to a degree: `x` is where a group stands.
+const boxed = (id, x, days = {}) => ({...tree, id, file: id + '.json', bbox: [x, 0, x, 0], ...days});
+const eye = x => ({x, y: 0, z: 0});
+const tasks = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+const present = ({decorations}) => decorations.stats().filter(row => row.loaded).map(row => row.id);
+const absent = {ok: false, status: 404};
+
+test('the materials of a rule are freed when its last group goes, and the rest when the scene goes', async () => {
+  const rules = {garland: {kind: 'lit', follows: 'lamps', until: '23:00'}};
+  const calendar = {ownLight: id => rules[id] ?? null, nextChange: () => Infinity,
+    ofDecoration: () => ({present: true, lighting: {level: 1, followsLamps: true}})};
+  const {decorations, parent} = scene([tree, garland], {calendar}), freed = [];
+  await decorations.setDate('2026-12-24', 0);
+  for (const object of parent.children) {
+    for (const {material} of object.children) material.addEventListener('dispose', () => freed.push(object.name.split(': ')[1]));
+  }
+  await decorations.setGroups([tree]);
+  assert.deepEqual(freed, ['garland', 'garland', 'garland']);
+  assert.equal(decorations.totals().materials, 3);
+  await decorations.setGroups([tree, garland]);   // a new set, which the scene frees at its end
+  const again = parent.children.find(object => object.name.endsWith('garland'));
+  for (const {material} of again.children) material.addEventListener('dispose', () => freed.push('again'));
+  freed.length = 0;
+  decorations.dispose();
+  assert.deepEqual(freed.sort(), ['again', 'again', 'again', 'tree', 'tree', 'tree']);
+  assert.equal(decorations.totals().materials, 0);
+});
+
+test('a group whose lighting rule changes is built again with the materials of the new one', async () => {
+  let until = '23:00';
+  const calendar = {ownLight: () => ({kind: 'lit', follows: 'lamps', until}), nextChange: () => Infinity,
+    ofDecoration: () => ({present: true, lighting: {level: 1, followsLamps: true}})};
+  const {decorations, parent, seen} = scene([garland], {calendar});
+  await decorations.setDate('2026-12-24', 0);
+  const [before] = parent.children, freed = new Set();
+  for (const {geometry, material} of before.children) for (const part of [geometry, material]) part.addEventListener('dispose', () => freed.add(part));
+  until = '22:00';
+  await decorations.setGroups([garland]);
+  assert.deepEqual([seen(), parent.children.length, freed.size], [['garland'], 1, 6]);
+  assert.ok(parent.children[0].children.every(({material}) => !freed.has(material)));
+});
+
+test('two groups at the limit do not take turns', async () => {
+  const town = scene([boxed('west', 0), boxed('east', 1000)], {groupReach: 5000, limit: 1});
+  await town.decorations.setDate('2026-12-24');
+  const at = async x => { await town.decorations.update(eye(x)); return town.seen(); };
+  assert.deepEqual(await at(480), ['west']);
+  assert.deepEqual(await at(540), ['west']);   // the other one is nearer now, but not by enough
+  assert.deepEqual(await at(600), ['east']);
+  assert.deepEqual(await at(540), ['east']);
+  assert.deepEqual(await at(400), ['west']);
+});
+
+test('a group comes at the reach and leaves at 1.25 times that, and the shadows are drawn again both times', async () => {
+  let turned = 0;
+  const town = scene([boxed('west', 0)], {groupReach: 1000, changed: () => { turned++; }});
+  await town.decorations.setDate('2026-12-24');
+  const at = async x => { await town.decorations.update(eye(x)); return [present(town).length, turned]; };
+  assert.deepEqual(await at(1100), [0, 0]);
+  assert.deepEqual(await at(990), [1, 1]);
+  assert.deepEqual(await at(1240), [1, 1]);
+  assert.deepEqual(await at(1300), [0, 2]);
+  assert.deepEqual(await at(1100), [0, 2]);
+});
+
+test('a group that stands goes before a nearer one that is loaded and does not', async () => {
+  const town = scene([boxed('eve', 0, {from: '12-24', to: '12-24'}), boxed('feast', 300, {from: '12-24', to: '12-26'})], {groupReach: 5000, limit: 1});
+  await town.decorations.update(eye(0));
+  await town.decorations.setDate('2026-12-24');
+  assert.deepEqual(town.seen(), ['eve']);
+  await town.decorations.setDate('2026-12-25');
+  assert.deepEqual(town.seen(), ['feast']);
+});
+
+test('a group in reach keeps its place while its file loads, whatever the date', async () => {
+  let arrive;
+  const asked = [], town = scene([boxed('west', 0)], {groupReach: 1000, load: url => { asked.push(url); return new Promise(resolve => { arrive = () => resolve(answer); }); }});
+  town.decorations.update(eye(0));
+  const loading = town.decorations.setDate('2026-12-24');
+  town.decorations.setDate('2027-03-01');
+  arrive();
+  await loading;
+  assert.deepEqual([present(town), town.seen()], [['west'], []]);
+  await town.decorations.setDate('2026-12-24');
+  assert.deepEqual([town.seen(), asked.length], [['west'], 1]);
+});
+
+test('a missing file is not asked for again once its days are over or the camera has left', async () => {
+  for (const leave of [({decorations}) => decorations.setDate('2027-03-01'), ({decorations}) => decorations.update(eye(9000))]) {
+    let asks = 0;
+    const town = scene([boxed('west', 0)], {groupReach: 1000, load: async () => { asks++; return absent; }, wait: async () => { leave(town); }});
+    town.decorations.update(eye(0));
+    await town.decorations.setDate('2026-12-24');
+    assert.equal(asks, 1);
+  }
+});
+
+test('a group that failed is asked for again when the camera comes back, on the same date', async t => {
+  t.mock.method(console, 'warn', () => {});
+  let missing = true;
+  const town = scene([boxed('west', 0)], {groupReach: 1000, load: async () => missing ? absent : answer, wait: async () => {}});
+  await town.decorations.setDate('2026-12-24');
+  await town.decorations.update(eye(0));
+  missing = false;
+  await town.decorations.update(eye(100));
+  assert.deepEqual(town.seen(), []);
+  await town.decorations.update(eye(9000));
+  await town.decorations.update(eye(0));
+  assert.deepEqual(town.seen(), ['west']);
+});
+
+test('groups whose files fail take no place from the others, not while they are asked for again either', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const missing = new Set(['g0.json', 'g1.json']), groups = [0, 1, 2, 3].map(i => boxed('g' + i, 100 * i));
+  let held = null;
+  const load = async url => {
+    const file = url.pathname.split('/').pop();
+    if (held && missing.has(file)) await held;
+    return missing.has(file) ? absent : answer;
+  };
+  const town = scene(groups, {groupReach: 5000, limit: 2, load, wait: async () => {}});
+  town.decorations.update(eye(0));
+  await town.decorations.setDate('2026-12-24');
+  assert.deepEqual(town.seen(), ['g2', 'g3'], 'the camera need not move for it');
+
+  // The next date asks again. The two that are there stay until a nearer one is in.
+  let answerNow;
+  held = new Promise(resolve => { answerNow = resolve; });
+  const asking = town.decorations.setDate('2026-12-25');
+  await tasks();
+  assert.deepEqual(town.decorations.stats().map(row => [row.loading, row.visible]), [[true, false], [true, false], [false, true], [false, true]]);
+  missing.delete('g0.json');
+  answerNow();
+  await asking;
+  assert.deepEqual(town.seen(), ['g0', 'g2']);
+  assert.equal(town.parent.children.length, 2);
+});
+
+test('of the groups that failed the next one is asked for when the nearest fails again', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const missing = new Set(['g0.json', 'g1.json']);
+  const town = scene([0, 1, 2].map(i => boxed('g' + i, 100 * i)), {groupReach: 5000, limit: 1, wait: async () => {},
+    load: async url => missing.has(url.pathname.split('/').pop()) ? absent : answer});
+  town.decorations.update(eye(0));
+  await town.decorations.setDate('2026-12-24');
+  assert.deepEqual(town.seen(), ['g2']);
+  missing.delete('g1.json');
+  await town.decorations.setDate('2026-12-25');
+  assert.deepEqual([town.seen(), present(town)], [['g1'], ['g1']]);
+});
+
+test('a file that fails after the scene is gone draws nothing', async t => {
+  t.mock.method(console, 'warn', () => {});
+  let fail, turned = 0, asks = 0;
+  const last = new Promise(resolve => { fail = () => resolve(absent); });
+  const town = scene([boxed('west', 0), boxed('east', 100)], {groupReach: 1000, changed: () => { turned++; }, wait: async () => {},
+    load: async url => url.pathname.endsWith('east.json') ? answer : asks++ < WAITS_S.length ? absent : last});
+  town.decorations.update(eye(0));
+  const loading = town.decorations.setDate('2026-12-24');
+  await tasks();
+  assert.deepEqual([turned, asks], [1, 1 + WAITS_S.length]);
+  town.decorations.dispose();
+  fail();
+  await loading;
+  assert.equal(turned, 1);
 });

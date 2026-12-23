@@ -30,7 +30,7 @@ test('a clock seek traverses both halves of a turn and one parked pose',()=>{
   assert.deepEqual(p,first);
   trip.sample(40700,p);
   assert.equal(p.phase,'final');
-  assert.match(flightDetails(m).join(' '),/QA101.*BCS3.*To ZZQA.*12:15.*Modelled/);
+  assert.match(flightDetails(m).join(' '),/^Schedule: published timetable, QA101 at 12:15\..*Aircraft type: .*Stand .*, path and runway .*: simulated\./);
 });
 
 test('same minute bank, midnight clearance and true offline weekly source slots',()=>{
@@ -162,6 +162,6 @@ test('aircraft details distinguish predicted and confirmed delays from modelled 
     const lines=flightDetails({...m,boardInfo:{...info,kind}}).join(' ');
     assert.ok(lines.includes('Scheduled 23:55 local · '+label+' 02-03 00:12 · 17 min late'));
     assert.match(lines,/Test airport · Status updated 23:50/);
-    assert.ok(lines.includes('Modelled'));
+    assert.ok(lines.includes(': simulated.'));
   }
 });

@@ -74,8 +74,9 @@ import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
 import {createCalendarGates} from './calendar-gates.js';
-import {createCityCalendar} from './city-calendar.js';
+import {START_WAIT_S, createCalendarAreas} from './calendar-areas.js';
 import {createDecorations} from './decorations.js';
+import {appendSource, createAreaCredits, sourceNode} from './map-credits.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
 import {onWeatherChange} from './weather.js';
@@ -356,25 +357,13 @@ function createRenderer() {
 clearSelection.addEventListener('click', () => selectMesh(null));
 window.addEventListener('keydown', event => { if (event.key === 'Escape') selectMesh(null); });
 
-function sourceNode(value) {
-  const name = typeof value === 'string' ? value : value?.name ?? value?.id ?? value?.url;
-  const link = typeof value === 'object' && value?.url ? value.url : name;
-  if (typeof link === 'string' && /^https?:\/\//i.test(link)) {
-    const anchor = document.createElement('a');
-    anchor.href = link;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.textContent = name;
-    return anchor;
-  }
-  return document.createTextNode(name ?? 'Unavailable');
-}
 // The default point of a point weather provider (snow-report.js): the centre of the scene's box.
 function sceneCentre(data) {
   const [west, south, east, north] = data.bbox ?? [];
   return Number.isFinite(west + south + east + north) ? {lat: (south + north) / 2, lon: (west + east) / 2} : null;
 }
 
+// Returns the sources it has credited.
 function creditsFor(data) {
   const credits = element('credits');
   const mapCredits = element('map-credits');
@@ -395,27 +384,8 @@ function creditsFor(data) {
     if (existing) sources[sources.indexOf(existing)] = {...existing, name: imagery.name};
     else sources.push({...imagery, url});
   }
-  for (const source of sources) {
-    if (/openstreetmap/i.test(`${source.name} ${source.url}`)) {
-      for (const target of [credits, mapCredits]) {
-        if (target.querySelector('a[href="https://www.openstreetmap.org/copyright"]')) continue;
-        target.append(sourceNode({name:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'}));
-      }
-      continue;
-    }
-    if (source.status === 'Synthetic' && !element('map-credits').textContent)
-      mapCredits.textContent = 'Fictional district · ' + citySettings.title;
-    const line = document.createElement('p');
-    line.append(sourceNode(source));
-    if (source.attribution) line.append(` · ${source.attribution}`);
-    if (source.license) line.append(' · ', sourceNode({name: source.license, url: source.license_url}));
-    credits.append(line);
-    if (source.map_credit) {
-      const mapCredits = element('map-credits');
-      mapCredits.append(' · ', sourceNode({name: source.map_credit, url: source.url}));
-      if (source.license_url) mapCredits.append(' (', sourceNode({name: source.license, url: source.license_url}), ')');
-    }
-  }
+  for (const source of sources) appendSource(source, {credits, mapCredits, title: citySettings.title});
+  return sources;
 }
 // What the city calendar decides for fountains and boats (calendar-gates.js), for the inspector.
 let calendarGates = null;
@@ -742,20 +712,6 @@ async function loadViewer(data, baseUrl) {
   // read: the early base frame, the page behind it and the viewer before the clock starts are lit with it, not
   // with a fixed noon. Survey mode keeps its flat research background until the clock paints.
   const firstLight = startLight(clockData);
-  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
-  const calendarWith = calendar => createCityCalendar({calendar, decorations: data.decorations, formatter: firstLight.formatter});
-  let calendar = null;
-  if (firstLight && (data.calendar || data.decorations?.length)) {
-    try { calendar = calendarWith(data.calendar); }
-    catch (error) {
-      console.warn('City calendar unavailable', error);
-      calendar = calendarWith(null);
-    }
-  }
-  // The fountains and boats that follow an entry of it.
-  const gates = calendar ? createCalendarGates(calendar) : null;
-  gates?.update(firstLight.instant);
-  calendarGates = gates;
   const showDate = followSeasons(params, data.experience?.seasons ?? citySettings.seasons);
   showDate(firstLight?.date);
   const opening = surveyMode ? null : firstLight;
@@ -1141,6 +1097,18 @@ async function loadViewer(data, baseUrl) {
   const resize = new ResizeObserver(resizeCanvas);
   resize.observe(viewport);
   const lighting = streaming.v1Scene ? buildStreetLighting(streaming.v1Scene,model,scene) : streaming.lighting;
+  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
+  // A city joined from districts has a file for each, loaded while the camera is near (calendar-areas.js).
+  const calendarAreas = data.calendar_areas ?? [], dressed = Boolean(data.decorations?.length || calendarAreas.length);
+  let areaCredits = null;   // the sources of the districts in reach, once those of the manifest stand
+  const calendar = firstLight && (data.calendar || dressed) ? createCalendarAreas({areas: calendarAreas,
+    inline: data.calendar || data.decorations?.length ? {calendar: data.calendar, decorations: data.decorations} : null,
+    baseUrl, formatter: firstLight.formatter, project: streaming.sceneFrame.project, reach: profile.decorationMetres, keep: profile.calendarAreas,
+    onChange: () => { decorations?.setGroups(calendar.groups()); areaCredits?.show(calendar.sources()); clock?.refresh(); }}) : null;
+  // The fountains and boats that follow an entry of it.
+  const gates = calendar ? createCalendarGates(calendar) : null;
+  gates?.update(firstLight.instant);
+  calendarGates = gates;
   // Water and fountains (water-setup.js): `aquatic.water` and `aquatic.fountains` once built.
   const aquatic = setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton, gates});
   // The first frame waits for the provisional water (the next lines run after it).
@@ -1210,9 +1178,14 @@ async function loadViewer(data, baseUrl) {
   }
   streaming.onVisualChange(render);
   // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
-  const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
-    project: streaming.sceneFrame.project, calendar, changed: () => { cascades.invalidate('all'); render(); }}) : null;
+  const decorations = dressed ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
+    project: streaming.sceneFrame.project, calendar, groupReach: profile.decorationMetres, limit: profile.decorationGroups,
+    changed: () => { cascades.invalidate('all'); render(); }, drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
   const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar,gates);
+  const followCalendar = () => {
+    decorations?.update(camera.position);   // first: the groups of a district that comes into reach are measured from here
+    calendar?.update(camera.position);
+  };
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
@@ -1242,16 +1215,31 @@ async function loadViewer(data, baseUrl) {
   let fleetPreview, scheduled, displayBodies=[];
   // Aircraft and paint are optional. A scene without a timetable requests no flight modules.
   let flights=null,flightError=null,journey=null;
+  // One quiet line about the next arrival or departure at the airport or station in view (next-event.js). Nothing is loaded
+  // or run for a city with neither.
+  let nextEvents=null;
+  const airportView = !surveyMode && params.get('hud') !== '0';
+  async function addPlace(place) {
+    if(!place || !clock || !airportView) return;
+    const [{createNextEventLine}]=await Promise.all([import('./next-event.js'),import('./flight-card.css')]);
+    if(discarded) return;
+    (nextEvents??=createNextEventLine({clock,camera,controls,parent:element('hud')})).add(place);
+  }
+  addPlace(rail?.place);
   function disableFlights(error) {
     flightError=String(error?.message??error);
     console.warn('Flight layer unavailable:',flightError);
+    nextEvents?.remove(flights?.ui.place);
     flights?.dispose();
     flights=null;
   }
   if (clock && data.flight_day && data.airfield_network) {
     import('./flight-entry.js').then(async ({loadFlightLayer})=>{
       const layer=await loadFlightLayer({scene,block:data.flight_day,baseUrl,airfields:data.airfield_network,
-        clock,redraw:render,showBoard:!surveyMode && params.get('hud')!=='0',
+        clock,redraw:render,
+        view:airportView ? {controls,follow:ride,parent:element('hud'),
+          inside:(x,z)=>{ const b=experience.bounds; return x>=b.minX && x<=b.maxX && z>=b.minZ && z<=b.maxZ; }} : null,
+        terminal:airport=>{ const at=citySettings.airportArrivals?.[airport]?.lookAt; return Array.isArray(at) ? model.project(at) : null; },
         boardUrl:import.meta.env?.VITE_FLIGHT_BOARD_URL,boardAirport:import.meta.env?.VITE_FLIGHT_BOARD_AIRPORT,
         boardSource:import.meta.env?.VITE_FLIGHT_BOARD_SOURCE,
         frame:streaming.sceneFrame,datum:data.terrain?.datum_m,elevation:model.elevation,profile,date:clock.serviceDate(),
@@ -1259,6 +1247,8 @@ async function loadViewer(data, baseUrl) {
         serviceTable:data.airfield_objects?.service??null,objects:streaming.airfieldObjects});
       if(discarded) { layer.dispose(); return; }
       flights=layer;
+      layer.ui.setTravel(()=>journey?.offer(layer.airport)??null);
+      addPlace(layer.ui.place);
       render();
     }).catch(disableFlights);
   }
@@ -1278,10 +1268,14 @@ async function loadViewer(data, baseUrl) {
     railCorridor?.dispose();
     levelCrossings?.dispose();
     journey?.dispose();
+    nextEvents?.dispose();
+    nextEvents=null;
     flights?.dispose();
     operatingTraffic?.dispose?.();
     base?.stopWorker();
     nearGround?.stopWorkers();
+    decorations?.dispose();
+    calendar?.dispose();
     releasePickBVH();
     streaming.builder.dispose();
     streaming.manager.dispose();
@@ -1420,6 +1414,7 @@ async function loadViewer(data, baseUrl) {
     const openingShot=window.__postcard?.player;
     try {
       openingShot?.before(camera,massing);
+      decorations?.follow(camera);
       if (perf && !yard) perf.render(scene,camera);
       else renderer.render(yard ?? scene,camera);
     } finally { openingShot?.after(camera); }
@@ -1474,6 +1469,7 @@ async function loadViewer(data, baseUrl) {
     refreshMoving(time);
     perf?.tick(time);
     journey?.paint(time,sunVector.y<0);
+    nextEvents?.frame(time);
     controls.update();
     const movingView = cameraMoved && !perfFlags.shots && !yard;
     if (measureMotion) motion.frame(time, cameraMoved && !document.hidden && !introRun?.active());
@@ -1522,6 +1518,7 @@ async function loadViewer(data, baseUrl) {
       } else streaming.frame(camera, controls.target, loadRadius(), surveyMode ? null : controls.flightGoal());
       base?.frame(camera, camera.position.distanceTo(controls.target), {target: controls.target});
       nearGround?.update(camera.position);
+      followCalendar();
       massing?.frame(camera, controls.target);
       introRun?.frame();
       sky?.update(scene.background, sunVector);
@@ -1741,7 +1738,7 @@ async function loadViewer(data, baseUrl) {
   // ?hud=0 leaves the interface out (comparisons and budgets): the city alone, as the HUD finds it.
   if (!surveyMode && params.get('hud') !== '0') {
     hud = createHud({data, params, element, controls, camera, canvas: renderer.domElement, model, streaming, clock, graphics, motion,
-      goTo: goToPlace, sceneUrl, requestRender: () => render(), reducedMotion: reducedMotion || perfFlags.shots || perfFlags.bench});
+      areaSources: () => areaCredits?.sources() ?? [], goTo: goToPlace, sceneUrl, requestRender: () => render(), reducedMotion: reducedMotion || perfFlags.shots || perfFlags.bench});
     // The weather button and panel, only for a city with a weather report (experience.weather.report, docs/WEATHER.md).
     const centre = sceneCentre(data);
     if (reportSettings(data.experience, centre)) {
@@ -2275,6 +2272,11 @@ async function loadViewer(data, baseUrl) {
     }
     // Empty space: the ground, something unnamed, nothing at all.
     if (!chosen || chosen.ground || !chosen.type) {
+      if (flights) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const point = controls.groundAt(rect.left + (1 + position.x) * rect.width / 2, rect.top + (1 - position.y) * rect.height / 2);
+        if (point && !point.clamped && flights.ui.pickField(point.x, point.z)) { if (selectedFeature) selectMesh(null); return; }
+      }
       if (journey?.pick(position,renderer.domElement)) return;
       if (selectedFeature) selectMesh(null);
       return;
@@ -2291,7 +2293,14 @@ async function loadViewer(data, baseUrl) {
       }
     }
     selectCandidate(chosen);
+    if (flights && chosen.type === 'building') flights.ui.pickTerminal(chosen.hit.point.x, chosen.hit.point.z, chosen.feature?.properties, footprintOf(chosen.feature));
     goalsApi?.complete('select');
+  }
+  // The outer rings of a building in scene metres.
+  function footprintOf(feature) {
+    const {type, coordinates} = feature?.geometry ?? {};
+    const rings = type === 'Polygon' ? [coordinates[0]] : type === 'MultiPolygon' ? coordinates.map(part => part[0]) : [];
+    return rings.flat().map(point => model.project(point));
   }
   function selectCandidate(chosen, returnCard) {
     const record = chosen.moving?.read() ?? null, feature = record ?? chosen.feature;
@@ -2668,7 +2677,8 @@ async function loadViewer(data, baseUrl) {
   if (travel) Promise.all([travel,firstPlayable]).then(([setup])=>{
     if (!setup || discarded) return;
     journey=setup.install({scene,camera,controls,frame:streaming.sceneFrame,model,
-      select:()=>selectMesh(null),reducedMotion,redraw:render});
+      select:()=>{ selectMesh(null); flights?.ui.close(); },reducedMotion,redraw:render,
+      scheduled:airport=>airportView && flights?.airport===airport});
     journey.arrive();
     render();
   }).catch(error=>console.warn('Airport unavailable',error)).finally(revealCity);
@@ -2796,7 +2806,11 @@ async function loadViewer(data, baseUrl) {
     note.textContent = 'River and bridge elevations are modeled.';
     element('credits').append(note);
   }
-  creditsFor(data);
+  const credited = creditsFor(data);
+  if (calendar && calendarAreas.length) {
+    areaCredits = createAreaCredits({credits: element('credits'), mapCredits: element('map-credits'), title: citySettings.title, sources: credited});
+    areaCredits.show(calendar.sources());
+  }
   resizeCanvas();
   if (deferFleet) {
     await firstPlayable;
@@ -2837,11 +2851,17 @@ async function loadViewer(data, baseUrl) {
     render();
   }
   fleetPending = false;
+  if (calendarAreas.length) followCalendar();   // asked for now, so that the waits below are not added to its own
   loadStep('Loading the tiles in view');
   await settleView({keepMoved: true});
   await waterInstalled;
   loadStep('Loading advertising');
   await streaming.advertising.ready();
+  if (calendarAreas.length) {
+    loadStep('Loading the city calendar');
+    followCalendar();
+    await calendar?.settled(START_WAIT_S);
+  }
   loadStep('Compiling shaders');
   await firstCompile;
   // Tree impostors (docs/MUNICIPAL.md): their GPU bake finishes before ready; screenshots
@@ -2921,8 +2941,10 @@ async function loadViewer(data, baseUrl) {
     // Decorations of some days of the year: which groups are loaded, visible and lit, and their draw calls (decorations.js).
     decorations: () => decorations?.stats() ?? [],
     // The city calendar at the instant shown: presence, light, opening and running shows of every entry (city-calendar.js).
+    // In a city joined from districts only of those in reach, with `counts`: none of them may grow with the city but `index`.
     calendar: () => calendar && clock ? {instant: clock.instant, date: clock.date(), time: clock.time(), lamps: clock.lamps,
-      nextChange: calendar.nextChange(clock.instant), entries: calendar.snapshot(clock.instant, clock.lamps)} : null,
+      nextChange: calendar.nextChange(clock.instant), entries: calendar.snapshot(clock.instant, clock.lamps),
+      ...(calendarAreas.length && {counts: {...calendar.stats(), decorations: decorations?.totals() ?? null}})} : null,
     loadSteps: () => loadSteps.map(entry => ({...entry})),
     // Where a stop's marker belongs on the screen (CSS px, page coordinates): over its own shelter or sign, whatever stands in front of it.
     stopAnchor: id => {

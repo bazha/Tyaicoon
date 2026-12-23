@@ -656,13 +656,40 @@ Trees, garlands and other things that a place puts up for some days of the year 
 
 - Each group has its own days, also beside another group in the same square. `from` and `to` are both included and use the city's local date. `MM-DD` comes back every year and may cross New Year. `YYYY-MM-DD` is one edition. Use the same form for both.
 - A model is in metres, `[east, north, up]`. It has `solids` (`color`, `vertices`, triangular `faces`), `tubes` (`color`, `radius_m`, `path`), `bulbs` (`color`, `size_m`, `at` with a list of points) and `pools` of light on the ground (`color`, `radius_m`, `strength`, `at` with one point). `glow` makes a solid or a tube shine at night. A pool is a flat disc, so leave it out on a slope or beside a wall.
-- A site puts a `model` `at` a longitude and latitude inside the area, turned clockwise by `turn_deg`. It stands on the measured ground, or on the paving where the point lies in a mapped square. `standing_m` raises it. The pavement of a street is drawn about 0.6 m above the ground.
+- A site puts a `model` `at` a longitude and latitude inside the area, turned clockwise by `turn_deg`. It stands on the ground as the game draws it, with the finer [height patch](FIELDWORK.md#2-measure-the-ground-and-roofs) where the area has one, or on the paving where the point lies in a mapped square. `standing_m` raises it. The pavement of a street is drawn about 0.6 m above the ground.
 - A string hangs along its `path` of posts at `height_m`, with `sag_m` between two posts and a bulb `every_m`. Draw the posts as sites.
-- `source` is optional and joins the credits of the scene.
+- `source` is optional and joins the credits of the scene. In a city joined from districts it travels in the [file of its district](SCENES.md#calendar-areas).
 
 The build refuses unknown keys, days that are not in the calendar and places outside the area. It writes one small `decorations-*.json` per group. The game asks for that file on the first day shown that belongs to the group, and never outside its days. By day the objects stand unlit. They light up with the street lamps, and the lamp switch turns them off too. The date of the city clock decides, so `season=` changes the leaves and the snow and leaves the decorations alone. A visible group costs one draw by day and at most three at night.
 
-This works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read the setting yet.
+A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the decorations of all of them. Name the file in the profile of each district, not in that of the city. There the game loads only the groups near the camera, within a distance that depends on the device, so decorations farther away are not drawn. In a district opened on its own they are drawn at any distance.
+
+### Lights on homes
+
+A group may have `homes`: strings of lights along the roofs of ordinary homes, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
+
+```json
+{
+  "id": "homes", "from": "12-06", "to": "01-06",
+  "homes": {
+    "seed": "alder", "share": 0.4,
+    "things": {"eaves": 5, "gable": 3, "outline": 1},
+    "palettes": {"warm": 9, "amber": 3, "mixed": 3},
+    "neighbourhoods": [{"polygon": [[25.0, 54.0], [25.01, 54.0], [25.01, 54.01], [25.0, 54.01]], "share": 0.7, "palettes": {"mixed": 1}}],
+    "without": ["building-osm-way-12"]
+  }
+}
+```
+
+- `share` of the homes have lights, from 0 to 1. A larger share adds homes and keeps the others.
+- `things` and `palettes` are weights, and a name left out is not used. `eaves` and `gable` are on the side of the nearest road, and `outline` goes around the roof. A home whose roof has no room for one takes the next. Palettes: `warm`, `amber`, `cool` and `mixed`.
+- `neighbourhoods` change `share`, `things` or `palettes` inside a `polygon`. Where two overlap, the first one counts.
+- `without` lists the ids of buildings to leave out. The build stops if one is no longer there, so that a changed id does not bring the lights back. A building with a new id gets a new choice.
+- Only buildings with the use `residential` and a pitched roof take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone.
+
+The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws each at once. How near is `festiveHomeMetres` of the device profile (`device-profile.js`): 2,000 m on `high`, 900 m on `low` and 600 m on `minimal`. A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) does not carry them yet, and its build stops at a group with `homes`.
+
+To give the strings a light of their own, name the group as the `decoration` of an entry in the [city calendar](#city-calendar). With `"lit": "evening"` from the example there they go out at 23:00 while the street lamps stay on. The strings stand in the days of the group, as every decoration does.
 
 ### City calendar
 
@@ -708,8 +735,8 @@ An entry is one installation or activity. Only its `id` is required. Several ent
   - `fountains` takes the `id` of the [fountains file](#choose-the-builders-for-your-place).
   - `boats` takes the `hydroId` of a route: `water-route-<id>` for a drawn [water service](WATER.md#4-add-a-seasonal-passenger-route-when-supported), the `route_id` for a GTFS one.
 
-  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A fountain or boat that no entry names appears only in the summer preview, as before.
-- **Sources.** A rule or an entry may have a `source`, as a decoration group does: `name` and, if known, `url`, `license`, `date` and `status`. It joins the credits of the scene once, also when several rules repeat it. The calendar in the scene keeps only the `status`, so that the game can tell hours somebody published from hours you guessed. Use the [usual four words](SCENES.md#district-features): `Observed`, `Derived`, `Estimated` or `Synthetic`. Without a source, `status` may stand alone.
+  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A fountain or boat that no entry names appears only in the summer preview, as before. In a [joined city](MUNICIPAL.md#decorations-and-calendars-of-the-districts) this does not work yet: there only the summer preview decides.
+- **Sources.** A rule or an entry may have a `source`, as a decoration group does: `name` and, if known, `url`, `license`, `date` and `status`. It joins the credits of the scene once, also when several rules repeat it. In a joined city it travels in the [file of its district](SCENES.md#calendar-areas). The calendar in the scene keeps only the `status`, so that the game can tell hours somebody published from hours you guessed. Use the [usual four words](SCENES.md#district-features): `Observed`, `Derived`, `Estimated` or `Synthetic`. Without a source, `status` may stand alone.
 
 Fountains that run from May to September, 09:00 to 22:00, with `warm-months` a `stands` rule and `jets` a `performs` rule whose show has those `hours`:
 
@@ -725,7 +752,7 @@ The calendar travels inside `scene.json` and holds no geometry. Only the instant
 
 [Lantern Fairground](../examples/fairground/calendar.json) is a small fictional example. Its stalls stay from 1 December 2026 to 6 January 2027, with a garland until 23:00, short hours on 24 December and a day off on the 25th. The hall has a projection over New Year and a lantern show on the Saturdays from 1 December to 6 January and on 13 December, every year. All of it is marked `Synthetic`. Four lanterns beside them come back every winter. Run `./city play fairground`, open the game with `?date=2026-12-24&time=22:59`, then with `time=23:00`: the garland goes out and the lanterns stay lit. The shows exist only as a schedule, so nothing is drawn on the hall.
 
-Like the decorations, the calendar works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read `calendar_file` yet. The whole calendar is part of the scene file, so keep it to the entries a visitor can meet.
+A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the calendars of all of them, each named as `calendar_file` in the profile of its district. Two districts may use the same IDs. In a district opened on its own the whole calendar is part of the scene file, so keep it to the entries a visitor can meet.
 
 ## Check open water
 

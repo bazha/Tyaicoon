@@ -12,6 +12,7 @@ import {laneSequenceState} from './transit-lane-path-v2.js';
 import {transitFootprints} from './transit-footprints.js';
 import {sampleLane} from './traffic-network.js';
 import {laneOccupancy} from './traffic-transit-occupancy.js';
+import {busCrossings,busTrackHold} from './traffic-tracks.js';
 
 // The follow index is made here when `follow` (options for createTransitFollow) is given, so that inside the bubble a
 // car stopped ahead on the vehicle's lane is its leader too, under a separate queue budget (buses do not sail through
@@ -21,17 +22,51 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
   const stands = laneSequences && index.follow
     ? terminalWindows(index.data, index.follow.layovers, laneSequences) : null;
   if(index.follow)index.follow.options.laneSequences=laneSequences;
+  function readCars(t){
+    if (fieldTime === t) return;
+    field = collisionIndex();
+    for (const c of carsOf()) {
+      const pose = privateBody(c, c.m, t);
+      pose.car = c; pose.speed = c.speed;
+      field.add(pose);
+    }
+    fieldTime = t;
+  }
+  // Tram tracks before a bus (traffic-tracks.js). The other transit is where it was drawn last, so a seek, which
+  // replays without it, does not wait here.
+  const crossings = new Map();
+  let around = null;
+  if (index.follow) index.follow.options.trackHold = (e, metre, t) => {
+    const tracks = net.tracks, own = states.get(e.trip[0]);
+    if (!tracks || tracks.trams.has(e.trip[0]) || !own?.footprints.length || Math.abs(t - sampleTime) > 2) return null;
+    const shape = String(index.data.patterns[e.trip[4]].shape), path = laneSequences?.pathFor(shape, e.shape);
+    const at = path?.xyAt ?? (m => pointAlong(e.shape, m, index.follow.options.side));
+    if (crossings.tracks !== tracks) { crossings.clear(); crossings.tracks = tracks; }
+    if (!crossings.has(shape)) crossings.set(shape, busCrossings(tracks, net.project, {at, length: e.shape.at(-1)[2], level: m => {
+      const lane = path?.pathAt(m).lane;
+      return !lane || !(lane.bridge || lane.tunnel || lane.layer);
+    }}));
+    if (around?.states !== states) {
+      around = {states, bodies: collisionIndex(), trams: []};
+      for (const s of states.values()) {
+        for (const body of s.footprints) around.bodies.add(body);
+        if (s.footprints.length && tracks.trams.has(s.trip[0])) around.trams.push({shape: String(index.data.patterns[s.trip[4]].shape),
+          metre: s.st.meter, length: s.spec.length ?? 30, speed: s.st.speed ?? 0, held: (s.st.lagMetres ?? 0) > 1});
+      }
+    }
+    readCars(t);
+    return busTrackHold({metre, length: e.length, speed: own.st.speed ?? 0, goal: e.metre}, {
+      crossings: crossings.get(shape), trams: around.trams, gap: index.follow.options.gap,
+      poseAt(m, length) {
+        const xy = at(Math.min(m, e.shape.at(-1)[2])), [x, z] = net.project(xy);
+        return {x, z, dx: Math.cos(xy[2]), dz: -Math.sin(xy[2]), length, width: 2.2};
+      },
+      obstacles: box => [...field.nearby(box), ...[...around.bodies.nearby(box)].filter(b => b.id !== e.trip[0])],
+    });
+  };
   if (carsLead && index.follow) index.follow.options.carBudget = carBudget;
   if (carsLead && index.follow) index.follow.options.externalAhead = (e, t, from = e.metre, approach) => {
-    if (fieldTime !== t) {
-      field = collisionIndex();
-      for (const c of carsOf()) {
-        const pose = privateBody(c, c.m, t);
-        pose.car = c;
-        field.add(pose);
-      }
-      fieldTime = t;
-    }
+    readCars(t);
     const path = laneSequences?.pathFor(String(index.data.patterns[e.trip[4]].shape),e.shape);
     const at = approach ?? path?.xyAt ?? (m => pointAlong(e.shape,m,index.follow.options.side));
     const [x,z] = net.project(at(from));

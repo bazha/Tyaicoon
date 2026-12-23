@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import {createCalendarAreas} from '../src/calendar-areas.js';
 import {createCalendarGates} from '../src/calendar-gates.js';
 import {createCityCalendar} from '../src/city-calendar.js';
 import {installFountains} from '../src/fountains.js';
@@ -15,7 +16,7 @@ const rules = {
   season: {kind: 'stands', from: '05-01', to: '09-30'},
   jets: {kind: 'performs', shows: [{id: 'jets', hours: {weekly: daily(['09:00', '22:00'])}}]},
 };
-const gatesOf = (...entries) => createCalendarGates(createCityCalendar({calendar: {version: 1, rules, entries}, formatter}));
+const gatesOf = (...entries) => createCalendarGates(createCalendarAreas({inline: {calendar: {version: 1, rules, entries}}, formatter}));
 const model = {project: ([x, y]) => [x * 100, y * 100], elevation: () => 0};
 
 test('a gate follows its entry; a thing that no entry names has none', () => {
@@ -39,8 +40,15 @@ test('a gate follows its entry; a thing that no entry names has none', () => {
   assert.deepEqual([water.on, pools.on, ferry.on], [false, false, false]);
 });
 
+test('water in a city joined from districts has no gate yet', () => {
+  const areas = createCalendarAreas({areas: [{id: 'port', bbox: [0, 0, 1, 1], file: 'port.json'}], formatter, project: point => point, baseUrl: 'http://127.0.0.1/'});
+  const gates = createCalendarGates(areas);
+  gates.update(at('2026-07-01T12:00'));
+  assert.equal(gates.of('fountains', 'basin'), null);
+});
+
 test('a malformed list is refused when the calendar is created', () => {
-  assert.throws(() => gatesOf({id: 'water', fountains: 'basin'}), /water has no valid fountains/);
+  assert.throws(() => createCityCalendar({calendar: {version: 1, rules, entries: [{id: 'water', fountains: 'basin'}]}, formatter}), /water has no valid fountains/);
 });
 
 const feature = (id, properties = {}) => ({type: 'Feature', id, properties: {kind: 'fountain', structure: 'fountain-basin', ...properties},

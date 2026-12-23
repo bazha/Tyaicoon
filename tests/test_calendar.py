@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from test_cli import CityCommands
 
 from deploy.pack_scene import pack_scene
-from harness.calendar import WEEKDAYS, check_bindings, compile_calendar, schedule
+from harness.calendar import WEEKDAYS, check_bindings, compile_calendar, furnish, schedule
 from harness.context import ROOT
 
 SCENE = {"clock": {"date": "2026-12-24", "timeZone": "Europe/Stockholm"}, "decorations": [
@@ -326,6 +326,13 @@ class CalendarTests(unittest.TestCase):
         with self.refused("fountains is given, but the scene has none"):
             check(fountains="all")
 
+    def test_a_district_without_either_file_asks_nothing_of_its_context(self):
+        # A host city may build through its own context. One with no decorations and no calendar must not need to know of them.
+        scene = {"buildings": {"features": []}}
+        furnish(SimpleNamespace(), {"id": "plain"}, scene, None)
+        self.assertEqual(scene, {"buildings": {"features": []}})
+
+
 
 class CalendarBuildTests(CityCommands):
     def project(self, name, **changes):
@@ -401,6 +408,18 @@ class CalendarBuildTests(CityCommands):
         document["entries"][0]["boats"] = ["gone"]
         (folder / "calendar.json").write_text(json.dumps(document))
         self.assertIn("'gone'", self.build(folder / "area.json", success=False))
+
+    def test_lights_on_homes_can_have_a_light_of_their_own(self):
+        project = self.project("harbor", calendar_file="calendar.json")
+        (project / "calendar.json").write_text(json.dumps(calendar(dict(evening=dict(kind="lit", follows="lamps", until="23:00")),
+                                                                   dict(id="strings", decoration="homes", lit="evening"))))
+        self.build(project / "area.json")
+        scene = json.loads((self.output / "harbor/scene.json").read_text())
+        [entry] = scene["calendar"]["entries"]
+        self.assertEqual((entry["decoration"], entry["lit"]), ("homes", "evening"))
+        self.assertEqual(scene["calendar"]["rules"][entry["stands"]], {"kind": "stands", "from": "12-06", "to": "01-06"})
+        self.assertTrue(next(row for row in scene["decorations"] if row["id"] == "homes")["parts"])
+        self.cli("verify", self.output / "harbor")
 
     def test_a_mistake_in_the_file_stops_the_build(self):
         folder = self.project("orchard", calendar_file="calendar.json")

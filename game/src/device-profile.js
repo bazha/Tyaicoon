@@ -50,9 +50,15 @@ export const PROFILES = Object.freeze({
     // camera every road tick (40 ms). main.js.
     idleFrames: Object.freeze({afterMs: 1500, nearMetres: 300, nearMs: 50, farMs: 100}),
     leanTiles: false,                 // drop CPU copies only Survey reads (height-mode colours)
+    festiveHomeMetres: 2000,          // lights on homes nearer than this are loaded and drawn, in season (festive-homes.js)
     airfieldLights: 12000,            // airfield lights drawn at most, one draw call whatever the airfield (airfield-lights.js)
     airfieldObjects: 3000,            // airfield object instances drawn at most: tower, masts, bridges, fence, then ground vehicles last (airfield-objects.js)
     airfieldMastPools: 24,            // floodlight masts that also light the ground at night (airfield-objects.js)
+    // Decorations and calendars of a city joined from districts (calendar-areas.js, decorations.js). First guesses, not yet
+    // measured on a phone. A scene of one district has no boxes and is not limited by them.
+    decorationMetres: 3000,           // districts and groups of decorations nearer than this are loaded; they leave at 1.25 times this
+    decorationGroups: 48,             // groups of decorations built at most, nearest first
+    calendarAreas: 12,                // districts whose calendar stays parsed, those in reach first
     traffic: true,                    // road traffic simulation and vehicles
     transit: true,                    // scheduled public transport
     trafficCheckpointMb: 16,          // rewind checkpoints of the lane simulation, by their measured cost (REPORT.md 21, 25)
@@ -101,9 +107,13 @@ export const PROFILES = Object.freeze({
     vehicleFarCapacity: 256,
     transitNearCapacity: 10,
     leanTiles: true,
+    festiveHomeMetres: 900,
     airfieldLights: 4000,
     airfieldObjects: 1200,
     airfieldMastPools: 8,
+    decorationMetres: 1500,
+    decorationGroups: 16,
+    calendarAreas: 6,
     traffic: true,
     transit: true,
     trafficCheckpointMb: 4,
@@ -147,9 +157,13 @@ export const PROFILES = Object.freeze({
     vehicleFarCapacity: 128,
     transitNearCapacity: 6,
     leanTiles: true,
+    festiveHomeMetres: 600,
     airfieldLights: 1500,
     airfieldObjects: 400,
     airfieldMastPools: 4,
+    decorationMetres: 1000,
+    decorationGroups: 8,
+    calendarAreas: 4,
     traffic: false,
     transit: false,
     massing: Object.freeze({pixelTarget: 24, radiusMin: 3000, radiusPerDistance: 3, workers: 1, inFlight: 2, hazeCap: 0.6}),

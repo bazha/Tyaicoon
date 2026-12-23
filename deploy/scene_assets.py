@@ -163,18 +163,72 @@ def pack_folder(folder, archive):
     return archive
 
 
+def names_content(ref, prefix):
+    """Whether a reference has a SHA-256 and a file name that holds it."""
+    digest = ref.get("sha256") if isinstance(ref, dict) else None
+    return (isinstance(digest, str) and bool(re.fullmatch(r"[a-f0-9]{64}", digest))
+            and ref.get("file") == f"{prefix}-{digest[:16]}.json")
+
+
 def decoration_references(scene):
-    """The files of the decoration groups (harness/decorations.py), whose names hold their content."""
+    """The files of the decoration groups and of their parts (harness/decorations.py), whose names hold their content."""
+    def check(ref, sound):
+        if not names_content(ref, "decorations") or not sound(ref):
+            raise ValueError("Invalid decoration reference")
+        return ref
+
     groups = scene.get("decorations", [])
     if not isinstance(groups, list):
         raise ValueError("Invalid decorations")
-    for ref in groups:
-        digest = ref.get("sha256") if isinstance(ref, dict) else None
-        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
-                or ref.get("file") != f"decorations-{digest[:16]}.json"
-                or not all(isinstance(ref.get(key), str) for key in ("id", "from", "to"))):
-            raise ValueError("Invalid decoration reference")
-    return groups
+    groups = [check(ref, lambda ref: isinstance(ref.get("parts", []), list)
+                    and all(isinstance(ref.get(key), str) for key in ("id", "from", "to"))) for ref in groups]
+    return groups + [check(part, lambda part: isinstance(part.get("at"), list)) for ref in groups for part in ref.get("parts", [])]
+
+
+def read_named(folder, ref):
+    """The bytes of a referenced file, checked against its SHA-256."""
+    path = Path(folder) / ref["file"]
+    if path.is_symlink():
+        raise ValueError(f"Refusing a linked file: {ref['file']}")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
+        raise ValueError(f"Checksum mismatch: {ref['file']}")
+    return raw
+
+
+def read_calendar_areas(folder, scene):
+    """[(row of the manifest, content of its file)] of a city joined from districts (harness/calendar_areas.py). The files of
+    the areas and those of their decoration groups, which only an area names, are checked."""
+    refs = scene.get("calendar_areas", [])
+    if not isinstance(refs, list):
+        raise ValueError("Invalid calendar areas")
+    if refs and folder is None:
+        raise ValueError("The files of calendar areas are only known with the folder of the scene")
+    areas = []
+    for ref in refs:
+        if (not names_content(ref, "calendar-area") or type(ref.get("bytes")) is not int
+                or not isinstance(ref.get("id"), str) or not ref["id"] or "/" in ref["id"]):
+            raise ValueError("Invalid calendar area reference")
+        raw = read_named(folder, ref)
+        if len(raw) != ref["bytes"]:
+            raise ValueError(f"Size mismatch: {ref['file']}")
+        area = json.loads(raw)
+        if (not isinstance(area, dict) or type(area.get("version")) is not int or area["version"] != 1
+                or area.get("id") != ref["id"] or "decorations" not in area):
+            raise ValueError(f"Invalid calendar area: {ref['file']}")
+        records = area.get("sources", [{"name": "none"}])      # left out when there are none
+        if not isinstance(records, list) or not records or any(
+                not isinstance(row, dict) or not isinstance(row.get("name"), str) or not row["name"] for row in records):
+            raise ValueError(f"Invalid sources of a calendar area: {ref['file']}")
+        for group in decoration_references(area):
+            read_named(folder, group)
+        areas.append((ref, area))
+    return areas
+
+
+def calendar_area_files(folder, scene):
+    """The names of all files that the calendar areas of a scene need."""
+    return {row["file"] for ref, area in read_calendar_areas(folder, scene) for row in (ref, *decoration_references(area))}
 
 
 def flight_day_reference(scene):

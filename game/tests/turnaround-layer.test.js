@@ -498,7 +498,7 @@ test('flight layer: the stand status line, stats and the beacon before pushback'
   layer.dispose(); plain.dispose();
   // the departure's red beacon comes on BEACON_LEAD_S before the pushback and is off during the turnaround
   const o = occupanciesOf(compiled, 'S1')[0], pose = {};
-  assert.ok(flightDetails(o.departure, 'stairs docked').some(line => line === 'At the stand: stairs docked (simulated)'));
+  assert.ok(flightDetails(o.departure, 'stairs docked').some(line => line === 'At the stand: stairs docked (simulated).'));
   assert.ok(!flightDetails(o.departure).some(line => line.startsWith('At the stand')));
   const beacon = t => { o.target.trip.sample(t - o.target.offset, pose); return pose.beacon; };
   assert.equal(beacon(o.start + 5), false);

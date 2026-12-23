@@ -30,6 +30,7 @@ import {arrivalReservation,bodyFootprints,transitRig,limitTransitAdvances,reserv
 const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 export const LANE_OFFSET = 1.75;
+const TRACKS_APART = 3;  // metres between the middles of two tracks on which trams pass each other
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
@@ -192,6 +193,15 @@ export function createTransitFollow(index, options = {}) {
       best = q; at = m;
     }
     return at;
+  }
+
+  // Whether two trams stay on tracks of their own for this step: nowhere under them, nor where they go now, do the tracks
+  // come near each other. The straight boxes of two long trams that meet on a bend touch all the same, and they would
+  // wait for each other for good.
+  function ownTracks(a, b) {
+    if (!a.track || !b.track) return false;
+    const other = b.track();
+    return a.track().every(p => other.every(q => Math.hypot(p.x - q.x, p.z - q.z) > TRACKS_APART));
   }
 
   // Through roads at terminals: a slot box (centreline position, length, a bus width plus margin) is "on a through
@@ -506,7 +516,7 @@ export function createTransitFollow(index, options = {}) {
   const events = [], hiddenByHub = new Map();
   let previousShown = new Map();
   const actual = new Map();           // trip id -> shown metre at the last tick
-  const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, catchUpMs: 0, catchUpSlices: 0, hiddenWhy: {}};
+  const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, trackHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, catchUpMs: 0, catchUpSlices: 0, hiddenWhy: {}};
 
   // A tick is a generator that yields when the slice's deadline passes (sliced across frames, see advance); run to
   // the end at once it is the same computation, so the result does not depend on the slicing.
@@ -899,6 +909,16 @@ export function createTransitFollow(index, options = {}) {
         stats.crossingHolds++;
       }
     }
+    // A bus stays in front of tram tracks until it can cross them (traffic-tracks.js), as long as a queue may hold it.
+    if (o.trackHold) for (const e of entries) {
+      if (performance.now() > deadline) yield;
+      const was = actual.get(e.trip[0]);
+      if (e.kind !== 'move' || !was || e.metre <= was.metre) continue;
+      const stop = o.trackHold(e, was.metre, t);
+      if (stop == null || stop >= e.metre) continue;
+      const metre = Math.max(stop, was.metre, index.state(e.trip, t - o.carBudget)?.meter ?? -Infinity);
+      if (metre < e.metre) { e.metre = metre; stats.trackHolds++; }
+    }
     // Positions on the centreline (for leaders) and a grid.
     const grid = new Map(), cellOf = (x, z) => Math.floor(x / o.cell) + ',' + Math.floor(z / o.cell);
     for (const e of entries) { e.pos = place(e.shape, e.metre);
@@ -1074,6 +1094,16 @@ export function createTransitFollow(index, options = {}) {
         const recover=e.kind==='move' && !prior ? 'start' :
           e.kind==='drive' && prior && prior.kind==='slot' ? 'drive' : null;
         return {id:e.trip[0],length:e.length,from,to:e.metre,recover,
+          passes(n){return ownTracks(this,n);},
+          track:e.trip[2]==='tram' && e.kind==='move' && !path ? function(){
+            if(this.under)return this.under;
+            this.under=[];
+            const end=e.shape.at(-1)[2],last=Math.min(end,e.metre+e.length/2);
+            for(let m=Math.max(0,from-e.length/2);;m=Math.min(last,m+2)){
+              this.under.push(this.position(m));
+              if(m>=last)return this.under;
+            }
+          } : null,
           minimum:recover==='start'?
             Math.max(firstMetre(e.trip),index.state(e.trip,t-o.carBudget)?.meter??0,e.metre-3*o.maxStep):from,
           position:m=>{const xy=at(m),[x,z]=xz(xy[0],xy[1]);return {x,z};},

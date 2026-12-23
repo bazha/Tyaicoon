@@ -2,11 +2,16 @@
 import {flightAirframe, flightSpeeds, flightTypeKnown, flightTakeoffSpeeds, arrivalFinalSeconds} from './flight-speeds.js';
 import {createFlightPath} from './flight-path.js';
 import {lineupRoute} from './flight-taxi-motion.js';
+import {placeLookup, brandNames} from './flight-places.js';
+import {carrierLookup, designatorOf} from './airline-designators.js';
+import {PARKED_CLEARANCE_M, hasPose, outlineGap, parkedOutline} from './flight-outline.js';
 
 // All event times are in local seconds. The 60 s lower bound is for this
 // simulation; measured model occupancy can impose a longer separation.
 const DAY = 86400, HOUR = 3600, minimumInterval = 60, runwayClearance = 1;
 const defaults = { intervalSeconds: 90, unpairedSeconds: 900 };
+// The longest stay within one day that still joins an arrival to a later departure of its carrier (flight-stays.js).
+export const LONG_STAY_S = 8*HOUR;
 const turnaroundMinutes = {A:[25,40], B:[25,55], C:[30,75], D:[35,80], E:[45,90], F:[55,90]};
 const runwayFloor = {A:400, B:750, C:1200, D:1550, E:2100, F:2500};
 // Match the path's distance knots so the maximum of the linear timing
@@ -72,7 +77,7 @@ function bearing(from, to) {
   return Math.abs(x) + Math.abs(y) < 1e-12 ? null : (Math.atan2(y, x) / rad + 360) % 360;
 }
 
-function sizeClass(type) {
+export function sizeClass(type) {
   const span = wingspan(type);
   return span < 15 ? 'A' : span < 24 ? 'B' : span < 36 ? 'C' :
     span < 52 ? 'D' : span < 65 ? 'E' : 'F';
@@ -119,16 +124,18 @@ function selectEnd(airport, schedule, cfg, date) {
   const hold = cfg.network?.holdFor?.(chosen.runway.id,chosen.end.designator)
     ?? airport.holds.filter(matches).sort((a,b)=>Number(Boolean(b.full_length))-Number(Boolean(a.full_length))
       || (a.distance_m??0)-(b.distance_m??0) || compareText(a.id,b.id))[0];
-  const exits = airport.exits.filter(matches)
-    .filter(e => (cfg.network?.exitsFor ? e.usable === true : e.usable !== false)
-      && finite(e.distance_m) && e.distance_m > 0)
-    .sort((a,b)=>a.distance_m-b.distance_m || compareText(a.id,b.id));
-  return { ...chosen, hold, exits, reason };
+  return { ...chosen, hold, exits:exitsOf(airport,cfg,chosen.runway,chosen.end), reason };
 }
+const exitsOf = (airport,cfg,runway,end) => airport.exits.filter(e => e.runway === runway.id && e.end === end.designator)
+  .filter(e => (cfg.network?.exitsFor ? e.usable === true : e.usable !== false)
+    && finite(e.distance_m) && e.distance_m > 0)
+  .sort((a,b)=>a.distance_m-b.distance_m || compareText(a.id,b.id));
 
 function inputRows(schedule, ctx, duplicates) {
   const { date, weekday, cfg } = ctx;
   const anonymous=new Set(duplicates.map(d=>d.sourceIndex));
+  const places=placeLookup(schedule.places), brands=brandNames(cfg.brands);
+  const carriers=carrierLookup(schedule.flights,cfg.brands??{},cfg.designators??{});
   const rows=[], dropped=[];
   schedule.flights.forEach((f, index) => {
     // A repeated identity is ambiguous. Retain the hour's demand without
@@ -139,7 +146,11 @@ function inputRows(schedule, ctx, duplicates) {
     if (!isServiceDay(f,date,weekday)) return;
     if (!hasValidTime(f)) { reject('Invalid flight time or direction'); return; }
     const label=f.airline_name;
-    const airline = f.airline ?? (label && Object.hasOwn(cfg.brands??{},label)?cfg.brands[label]:null);
+    // Without an airline the flight number says whose flight it is. A designator nobody can name still tells which flights
+    // belong to one carrier.
+    const designator=f.unassigned_service ? null : designatorOf(f.flight_number), numbered=carriers(designator);
+    const branded=f.airline ?? (label && Object.hasOwn(cfg.brands??{},label)?cfg.brands[label]:null);
+    const airline=branded ?? (f.unassigned_service ? null : numbered?.[0]) ?? null;
     const status={...f.status};
     if(!f.airline && airline) status.airline='Estimated';
     const fleet = cfg.fleets?.[airline];
@@ -157,9 +168,16 @@ function inputRows(schedule, ctx, duplicates) {
     const other = f.other_airport ?? (f.direction === 'arrival' ? f.origin : f.destination) ?? null;
     const pos = f.other_position ?? cfg.airports?.[other] ?? null;
     const origin = schedule.position ?? cfg.position;
+    const place=f.unassigned_service?null:places(f.other_iata,other);
+    // The published label wins. A code alone gets a name only where one label maps to it.
+    const airlineName=label ?? brands.get(airline) ?? (branded ? null : numbered?.[1]) ?? null;
+    if(!label && airlineName) status.airline_name=branded ? 'Derived' : 'Estimated';
     rows.push({
-      ...f, status,airline, type, other_airport: other, other_position: validPosition(pos) ? pos : null,
-      otherBearing: bearing(origin, pos), scheduledMinute: f.minute,
+      ...f, status,airline, carrier: airline ?? designator, carrierByNumber: !branded && Boolean(airline ?? designator),
+      airline_name: airlineName, type, other_airport: other,
+      other_city: place?.city ?? null, other_country: place?.country ?? null, other_name: place?.name ?? null,
+      other_label: place?.label ?? null, other_country_code: place?.countryCode ?? null, other_position: validPosition(pos) ? pos : null,
+      otherBearing: bearing(origin, pos), otherKm: distanceKm(origin, pos), scheduledMinute: f.minute,
       scheduledTime: f.minute * 60, sourceIndex: index,
       sizeClass: sizeClass(type),
       typeStatus, typeReason, typeFallback:!known,
@@ -171,6 +189,9 @@ function inputRows(schedule, ctx, duplicates) {
   return {rows,dropped};
 }
 
+// The same number twice within this time is one flight listed twice. Further apart it is two: a flight of the evening before
+// that came after midnight and today's own, or a carrier that flies the number again later in the day.
+export const REPEAT_MIN = 180;
 function duplicateServices(schedule, date, weekday) {
   const sources=schedule.flights.map((flight,index)=>({flight,index}))
     .filter(({flight})=>isServiceDay(flight,date,weekday) && hasValidTime(flight) && serviceKey(flight))
@@ -178,10 +199,11 @@ function duplicateServices(schedule, date, weekday) {
       || compareText(flightKey(a.flight),flightKey(b.flight)) || a.index-b.index);
   const kept=new Map(), duplicates=[];
   for (const {flight,index} of sources) {
-    const key=serviceKey(flight);
-    if (kept.has(key)) duplicates.push({
-      sourceIndex:index, keptSourceIndex:kept.get(key), flightNumber:flight.flight_number??null,
-      reason:'Same service and direction already scheduled on this date'
+    const key=serviceKey(flight), last=kept.get(key);
+    if (last!==undefined && flight.minute-schedule.flights[last].minute>=REPEAT_MIN) { kept.set(key,index); continue; }
+    if (last!==undefined) duplicates.push({
+      sourceIndex:index, keptSourceIndex:last, flightNumber:flight.flight_number??null,
+      reason:'Same service and direction already scheduled within three hours'
     });
     else kept.set(key,index);
   }
@@ -214,44 +236,74 @@ function relativeTiming(row, airport, cfg) {
   return {start:-20,end:((row.takeoffSpeeds??speeds).rotation-4.5)/2+2,approach:null};
 }
 
+// What the runway asks of an aircraft type: {exit, exitSpeed} of a landing, {takeoffSpeeds?} of a take-off, or
+// {reason, code} when the type cannot use it.
+function fitRunway(r, {runway,end,hold,exits}, line) {
+  const speeds=flightSpeeds(r.type);
+  if (!speeds) return {reason:'Aircraft requires a separate helipad model',code:'helipad'};
+  const length=finite(runway.length_m) ? runway.length_m-(end.displaced_m??0) : null;
+  if (finite(length) && length<runwayFloor[r.sizeClass]) return {reason:'Runway too short for size class',code:'runway length'};
+  if (r.direction==='arrival') {
+    // A nominal 1.5 m/s² deceleration distinguishes aircraft still fast
+    // enough for a rapid exit. Up to 2.5 m/s² is available when needed.
+    for (const exit of exits) {
+      const touch=Math.min(300,exit.distance_m*.45);
+      const brakingDistance=exit.distance_m-touch;
+      const nominalSpeed=Math.sqrt(Math.max(0,speeds.touchdown**2-3*brakingDistance));
+      const exitSpeed=Math.min(speeds.touchdown,exit.kind==='rapid'?clamp(nominalSpeed,8,25):8);
+      if (brakingDistance<(speeds.touchdown**2-exitSpeed**2)/5) continue;
+      return {exit,exitSpeed};
+    }
+    return {reason:'No usable exit within braking distance',code:'runway exit'};
+  }
+  if (!hold) return {reason:'Missing runway hold',code:'runway hold'};
+  const speedsForLength=flightTakeoffSpeeds(r.type,length,Math.max(length*.2,line?.s??0));
+  if (!speedsForLength) return {reason:'Runway too short for modeled reduced-weight takeoff',code:'runway length'};
+  return speedsForLength.weightFraction ? {takeoffSpeeds:speedsForLength} : {};
+}
+const lineupOf = (cfg,{runway,end,hold}) => cfg.network?.poseAt && hold ? lineupRoute(cfg.network,runway,end,hold) : null;
+
 function prepareRows(rows, selected, airport, cfg, dropped) {
   const ready=[];
-  const {runway,end,hold}=selected;
-  const length=finite(runway.length_m) ? runway.length_m-(end.displaced_m??0) : null;
-  const line=cfg.network?.poseAt && hold ? lineupRoute(cfg.network,runway,end,hold) : null;
+  const {runway,end,hold}=selected, line=lineupOf(cfg,selected);
   for (const r of rows) {
-    const reject=(reason, code)=>dropped.push({sourceIndex:r.sourceIndex,flightNumber:r.flight_number??null,reason,code});
-    const speeds=flightSpeeds(r.type);
-    if (!speeds) { reject('Aircraft requires a separate helipad model','helipad'); continue; }
-    if (finite(length) && length<runwayFloor[r.sizeClass]) {
-      reject('Runway too short for size class','runway length'); continue;
-    }
-    r.runway=runway;
-    r.end=end;
-    r.hold=r.direction==='departure'?hold:null;
-    if (r.direction==='arrival') {
-      // A nominal 1.5 m/s² deceleration distinguishes aircraft still fast
-      // enough for a rapid exit. Up to 2.5 m/s² is available when needed.
-      for (const exit of selected.exits) {
-        const touch=Math.min(300,exit.distance_m*.45);
-        const brakingDistance=exit.distance_m-touch;
-        const nominalSpeed=Math.sqrt(Math.max(0,speeds.touchdown**2-3*brakingDistance));
-        const exitSpeed=Math.min(speeds.touchdown,exit.kind==='rapid'?clamp(nominalSpeed,8,25):8);
-        if (brakingDistance<(speeds.touchdown**2-exitSpeed**2)/5) continue;
-        r.exit=exit;
-        r.exitSpeed=exitSpeed;
-        break;
-      }
-      if (!r.exit) { reject('No usable exit within braking distance','runway exit'); continue; }
-    } else {
-      if (!hold) { reject('Missing runway hold','runway hold'); continue; }
-      const speedsForLength=flightTakeoffSpeeds(r.type,length,Math.max(length*.2,line?.s??0));
-      if (!speedsForLength) { reject('Runway too short for modeled reduced-weight takeoff','runway length'); continue; }
-      if (speedsForLength.weightFraction) r.takeoffSpeeds=speedsForLength;
-    }
+    const fit=fitRunway(r,selected,line);
+    if (fit.reason) { dropped.push({sourceIndex:r.sourceIndex,flightNumber:r.flight_number??null,reason:fit.reason,code:fit.code}); continue; }
+    Object.assign(r,{runway,end,hold:r.direction==='departure'?hold:null},fit);
     ready.push({...r,timing:relativeTiming(r,airport,cfg)});
   }
   return ready;
+}
+
+const runwayTimes = (time,timing) => ({
+  runwayOccupancy:{start:time+timing.start,end:time+timing.end},
+  approachStart:timing.approach ? time+timing.approach[0] : null,
+  finalStart:timing.approach ? time+timing.approach.at(-1) : null,
+});
+
+// The fields a planned movement gets as another type at its unchanged runway time, or null when that type cannot use the
+// runway or would come too close to the movements before and after it.
+export function retyped(plan, i, type, airport, cfg) {
+  const rows=plan.movements, m=rows[i];
+  const next={...m,type,sizeClass:sizeClass(type),takeoffSpeeds:undefined};
+  const selected={runway:m.runway,end:m.end,hold:m.hold,exits:m.direction==='arrival'?exitsOf(airport,cfg,m.runway,m.end):[]};
+  const fit=fitRunway(next,selected,lineupOf(cfg,selected));
+  if (fit.reason) return null;
+  Object.assign(next,fit);
+  const timed=r=>({...r,timing:relativeTiming(r,airport,cfg)});
+  const own=timed(next), times=runwayTimes(m.time,own.timing);
+  if (times.runwayOccupancy.start<0 || times.runwayOccupancy.end>=DAY-runwayClearance) return null;
+  const before=rows[i-1], after=rows[i+1];
+  if (before && times.runwayOccupancy.start-before.runwayOccupancy.end<runwayClearance
+      || after && after.runwayOccupancy.start-times.runwayOccupancy.end<runwayClearance) return null;
+  if (m.direction==='arrival') {
+    const hourly=new Map(plan.assumptions.find(a=>a.kind==='spacing').hourly.map(h=>[h.hour,h.seconds]));
+    const close=(p,n)=>n.time-p.time<Math.min(hourly.get(hourOf(p.time)),hourly.get(hourOf(n.time)))+approachGap(p,n);
+    const earlier=rows.findLast((r,j)=>j<i && r.direction==='arrival'), later=rows.find((r,j)=>j>i && r.direction==='arrival');
+    if (earlier && close(timed(earlier),own) || later && close(own,timed(later))) return null;
+  }
+  return {type,sizeClass:next.sizeClass,takeoffSpeeds:next.takeoffSpeeds,exitNode:own.timing.exitNode??null,...times,
+    ...(m.direction==='arrival'?{exit:next.exit,exitSpeed:next.exitSpeed}:{})};
 }
 
 function approachGap(previous, row) {
@@ -344,29 +396,38 @@ function separate(rows, cfg, date) {
     row.time=result.times[i];
     row.shiftSeconds=row.time-row.scheduledTime;
     row.timeStatus=row.shiftSeconds?'Estimated':(row.status?.time??row.status?.minute??'Estimated');
-    row.runwayOccupancy={start:row.time+row.timing.start,end:row.time+row.timing.end};
-    row.approachStart=row.timing.approach ? row.time+row.timing.approach[0] : null;
-    row.finalStart=row.timing.approach ? row.time+row.timing.approach.at(-1) : null;
+    Object.assign(row,runwayTimes(row.time,row.timing));
   }
   return demand.flatMap((count,hour)=>count?[{hour,count,seconds:spacing[hour]}]:[]);
 }
 
-function turnBounds(row, cfg) {
+export function turnBounds(row, cfg) {
   const [min,max]=turnaroundMinutes[row.sizeClass];
   return {min:cfg.minimumTurnSeconds??min*60,max:max*60};
+}
+
+// Whose flight it is, for pairing: the airline, else the designator of the flight number (Estimated).
+export const carrierOf = m => m.airline ?? m.carrier ?? null;
+
+// The great circle between two airports [lon, lat], or null.
+function distanceKm(a, b) {
+  if (!validPosition(a) || !validPosition(b)) return null;
+  const [x1, y1, x2, y2] = [...a, ...b].map(v => v * Math.PI / 180);
+  const h = Math.sin((y2 - y1) / 2) ** 2 + Math.cos(y1) * Math.cos(y2) * Math.sin((x2 - x1) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 function pairRows(rows, cfg) {
   for (const r of rows) r.pair = null;
   for (let i=0;i<rows.length;i++) {
     const a=rows[i];
-    if (a.direction!=='arrival' || !a.airline || a.unassigned_service) continue;
+    if (a.direction!=='arrival' || !carrierOf(a) || a.unassigned_service) continue;
     const {min,max}=turnBounds(a,cfg);
     let tooShort=null;
     for (let j=i+1;j<rows.length;j++) {
       const d=rows[j],turn=d.time-a.time;
       if (turn>max) break;
-      if (d.direction!=='departure' || d.unassigned_service || d.pair!==null || d.airline!==a.airline
+      if (d.direction!=='departure' || d.unassigned_service || d.pair!==null || carrierOf(d)!==carrierOf(a)
           || d.type!==a.type || (a.sourceType&&d.sourceType&&a.sourceType!==d.sourceType)) continue;
       if (turn<min) { tooShort??=d.flight_number??d.sourceIndex; continue; }
       a.pair=j;
@@ -375,6 +436,28 @@ function pairRows(rows, cfg) {
     }
     if (a.pair===null && tooShort!==null) a.turnaroundReason=`Turn to ${tooShort} is shorter than ${min} seconds`;
   }
+}
+
+// Whether an aircraft of a type may use a stand at all.
+export const standHolds = (stand, type) => typeof stand?.size_class === 'string' && /^[A-F]$/.test(stand.size_class)
+  && classes.indexOf(stand.size_class) >= classes.indexOf(sizeClass(type));
+
+const standPreference = (r, partner, cfg) => r.standPreference ?? r.stand_preference
+  ?? partner?.standPreference ?? partner?.stand_preference
+  ?? (Array.isArray(cfg.remoteAirlines) && cfg.remoteAirlines.includes(r.airline) ? 'remote' : 'contact');
+
+// The usable stands for a movement, best first. A stand a resident aircraft is parked on (flight-residents.js) comes
+// last, so that the timetable displaces a resident only when nothing else is free.
+export function standOrder(stands, r, partner, cfg) {
+  const requested = r.requestedStand ?? partner?.requestedStand;
+  const bridge = standPreference(r,partner,cfg) !== 'remote';
+  const asked = s => Number(s.id === requested || s.ref === requested);
+  const lent = s => Number(Boolean(cfg.residentStands?.includes(s.id)));
+  return stands.filter(s => s.connected!==false && standHolds(s,r.type))
+    .sort((a, b) => asked(b) - asked(a) || lent(a) - lent(b)
+      || Number(Boolean(b.bridge) === bridge) - Number(Boolean(a.bridge) === bridge)
+      || classes.indexOf(a.size_class) - classes.indexOf(b.size_class)
+      || String(a.id).localeCompare(String(b.id), 'en'));
 }
 
 function assignStands(rows, stands, cfg) {
@@ -397,20 +480,10 @@ function assignStands(rows, stands, cfg) {
     jobs.sort((a,b)=>a.start-b.start || a.i-b.i);
     const {i,partner,start,end}=jobs.shift();
     const r = rows[i];
-    const requested = r.requestedStand ?? partner?.requestedStand;
-    const preference = r.standPreference ?? r.stand_preference
-      ?? partner?.standPreference ?? partner?.stand_preference
-      ?? (Array.isArray(cfg.remoteAirlines) && cfg.remoteAirlines.includes(r.airline) ? 'remote' : 'contact');
-    const bridge = preference !== 'remote';
+    const preference = standPreference(r,partner,cfg);
     const booking={type:r.type,start,end};
-    const candidates = stands.filter(s => s.connected!==false && typeof s.size_class === 'string' && /^[A-F]$/.test(s.size_class)
-      && classes.indexOf(s.size_class) >= classes.indexOf(r.sizeClass)
-      && !used.some(other=>standConflict(booking,s,other))
-      && fitsRoute(s,r,partner,cfg))
-      .sort((a, b) => Number(b.id === requested || b.ref === requested) - Number(a.id === requested || a.ref === requested)
-        || Number(Boolean(b.bridge) === bridge) - Number(Boolean(a.bridge) === bridge)
-        || classes.indexOf(a.size_class) - classes.indexOf(b.size_class)
-        || String(a.id).localeCompare(String(b.id), 'en'));
+    const candidates = standOrder(stands,r,partner,cfg).filter(s => !used.some(other=>standConflict(booking,s,other))
+      && fitsRoute(s,r,partner,cfg));
     const stand = end>start ? candidates[0]??null : null;
     if(!stand && partner) {
       const j=r.pair;
@@ -429,15 +502,37 @@ function assignStands(rows, stands, cfg) {
   }
 }
 
-function standConflict(a,stand,b) {
+// Whether aircraft of two types cannot stand on two stands at once: the stops are too close for their spans, or the parked
+// aircraft themselves come within the clearance, as on stands that converge. Kept per pair of stands and types of an airfield.
+const crowded=new WeakMap();
+export function standsCrowd(stand,type,other,otherType) {
+  if (stand.id===other.id) return true;
+  if (!stand.stop || !other.stop) return false;
+  let of=crowded.get(stand), pairs=of?.get(other);
+  if (!pairs) {
+    if (!of) crowded.set(stand,of=new WeakMap());
+    of.set(other,pairs=new Map());
+  }
+  const key=type+'/'+otherType;
+  let answer=pairs.get(key);
+  if (answer===undefined) {
+    const spanA=wingspan(type), spanB=wingspan(otherType);
+    const distance=Math.hypot(stand.stop[0]-other.stop[0],stand.stop[1]-other.stop[1]);
+    answer=distance<(spanA+spanB)/2+1;
+    // Nothing of an aircraft is farther from its nose wheel than its length or half its span allows.
+    if (!answer && hasPose(stand) && hasPose(other)
+        && distance<flightAirframe(type).length+flightAirframe(otherType).length+(spanA+spanB)/2)
+      answer=outlineGap(parkedOutline(type,stand,spanA),parkedOutline(otherType,other,spanB))<PARKED_CLEARANCE_M;
+    pairs.set(key,answer);
+  }
+  return answer;
+}
+export function standConflict(a,stand,b) {
   if (a.start>=b.end || b.start>=a.end) return false;
-  if (stand.id===b.stand.id) return true;
-  if (!stand.stop || !b.stand.stop) return false;
-  const distance=Math.hypot(stand.stop[0]-b.stand.stop[0],stand.stop[1]-b.stand.stop[1]);
-  return distance<(wingspan(a.type)+wingspan(b.type))/2+1;
+  return standsCrowd(stand,a.type,b.stand,b.type);
 }
 
-function fitsRoute(stand, movement, partner, cfg) {
+export function fitsRoute(stand, movement, partner, cfg) {
   try { return reachable(stand,movement,partner,cfg); }
   catch { return false; } // A malformed route affects this stand only.
 }
@@ -480,7 +575,7 @@ export function planFlightDay(schedule, field, options = {}) {
   const hourly=separate(rows,cfg,date);
   pairRows(rows,cfg);
   assignStands(rows,airport.stands,{...cfg,fieldNodes:airport.nodes});
-  const movements=rows.map(({timing,...row})=>({...row,exit:row.exit??null}));
+  const movements=rows.map(({timing,...row})=>({...row,exit:row.exit??null,exitNode:timing.exitNode??null}));
   const issue=(row,kind,reason)=>({kind,reason,sourceIndex:row.sourceIndex,flightNumber:row.flight_number??null});
   const issues=[
     ...dropped.map(d=>({...d,kind:'dropped'})),
@@ -552,7 +647,7 @@ export function checkFlightDay(schedule, plan, options = {}) {
     prev=r;
     if (seen.has(r.sourceIndex) || !sources.has(r.sourceIndex)) throw Error('Duplicate or unknown source flight');
     seen.add(r.sourceIndex);
-    if (anonymous.has(r.sourceIndex) && (!r.unassigned_service || r.flight_number || r.callsign || r.airline || r.pair!==null))
+    if (anonymous.has(r.sourceIndex) && (!r.unassigned_service || r.flight_number || r.callsign || carrierOf(r) || r.pair!==null))
       throw Error('Duplicate service was assigned an identity');
     const source=schedule.flights[r.sourceIndex];
     if (r.scheduledMinute!==source.minute || r.direction!==source.direction) throw Error('Source flight differs');
@@ -568,15 +663,16 @@ export function checkFlightDay(schedule, plan, options = {}) {
     if (r.pair!==null) {
       const p=rows[r.pair],turn=Math.abs((p?.time??0)-r.time);
       const {min,max}=turnBounds(r,options);
-      if (!p || p.pair!==i || p.airline!==r.airline || !r.airline || p.type!==r.type
+      if (!p || p.pair!==i || carrierOf(p)!==carrierOf(r) || !carrierOf(r) || p.type!==r.type
           || p.direction===r.direction || !r.stand || p.stand?.id!==r.stand.id
-          || (r.sourceType&&p.sourceType&&r.sourceType!==p.sourceType) || turn<min || turn>max
+          || (r.sourceType&&p.sourceType&&r.sourceType!==p.sourceType) || turn<min || turn>(r.longStay && p.longStay?LONG_STAY_S:max)
           || (p.time<=r.time && r.direction==='arrival')
           || (p.time>=r.time && r.direction==='departure')) throw Error('Invalid turnaround pair');
     }
     if (r.stand) {
       if (!finite(r.occupancy?.start) || !finite(r.occupancy?.end) || r.occupancy.start>=r.occupancy.end)
         throw Error('Invalid stand occupancy');
+      if (!standHolds(r.stand,r.type)) throw Error('Stand too small for the aircraft');
       if (r.pair!==null && r.pair<i) continue;
       const booking={stand:r.stand,type:r.type,...r.occupancy};
       if (occupied.some(other=>standConflict(booking,r.stand,other))) throw Error('Stand double booked');
