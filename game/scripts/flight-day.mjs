@@ -136,6 +136,14 @@ function cleanOptions(raw = {}) {
       options.brands[label]=code;
     }
   }
+  if (raw.designators != null) {
+    options.designators = {};
+    for (const [key, value] of Object.entries(raw.designators)) {
+      if (!/^(?=.?[A-Z])[A-Z0-9]{2}$/.test(key) || !Array.isArray(value) || value.length !== 2
+          || !(value[0] === null || /^[A-Z]{3}$/.test(value[0])) || !plainText(value[1])) throw Error('Invalid designator');
+      options.designators[key] = [...value];
+    }
+  }
   if (raw.remoteAirlines != null) {
     if (!Array.isArray(raw.remoteAirlines) || !raw.remoteAirlines.every(v => typeof v === 'string' && /^[A-Z]{3}$/.test(v)))
       throw Error('Invalid remote airlines');

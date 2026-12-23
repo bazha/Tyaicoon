@@ -3,6 +3,7 @@ import {flightAirframe, flightSpeeds, flightTypeKnown, flightTakeoffSpeeds, arri
 import {createFlightPath} from './flight-path.js';
 import {lineupRoute} from './flight-taxi-motion.js';
 import {placeLookup, brandNames} from './flight-places.js';
+import {carrierLookup, designatorOf} from './airline-designators.js';
 import {PARKED_CLEARANCE_M, hasPose, outlineGap, parkedOutline} from './flight-outline.js';
 
 // All event times are in local seconds. The 60 s lower bound is for this
@@ -134,6 +135,7 @@ function inputRows(schedule, ctx, duplicates) {
   const { date, weekday, cfg } = ctx;
   const anonymous=new Set(duplicates.map(d=>d.sourceIndex));
   const places=placeLookup(schedule.places), brands=brandNames(cfg.brands);
+  const carriers=carrierLookup(schedule.flights,cfg.brands??{},cfg.designators??{});
   const rows=[], dropped=[];
   schedule.flights.forEach((f, index) => {
     // A repeated identity is ambiguous. Retain the hour's demand without
@@ -144,7 +146,11 @@ function inputRows(schedule, ctx, duplicates) {
     if (!isServiceDay(f,date,weekday)) return;
     if (!hasValidTime(f)) { reject('Invalid flight time or direction'); return; }
     const label=f.airline_name;
-    const airline = f.airline ?? (label && Object.hasOwn(cfg.brands??{},label)?cfg.brands[label]:null);
+    // Without an airline the flight number says whose flight it is. A designator nobody can name still tells which flights
+    // belong to one carrier.
+    const designator=f.unassigned_service ? null : designatorOf(f.flight_number), numbered=carriers(designator);
+    const branded=f.airline ?? (label && Object.hasOwn(cfg.brands??{},label)?cfg.brands[label]:null);
+    const airline=branded ?? (f.unassigned_service ? null : numbered?.[0]) ?? null;
     const status={...f.status};
     if(!f.airline && airline) status.airline='Estimated';
     const fleet = cfg.fleets?.[airline];
@@ -164,10 +170,11 @@ function inputRows(schedule, ctx, duplicates) {
     const origin = schedule.position ?? cfg.position;
     const place=f.unassigned_service?null:places(f.other_iata,other);
     // The published label wins. A code alone gets a name only where one label maps to it.
-    const airlineName=label ?? brands.get(airline) ?? null;
-    if(!label && airlineName) status.airline_name='Derived';
+    const airlineName=label ?? brands.get(airline) ?? (branded ? null : numbered?.[1]) ?? null;
+    if(!label && airlineName) status.airline_name=branded ? 'Derived' : 'Estimated';
     rows.push({
-      ...f, status,airline, airline_name: airlineName, type, other_airport: other,
+      ...f, status,airline, carrier: airline ?? designator, carrierByNumber: !branded && Boolean(airline ?? designator),
+      airline_name: airlineName, type, other_airport: other,
       other_city: place?.city ?? null, other_country: place?.country ?? null, other_name: place?.name ?? null,
       other_label: place?.label ?? null, other_country_code: place?.countryCode ?? null, other_position: validPosition(pos) ? pos : null,
       otherBearing: bearing(origin, pos), scheduledMinute: f.minute,
@@ -182,6 +189,9 @@ function inputRows(schedule, ctx, duplicates) {
   return {rows,dropped};
 }
 
+// The same number twice within this time is one flight listed twice. Further apart it is two: a flight of the evening before
+// that came after midnight and today's own, or a carrier that flies the number again later in the day.
+export const REPEAT_MIN = 180;
 function duplicateServices(schedule, date, weekday) {
   const sources=schedule.flights.map((flight,index)=>({flight,index}))
     .filter(({flight})=>isServiceDay(flight,date,weekday) && hasValidTime(flight) && serviceKey(flight))
@@ -189,10 +199,11 @@ function duplicateServices(schedule, date, weekday) {
       || compareText(flightKey(a.flight),flightKey(b.flight)) || a.index-b.index);
   const kept=new Map(), duplicates=[];
   for (const {flight,index} of sources) {
-    const key=serviceKey(flight);
-    if (kept.has(key)) duplicates.push({
-      sourceIndex:index, keptSourceIndex:kept.get(key), flightNumber:flight.flight_number??null,
-      reason:'Same service and direction already scheduled on this date'
+    const key=serviceKey(flight), last=kept.get(key);
+    if (last!==undefined && flight.minute-schedule.flights[last].minute>=REPEAT_MIN) { kept.set(key,index); continue; }
+    if (last!==undefined) duplicates.push({
+      sourceIndex:index, keptSourceIndex:last, flightNumber:flight.flight_number??null,
+      reason:'Same service and direction already scheduled within three hours'
     });
     else kept.set(key,index);
   }
@@ -395,17 +406,20 @@ export function turnBounds(row, cfg) {
   return {min:cfg.minimumTurnSeconds??min*60,max:max*60};
 }
 
+// Whose flight it is, for pairing: the airline, else the designator of the flight number (Estimated).
+export const carrierOf = m => m.airline ?? m.carrier ?? null;
+
 function pairRows(rows, cfg) {
   for (const r of rows) r.pair = null;
   for (let i=0;i<rows.length;i++) {
     const a=rows[i];
-    if (a.direction!=='arrival' || !a.airline || a.unassigned_service) continue;
+    if (a.direction!=='arrival' || !carrierOf(a) || a.unassigned_service) continue;
     const {min,max}=turnBounds(a,cfg);
     let tooShort=null;
     for (let j=i+1;j<rows.length;j++) {
       const d=rows[j],turn=d.time-a.time;
       if (turn>max) break;
-      if (d.direction!=='departure' || d.unassigned_service || d.pair!==null || d.airline!==a.airline
+      if (d.direction!=='departure' || d.unassigned_service || d.pair!==null || carrierOf(d)!==carrierOf(a)
           || d.type!==a.type || (a.sourceType&&d.sourceType&&a.sourceType!==d.sourceType)) continue;
       if (turn<min) { tooShort??=d.flight_number??d.sourceIndex; continue; }
       a.pair=j;
@@ -625,7 +639,7 @@ export function checkFlightDay(schedule, plan, options = {}) {
     prev=r;
     if (seen.has(r.sourceIndex) || !sources.has(r.sourceIndex)) throw Error('Duplicate or unknown source flight');
     seen.add(r.sourceIndex);
-    if (anonymous.has(r.sourceIndex) && (!r.unassigned_service || r.flight_number || r.callsign || r.airline || r.pair!==null))
+    if (anonymous.has(r.sourceIndex) && (!r.unassigned_service || r.flight_number || r.callsign || carrierOf(r) || r.pair!==null))
       throw Error('Duplicate service was assigned an identity');
     const source=schedule.flights[r.sourceIndex];
     if (r.scheduledMinute!==source.minute || r.direction!==source.direction) throw Error('Source flight differs');
@@ -641,7 +655,7 @@ export function checkFlightDay(schedule, plan, options = {}) {
     if (r.pair!==null) {
       const p=rows[r.pair],turn=Math.abs((p?.time??0)-r.time);
       const {min,max}=turnBounds(r,options);
-      if (!p || p.pair!==i || p.airline!==r.airline || !r.airline || p.type!==r.type
+      if (!p || p.pair!==i || carrierOf(p)!==carrierOf(r) || !carrierOf(r) || p.type!==r.type
           || p.direction===r.direction || !r.stand || p.stand?.id!==r.stand.id
           || (r.sourceType&&p.sourceType&&r.sourceType!==p.sourceType) || turn<min || turn>(r.longStay && p.longStay?LONG_STAY_S:max)
           || (p.time<=r.time && r.direction==='arrival')

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {placeLookup, plainText} from './flight-places.js';
+import {REPEAT_MIN} from './flight-plan.js';
 
 // A board is a dated snapshot. Wall times are kept as published, without
 // converting them through the host's time zone (including at DST changes).
@@ -147,15 +148,15 @@ export function applyBoard(block,feed,date,nowMs) {
       if(d===date || targetDay===date && status) display.push({...movement,minute:r.minute});
     }
   }
-  const seen=new Set();
+  const seen=new Map();
   output.sort((a,b)=>a.weekday-b.weekday || a.minute-b.minute);
   for(const r of output) {
     const key=[r.weekday,r.direction,r.flight_number].join('/');
-    if(seen.has(key)) {
+    if(r.minute-(seen.get(key)??-Infinity)<REPEAT_MIN) {
       r.unassigned_service=true; r.flight_number=null; r.airline_name=null;
       r.other_airport=null; r.other_iata=null; r.origin=null; r.destination=null;
       r.other_city=r.other_country=r.other_name=r.other_label=null;
-    } else seen.add(key);
+    } else seen.set(key,r.minute);
   }
   display.sort((a,b)=>a.boardInfo.scheduled.localeCompare(b.boardInfo.scheduled));
   return {block:{...block,schedule:{...s,flights:output}},mode,expiresAt,
