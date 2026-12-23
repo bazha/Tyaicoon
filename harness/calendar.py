@@ -3,7 +3,8 @@
 
 A study names shared rules and the installations or activities that follow them. The build checks the file and puts it into the
 scene itself, and its sources beside those of the scene. It holds no geometry: an entry may name a decoration group
-(decorations.py), whose own days then say when it stands. All times are local to the clock of the scene. The game works out the
+(decorations.py), whose own days then say when it stands, and the fountains, boats, facades and advertising whose water or light
+follows it. All times are local to the clock of the scene. The game works out the
 state at the instant shown."""
 
 import json
@@ -16,6 +17,9 @@ from .decorations import _ID, credit, fields, number, source_of, window
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KINDS = ("stands", "lit", "open", "performs")      # each is also the key of an entry that names a rule of this kind
 PROVENANCE = ("source", "status")
+# The keys of an entry that name things of the scene, and the rules that such things follow.
+BINDINGS = {"fountains": ("stands", "performs"), "boats": ("stands", "performs"),
+            "facades": ("stands", "lit"), "advertising": ("stands", "lit")}
 DAY = 24 * 60
 _TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 _DATE = re.compile(r"([0-9]{4}-)?[0-9]{2}-[0-9]{2}")      # without a year: that day of every year
@@ -230,6 +234,54 @@ def bind(entry, group, rules, where):
     entry["stands"] = name
 
 
+def compile_bindings(row, where, bound):
+    """The things of the scene that follow the entry: "all", or a list of ids. `bound` has the owner of each so far."""
+    for key, kinds in BINDINGS.items():
+        if key not in row:
+            continue
+        named = row[key]
+        if named != "all" and (not isinstance(named, list) or not named or not all(isinstance(k, str) and k for k in named)):
+            raise ValueError(f"{where}: {key} needs a list of ids or \"all\", got {named!r}")
+        if kinds == ("stands", "lit") and not any(kind in row for kind in kinds):
+            raise ValueError(f"{where}: {key} needs a lit or a stands rule to follow")
+        for target in ["all"] if named == "all" else named:
+            if (key, target) in bound:
+                raise ValueError(f"{where}: {key} {target!r} already belongs to entry {bound[key, target]!r}")
+            bound[key, target] = row["id"]
+
+
+def stands_on(day, rule):
+    """Whether a full date is one of the days of a stands rule, as standsOn in game/src/city-calendar.js."""
+    first, last = rule["from"], rule["to"]
+    shown = day[5:] if len(first) == 5 else day
+    return first <= shown <= last if first <= last else shown >= first or shown <= last
+
+
+def check_bindings(calendar, scene):
+    """Everything an entry names is in the scene, and the water runs on the day of the summer preview. For a whole version 1
+    scene: the manifest of a tiled one does not list its buildings and advertising."""
+    def features(section):
+        return (scene.get(section) or {}).get("features", [])
+
+    routes = [f["properties"] for f in features("hydrography") if f["properties"].get("role") == "route"]
+    known = {"fountains": {f["id"] for f in features("fountains")}, "boats": {p["hydroId"] for p in routes},
+             "facades": {f["id"] for f in features("buildings")}, "advertising": {f["id"] for f in features("outdoor_advertising")}}
+    preview = {"fountains": (scene.get("fountains") or {}).get("scenarioDate"),
+               "boats": (scene.get("hydrography") or {}).get("scenarioDate")}
+    for entry in calendar["entries"]:
+        for key in BINDINGS:
+            if key not in entry:
+                continue
+            where = f"Calendar entry {entry['id']!r}: {key}"
+            if not known[key]:
+                raise ValueError(f"{where} is given, but the scene has none")
+            if entry[key] != "all" and (missing := [k for k in entry[key] if k not in known[key]]):
+                raise ValueError(f"{where} names what is not in the scene: {missing[0]!r}")
+            day = preview.get(key)
+            if day and "stands" in entry and not stands_on(day, calendar["rules"][entry["stands"]]):
+                raise ValueError(f"{where} does not stand on {day}, the scenario date of the summer preview")
+
+
 def compile_calendar(document, scene):
     """The `calendar` of the scene. A compiled calendar compiles to itself, so validation.py checks one the same way."""
     fields(document, "The calendar file", ("version", "rules", "entries"))
@@ -253,10 +305,10 @@ def compile_calendar(document, scene):
         identifier(name, f"Calendar rule {name!r}")
         rules[name] = compile_rule(rule, f"Calendar rule {name!r}", shows, zone)
     groups = {group["id"]: group for group in scene.get("decorations", ())}
-    entries, bound = {}, {}
+    entries, bound, followers = {}, {}, {}
     for row in document["entries"]:
         where = f"Calendar entry {row.get('id')!r}" if isinstance(row, dict) else "A calendar entry"
-        fields(row, where, ("id",), ("site", "decoration", *KINDS, *PROVENANCE))
+        fields(row, where, ("id",), ("site", "decoration", *BINDINGS, *KINDS, *PROVENANCE))
         if identifier(row["id"], where) in entries:
             raise ValueError(f"{where} needs an id of its own")
         if "site" in row and (not isinstance(row["site"], str) or not row["site"].strip()):
@@ -268,6 +320,7 @@ def compile_calendar(document, scene):
                 raise ValueError(f"{where}: {kind} names a rule that is not there: {row[kind]!r}")
             if rules[row[kind]]["kind"] != kind:
                 raise ValueError(f"{where}: {kind} names rule {row[kind]!r} of the kind {rules[row[kind]]['kind']}")
+        compile_bindings(row, where, followers)
         # The game also knows a group by its own id, so another entry under that id would hide it from the diagnostics.
         if row["id"] in groups and row.get("decoration") != row["id"]:
             raise ValueError(f"{where}: id is the id of a decoration group. Add decoration: {row['id']!r}, or choose another id")
@@ -301,6 +354,7 @@ def schedule(context, scene):
     text = context.reference(context.config["calendar_file"]).read_text(encoding="utf-8")
     document = json.loads(text, object_pairs_hook=unique)
     calendar = compile_calendar(document, scene)
+    check_bindings(calendar, scene)
     for record in (*document["rules"].values(), *document["entries"]):
         credit(scene, record.get("source"))
     if calendar["entries"]:

@@ -60,7 +60,7 @@ Set `"water_service_file": "water-service.json"` in the district profile. Start 
 
 - Provide a stable lowercase service ID, name, evidence note, ISO scenario date, source name, URL, snapshot date, licence and evidence class. Keep the original GTFS track and stops separately. Explain any adjustment of the sailing line or floating pontoon positions. A boarding point on land is different from the centre of a pontoon.
 - Supply one ordered `track` in WGS84 longitude/latitude pairs. Each optional pier needs a stable lowercase ID, name, `at` pair and evidence. The entire line and all pier centres must lie inside open surfaces. Check the hull, pontoon footprint, turning room and bridge spans visually. Geometry checks cannot certify navigation.
-- Use the same summer date as any seasonal fountains. Check how that date affects other dated services. The engine illustrates a catamaran shuttling back and forth. Timed stops, passenger boarding, live positions and automatic conversion from a ferry feed require additional work.
+- Use the same summer date as any seasonal fountains. Check how that date affects other dated services. Outside the summer preview the boat is absent, unless a [calendar entry](BUILD.md#city-calendar) names it under `boats`: it then sails on the days of the entry. The engine illustrates a catamaran shuttling back and forth. Timed stops, passenger boarding, live positions and automatic conversion from a ferry feed require additional work.
 
 ## 5. Review the game and hand off
 

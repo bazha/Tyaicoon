@@ -14,7 +14,7 @@ import {surveyRequested} from './start-page.js';
 import {takeSceneRequest} from './scene-request.js';
 import {applyNightLook, nightStructures} from './night-look.js';
 import {skyLook, sunDirection} from './sun.js';
-import {setBuildingTime} from './building-light.js';
+import {bindFacades, setBuildingTime} from './building-light.js';
 import {createNightStructures} from './night-structures.js';
 import {createHemisphere, setupSkyLight} from './sky-light.js';
 import {platformPicker} from './transport-stops.js';
@@ -73,6 +73,7 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
+import {createCalendarGates} from './calendar-gates.js';
 import {createCityCalendar} from './city-calendar.js';
 import {createDecorations} from './decorations.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
@@ -416,6 +417,8 @@ function creditsFor(data) {
     }
   }
 }
+// What the city calendar decides for water, facades and advertising (calendar-gates.js), for the inspector.
+let calendarGates = null;
 function updateInspection(feature, sources, modeledRoof, architecture, partial = false) {
   const inspection = element('inspection');
   clearSelection.hidden = !feature;
@@ -455,7 +458,7 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
   let summary = null;
   let evidence;
   if (building) {
-    evidence = buildingSummary(properties,row,sourceNode,architecture);
+    evidence = buildingSummary(properties,row,sourceNode,architecture,feature.id);
     summary = document.createElement('dl');
     summary.append(...fields.children);
   }
@@ -475,7 +478,9 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
   } else if (properties.kind === 'fountain') {
     row('Fountain type', readable(properties.family));
     row('Footprint', feature.geometry.type === 'Point' ? 'Mapped position · estimated outline' : 'Mapped outline');
-    row('Seasonal display', params.get('season') === 'summer' ? 'Summer simulation' : 'Dry survey view');
+    const gate = calendarGates?.of('fountains', feature.id);
+    row('Seasonal display', gate ? (gate.on ? 'Running by the city calendar' : 'Off by the city calendar')
+      : params.get('season') === 'summer' ? 'Summer simulation' : 'Dry survey view');
     row('Operating status', 'Unverified');
     if (properties.basin_material && properties.basin_material !== 'unknown') row('Material', readable(properties.basin_material));
     row('Map snapshot', properties.source_date);
@@ -737,6 +742,21 @@ async function loadViewer(data, baseUrl) {
   // read: the early base frame, the page behind it and the viewer before the clock starts are lit with it, not
   // with a fixed noon. Survey mode keeps its flat research background until the clock paints.
   const firstLight = startLight(clockData);
+  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
+  const calendarWith = calendar => createCityCalendar({calendar, decorations: data.decorations, formatter: firstLight.formatter});
+  let calendar = null;
+  if (firstLight && (data.calendar || data.decorations?.length)) {
+    try { calendar = calendarWith(data.calendar); }
+    catch (error) {
+      console.warn('City calendar unavailable', error);
+      calendar = calendarWith(null);
+    }
+  }
+  // Water, facades and advertising that follow an entry of it. The facades and the signs of a tile ask when it is built.
+  const gates = calendar ? createCalendarGates(calendar) : null;
+  gates?.update(firstLight.instant);
+  calendarGates = gates;
+  bindFacades(id => gates?.of('facades', id) ?? null);
   const showDate = followSeasons(params, data.experience?.seasons ?? citySettings.seasons);
   showDate(firstLight?.date);
   const opening = surveyMode ? null : firstLight;
@@ -936,6 +956,7 @@ async function loadViewer(data, baseUrl) {
     return {target, position: [target[0] + offset.x, offset.y, target[2] + offset.z], radius: viewRadius(home.distance),
       viewportHeight: drawingHeight(profile, innerHeight, devicePixelRatio)};
   }, streaming => {
+    streaming.advertising?.follow(gates);
     // ?night=2: lit bridges and monuments join each tile as it arrives (night-structures.js).
     if (nightStructures.ready) globalThis.__nightStructures = createNightStructures(nightStructures, streaming);
     startEarly(streaming);
@@ -1123,7 +1144,7 @@ async function loadViewer(data, baseUrl) {
   resize.observe(viewport);
   const lighting = streaming.v1Scene ? buildStreetLighting(streaming.v1Scene,model,scene) : streaming.lighting;
   // Water and fountains (water-setup.js): `aquatic.water` and `aquatic.fountains` once built.
-  const aquatic = setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton});
+  const aquatic = setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton, gates});
   // The first frame waits for the provisional water (the next lines run after it).
   if (aquatic.provisional) await aquatic.provisional;
   const waterInstalled = aquatic.installFinal();
@@ -1190,20 +1211,10 @@ async function loadViewer(data, baseUrl) {
     seasonButton('water-season', 'Open summer ferry scene', hydro.view);
   }
   streaming.onVisualChange(render);
-  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
-  const calendarWith = calendar => createCityCalendar({calendar, decorations: data.decorations, formatter: firstLight.formatter});
-  let calendar = null;
-  if (firstLight && (data.calendar || data.decorations?.length)) {
-    try { calendar = calendarWith(data.calendar); }
-    catch (error) {
-      console.warn('City calendar unavailable', error);
-      calendar = calendarWith(null);
-    }
-  }
   // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
   const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
     project: streaming.sceneFrame.project, calendar, changed: () => { cascades.invalidate('all'); render(); }}) : null;
-  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
+  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar,gates);
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.

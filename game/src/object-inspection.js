@@ -1,4 +1,4 @@
-import {lightState,nightLook,windowSpec} from './building-light.js';
+import {facadeGate,lightState,nightLook,windowSpec} from './building-light.js';
 
 export const outdoorAdNames = {billboard: 'Billboard', panel: 'Advertising panel', banner: 'Advertising banner', 'poster-column': 'Poster column'};
 
@@ -14,7 +14,7 @@ export function buildingTitle(properties, architecture) {
   return use && use !== 'unknown' ? readable(use) + ' building' : 'Building';
 }
 
-export function buildingSummary(properties, row, source, architecture) {
+export function buildingSummary(properties, row, source, architecture, id = architecture?.target) {
   const a = properties.activity;
   if (!a) { row('Building type',readable(properties.building_type)); return; }
   const addresses = [...new Set(a.addresses.map(r => r.label))];
@@ -29,7 +29,7 @@ export function buildingSummary(properties, row, source, architecture) {
     ? Boolean(nightLook.profiles?.workplaces?.[architecture.target] || architecture.parts?.some(part => part.illumination === 'window'))
     : Boolean(properties.fabric);
   state.dataset.buildingLighting = hasWindows ? 'windows' : 'shell';
-  state.textContent = lightDescription(properties.buildingLight,hasWindows,architecture?.target);
+  state.textContent = lightDescription(properties.buildingLight,hasWindows,id);
   row('Light now',state);
   if (a.facade) row('Facade installation',a.facade.description);
   for (const unit of a.premises) {
@@ -55,7 +55,7 @@ export function lightDescription(spec,hasWindows=true,id) {
   const windows = !spec ? 'Window schedule unavailable' : spec.profile === 'dark' ? 'Interior lights off' :
     s.night <= .01 ? 'Daylight' : !hasWindows ? 'Interior glazing unmodeled' : 'Window lighting target '+Math.round(s.fraction*100)+'%';
   const floor = hasWindows && spec?.groundHours && s.night > .01 ? ' · ground floor '+Math.round(s.ground*100)+'%' : '';
-  return windows + floor + (spec?.facade ? (s.facade ? ' · facade lit' : ' · facade off') : '') +
+  return windows + floor + (spec?.facade ? (s.facade && facadeGate(id)?.level !== 0 ? ' · facade lit' : ' · facade off') : '') +
     (spec ? ' · simulation'+(s.hoursApplied ? ' using mapped hours' : '') : '');
 }
 

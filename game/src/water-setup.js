@@ -35,19 +35,21 @@ export function nearWaters(hydro, project, squares) {
  * (also `installed`) resolves when the final water is in; when it returns null the caller runs `installNow` after
  * the base heights it needs.
  *
- * context: {data, model, scene, streaming, base, render, summer, summerDate, seasonButton}
+ * context: {data, model, scene, streaming, base, render, summer, summerDate, seasonButton, gates}, `gates` of the city
+ * calendar (calendar-gates.js) or null
  */
-export function setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton}) {
+export function setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton, gates = null}) {
   const hydro = data.hydrography;
   const datum = data.terrain?.datum_m ?? data.terrain?.elevations?.find(Number.isFinite) ?? 0;
   const state = {water: null, fountains: null, provisional: null, installed: null, installFinal, installNow};
   function placeFountains() {
-    state.fountains = installFountains(data.fountains, model, scene, {summer, fixedFrame: perfFlags.shots, waterElevation: state.water?.heightAt});
+    state.fountains = installFountains(data.fountains, model, scene, {summer, gates, fixedFrame: perfFlags.shots, waterElevation: state.water?.heightAt});
     if (state.fountains && summerDate) {
       seasonButton('fountain-season', 'Preview summer fountains', data.fountain_views?.[0]?.id);
       document.getElementById('fountain-panel').hidden = false;
     }
   }
+  gates?.watch(() => { state.water?.follow?.(); state.fountains?.follow(); });
   // Fountains measure their ground again only when it can have changed: a tile or the base layer arriving or leaving.
   streaming.onChange?.(() => state.fountains?.terrainChanged?.());
   if (base) remeasureOnBase(() => state.fountains, base.ready);
@@ -67,7 +69,7 @@ export function setupWater({data, model, scene, streaming, base, render, summer,
     const started = performance.now(), staged = new THREE.Group();
     const layer = base ? hydro : nearWaters(hydro, model.project, streaming.manager.wanted().map(record => record.square));
     early = installWaterSliced(layer,model,staged,datum,summer,perfFlags.shots,
-      {ground:model.elevationSnapshot?.() ?? model.elevation, pause:pauseFrame}).then(built => {
+      {ground:model.elevationSnapshot?.() ?? model.elevation, pause:pauseFrame, gates}).then(built => {
       state.water = built;
       for (const child of [...staged.children]) provisionalWater.add(child);
       performance.measure?.('provisional water', {start: started, end: performance.now()});
@@ -86,7 +88,7 @@ export function setupWater({data, model, scene, streaming, base, render, summer,
       const started = performance.now();
       const ground = model.elevationSnapshot?.() ?? model.elevation;
       const staged = new THREE.Group();
-      const built = await installWaterSliced(hydro,model,staged,datum,summer,perfFlags.shots,{ground});
+      const built = await installWaterSliced(hydro,model,staged,datum,summer,perfFlags.shots,{ground, gates});
       if (provisionalWater) {
         provisionalWater.removeFromParent();
         provisionalWater.traverse(object => object.geometry?.dispose());
@@ -104,7 +106,7 @@ export function setupWater({data, model, scene, streaming, base, render, summer,
   // Without deferred opening tiles: built at once, after the caller awaited the base's readiness (the opening set
   // can already be complete while the base worker is still loading).
   function installNow() {
-    state.water = installWater(hydro,model,scene,datum,summer,perfFlags.shots);
+    state.water = installWater(hydro,model,scene,datum,summer,perfFlags.shots,gates);
     placeFountains();
     mark('water-built');
   }

@@ -258,7 +258,7 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
 }
 
 // Render the city discovery fountain layer beside streamed tiles. Stone basins stay visible in every season;
-// jets and water are enabled only by the explicit summer preview. Each plume is one low-poly tapered mesh.
+// jets and water run in the explicit summer preview, or when the city calendar says so (`gates`). Each plume is one low-poly tapered mesh.
 // A base layer's heights change the ground under the fountains twice: when its elevation callback is installed and
 // when its heights arrive (`ready`). A fountain tick in between measures the ground without them, so the sites are
 // marked for measuring again at both moments. `fountains` is a getter: the fountains may be installed later.
@@ -267,7 +267,7 @@ export function remeasureOnBase(fountains, ready) {
   ready?.then(() => fountains()?.terrainChanged?.(), () => {});
 }
 
-export function installFountains(layer, model, scene, {summer = false, fixedFrame = false, waterElevation} = {}) {
+export function installFountains(layer, model, scene, {summer = false, fixedFrame = false, waterElevation, gates = null} = {}) {
   if (layer?.type !== 'FeatureCollection' || layer.version !== 1) return null;
   const fountains = layer.features ?? [];
   if (!fountains.length) return null;
@@ -281,8 +281,10 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
   const jetMaterial = materials.spray;
   const nozzleMaterial = new THREE.MeshStandardMaterial({color: '#4d5555', roughness: .56, metalness: .62});
   // Infer a grid inside the mapped basin. Point-only sites use their reviewed render footprint when present.
+  // The water of a site runs in the summer preview, or as its entry in the city calendar says.
+  const runs = feature => gates?.of('fountains', feature.id)?.on ?? summer;
   function buildSite(feature) {
-    const meshes = [], fields = [];
+    const meshes = [], fields = [], summer = runs(feature);
     const record = makeBasin(feature, model, group, meshes, summer, waterElevation, materials);
     if (!record) return null;
     addFamilyStonework(record, meshes, summer, model, materials);
@@ -331,6 +333,7 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
     }
     pickable.push(...meshes);
     jets.push(...fields);
+    record.runs = summer;
     record.meshes = meshes;
     record.fields = fields;
     record.terrain = terrainSignature(record);
@@ -397,12 +400,13 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
       }
       lastTerrainRefresh = milliseconds;
     }
-    if (!fixedFrame && summer && camera) {
+    if (!fixedFrame && camera && records.some(record => record.runs)) {
       clock.value = time;
       const cx = camera.position.x, cz = camera.position.z;
-      updated ||= records.some(({root}) => root.position.distanceTo(camera.position) < 320);
+      updated ||= records.some(({root, runs}) => runs && root.position.distanceTo(camera.position) < 320);
       for (const field of jets) {
         const {mesh, items, dummy, root} = field;
+        if (!mesh.visible) continue;
         if (Math.hypot(root.position.x - cx, root.position.z - cz) > 320) continue;
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
@@ -417,5 +421,11 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
     }
     return updated;
   }
-  return {group, pickable, tick, terrainChanged};
+  // Build the sites again whose water the calendar has started or stopped since.
+  function follow() {
+    for (const [index, record] of records.entries()) {
+      if (record.runs !== runs(record.feature)) records[index] = Object.assign(replaceSite(record), {stale: record.stale});
+    }
+  }
+  return {group, pickable, tick, terrainChanged, follow};
 }

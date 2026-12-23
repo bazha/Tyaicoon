@@ -166,6 +166,10 @@ The hours of a local day come from the first of these that has the day:
 
 The clock paints in the tick that reaches `nextChange`, so a garland goes out at 23:00 sharp while the lamps burn on. A jump over several boundaries paints once, at its destination. A paused clock stays idle.
 
+Fountains, boats, facades and advertising that an entry names follow it through [calendar-gates.js](src/calendar-gates.js). `gates.of('fountains', id)` is `{key, on, level}`, one object for everything on that entry, or null when no entry names the thing and its own rule applies. The clock updates the gates before it paints. Read `on` for water and `level` for light, and use `gates.watch` when a change means rebuilding something. To make another kind follow the calendar, add its key to `FOLLOWERS` in [city-calendar.js](src/city-calendar.js) and to `BINDINGS` in [calendar.py](../harness/calendar.py).
+
+These keep rules of their own: window light (occupancy by use and hour, with a slow fade after closing), lit bridges, monuments and distant buildings without a footprint in the scene, posters in transit shelters, and airfield lights.
+
 Groups on the same lighting rule share one set of materials, so the number of materials grows with the distinct rules and not with the groups.
 
 A calendar with a rule that cannot be evaluated is refused when it is created, with the entry and the field in the message. The viewer then warns in the console and shows the decorations in their own days.

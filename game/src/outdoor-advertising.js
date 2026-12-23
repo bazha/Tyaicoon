@@ -87,7 +87,7 @@ export function adDimensions({kind, width_m, height_m, base_height_m}) {
   };
 }
 
-function parts(feature, project, elevation, foundation, add) {
+function parts(feature, project, elevation, foundation, gate, add) {
   const p = feature.properties;
   if (feature.geometry?.type !== 'Point' || p?.renderable !== true || !Object.hasOwn(dimensions, p.kind)) return;
   if (p.mount !== 'freestanding' && !(p.kind === 'banner' && p.mount === 'building')) return;
@@ -107,7 +107,7 @@ function parts(feature, project, elevation, foundation, add) {
   const count = [1, 2, 3].includes(p.faces) ? p.faces : 3;
   const variant = creativeVariant(p.kind === 'poster-column' ? Math.PI * w / (count * h) : w / h);
   const path = creativePath(p.creativeId, variant);
-  const face = path ? {path, lighting: p.lighting} : 'canvas';
+  const face = path ? {path, lighting: p.lighting, gate} : 'canvas';
 
   if (p.kind === 'poster-column') {
     // The paper wraps over the drum. Repeat the artwork on the cylinder in equal sectors so it
@@ -155,7 +155,9 @@ function parts(feature, project, elevation, foundation, add) {
 }
 
 export function createOutdoorAdvertising({project, render = () => {}}) {
-  let night = 0;
+  let night = 0, gates = null;
+  // What the city calendar leaves of the light (calendar-gates.js); all of it without an entry.
+  const emission = ({adLighting, adGate}) => adEmission(adLighting, night) * (adGate?.level ?? 1);
   requestRender = render;
   const geometries = new Map(), materials = new Map();
   function geometry(shape) {
@@ -183,7 +185,7 @@ export function createOutdoorAdvertising({project, render = () => {}}) {
 
   function material(spec) {
     const lighting = spec.lighting ?? 'none';
-    const key = spec.path ? spec.path + ':' + lighting : spec;
+    const key = spec.path ? spec.path + ':' + lighting + (spec.gate ? ':' + spec.gate.key : '') : spec;
     if (!materials.has(key)) {
       let result;
       if (spec.path) {
@@ -192,8 +194,9 @@ export function createOutdoorAdvertising({project, render = () => {}}) {
         if (['external', 'backlit', 'digital'].includes(lighting)) {
           result.emissive.setHex(0xffffff);
           result.emissiveMap = map;
-          result.emissiveIntensity = adEmission(lighting, night);
           result.userData.adLighting = lighting;
+          result.userData.adGate = spec.gate;
+          result.emissiveIntensity = emission(result.userData);
           if (lighting === 'external') result.onBeforeCompile = illuminateFromAbove;
         }
       } else {
@@ -217,7 +220,7 @@ export function createOutdoorAdvertising({project, render = () => {}}) {
         parts(feature, (point) => {
           const [x, z] = project(point);
           return [x - group.position.x, z - group.position.z];
-        }, ground, adPaving?.get(feature.id), (shape, spec, matrix, feature) => {
+        }, ground, adPaving?.get(feature.id), gates?.of('advertising', feature.id) ?? null, (shape, spec, matrix, feature) => {
           const meshMaterial = material(spec);
           const key = shape + ':' + meshMaterial.id;
           if (!batches.has(key)) batches.set(key, {shape, meshMaterial, items: []});
@@ -234,7 +237,7 @@ export function createOutdoorAdvertising({project, render = () => {}}) {
         mesh.userData.featureAt = hit => attributed[hit.instanceId];
         const lighting = meshMaterial.userData.adLighting;
         if (lighting) mesh.onBeforeRender = (_renderer, _scene, _camera, _geometry, active) => {
-          active.emissiveIntensity = adEmission(lighting, night);
+          active.emissiveIntensity = emission(meshMaterial.userData);
         };
         mesh.computeBoundingSphere();
         mesh.receiveShadow = true;
@@ -243,11 +246,13 @@ export function createOutdoorAdvertising({project, render = () => {}}) {
       }
       group.add(ads);
     },
+    // The gates of the city calendar, given before the first tile is added.
+    follow(calendarGates) { gates = calendarGates; },
     ready: () => Promise.all(pending),
     setNight(value) {
       night = value;
       for (const result of materials.values()) {
-        if (result.userData.adLighting) result.emissiveIntensity = adEmission(result.userData.adLighting, night);
+        if (result.userData.adLighting) result.emissiveIntensity = emission(result.userData);
       }
     },
     owned: () => [...geometries.values(), ...materials.values(), ...textures.values()],
