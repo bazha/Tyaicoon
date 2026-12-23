@@ -57,6 +57,8 @@ Compiled landmark models and settled overlaps survive engine edits. Each is keye
 
 If a file of the engine changes while a build runs, that build finishes with the code it has loaded: from then on it stores nothing, and it reads only models whose key was already known when the file changed. After a successful build the model, tile and fact receipts used longest ago are removed while all of them exceed 2 GB. Those the build has used always stay. `./city municipal stages prune --dry-run` shows what would go, and `--cap BYTES` sets another limit.
 
+When models are missing and compiling them takes more than half a second, a few processes share the work: half of the processors, at most 4. `--model-workers N` sets another number, and 1 keeps all of it in the main process. The output is the same with any number. Each worker takes about 50 MB of memory plus the model it is at. Only recipes that do not depend on the whole engine (see above) go to a worker. If a worker dies or the engine is edited, the main process compiles the rest and says so. The code is in [model_workers.py](../harness/model_workers.py).
+
 Use `--no-stage-cache` to recompute stages, models, tiles and facts without reading or updating build receipts. Use `--cache` or `CITY_CACHE` to select an external directory you own. The defaults are `~/Library/Application Support/Tyaicoon/sources` on macOS and `$XDG_DATA_HOME/tyaicoon/sources` on Linux, falling back to `~/.local/share/tyaicoon/sources`. Intermediate data lives under `.stages/`. Keep the cache local and separate from any files you publish.
 
 ### Smaller tiles
