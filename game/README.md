@@ -30,7 +30,8 @@ Near a [configured platform](../docs/RAIL.md), open the train board, pick **Watc
 [Replay a service day](../docs/FLIGHT-DAY.md) from the city clock. In Now mode a configured [passenger board](../docs/FLIGHT-DAY.md#optional-dated-passenger-board) updates movement times. Click the runway, the apron or the terminal, or press **Flights**, for the arrivals and departures of the next 12 hours. A row with an arrow opens the aircraft and follows it. The card of an aircraft says who it is, what it is doing and what comes next; the codes and what is modelled are under Details.
 
 One line above the hour names the next landing or take-off at the airport in view ([next-event.js](src/next-event.js)). In view means the camera is within 4.5 km of a runway and below 4 km, with some of the runway or a stand on the screen. The line counts down within an hour, gives the hour up to 12 hours ahead and is absent beyond that. Press it to see where it happens. **Skip to it** appears when the event is more than ten minutes away and moves the city clock to about 40 seconds before it; the clock button at the bottom left returns to now. A railway station with a timetable uses the same line. Another kind of place needs only a provider, described at the top of that file.
- Run `npm run build:flights` here for the fictional practice field, with approach, landing, take-off, lighting and apron cameras.
+
+Run `npm run build:flights` here for the fictional practice field, with approach, landing, take-off, lighting and apron cameras.
 
 ## Aircraft gallery
 
