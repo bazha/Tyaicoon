@@ -74,6 +74,20 @@ def window(group, where):
     return {"from": first, "to": last}
 
 
+def source_of(record, where):
+    """The source that a group, or a rule or entry of the calendar, names for itself. Empty without one."""
+    source = fields(record.get("source", {}), f"The source of {where}", (), ("name", "url", "license", "date", "status"))
+    if source and not source.get("name"):
+        raise ValueError(f"The source of {where} needs a name")
+    return source
+
+
+def credit(scene, source):
+    """Add a source to those of the scene, once."""
+    if source and source not in scene["sources"]:
+        scene["sources"] = [*scene["sources"], source]
+
+
 def compile_model(model, where):
     fields(model, where, optional=("solids", "tubes", "bulbs", "pools"))
     out = dict(solids=[], tubes=[], bulbs=[], pools=[])
@@ -178,9 +192,7 @@ def compile_decorations(document, scene):
         if not isinstance(group["id"], str) or not _ID.fullmatch(group["id"]) or group["id"] in seen:
             raise ValueError(f"{where} needs an id of its own in small letters, digits and hyphens")
         seen.add(group["id"])
-        source = fields(group.get("source", {}), f"The source of {where}", (), ("name", "url", "license", "date", "status"))
-        if source and not source.get("name"):
-            raise ValueError(f"The source of {where} needs a name")
+        source = source_of(group, where)
         out.append(({"id": group["id"], **window(group, where)}, compile_group(group, ground, where), source))
     return out
 
@@ -197,7 +209,6 @@ def decorate(context, scene, directory):
             entry["parts"] = [dict(at=at, **store(directory, "decorations", cell)) for at, cell in cells]
             print(f"Festive decorations {group['id']}: lights on {lit} homes in {len(cells)} files")
         rows.append({**entry, **store(directory, "decorations", content)})
-        if source and source not in scene["sources"]:
-            scene["sources"] = [*scene["sources"], source]
+        credit(scene, source)
     if rows:
         scene["decorations"] = rows

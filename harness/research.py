@@ -33,7 +33,7 @@ TOPICS = {
     ),
     "places": (
         "Education registers and operator directories",
-        "schools universities fuel stations shops public art",
+        "schools universities fuel stations shops public art opening hours event programme",
     ),
     "imagery": (
         "National orthophoto service and local archives",
@@ -161,7 +161,7 @@ Read PROGRESS.md before resuming. Use ./city track STUDY to check the latest sta
 3. Prepare the first area profile following docs/BUILD.md. Run the research review with --area and inspect the missing tags and unresolved sources.
 4. Run ./city survey. Rank significant buildings, check ordinary roofs and review fountains, schools, fuel stations, artwork and lighting. Use ./city lidar for a classified point cloud when available.
 5. Check waterways separately using docs/WATER.md. Confirm open surfaces, flow, shorelines, buried reaches and seasonal services. Test expected water with ./city water and log gaps.
-6. Link fleet and timetable evidence separately. Attach sourced place stories. Use docs/FIELDWORK.md and docs/MUNICIPAL.md for the full sequence and fallbacks.
+6. Link fleet and timetable evidence separately. Attach sourced place stories. List events, seasonal and holiday opening hours and recurring shows with their sources for the city calendar in docs/BUILD.md. Use docs/FIELDWORK.md and docs/MUNICIPAL.md for the full sequence and fallbacks.
 7. Build and verify the district. Open ./city play, compare two camera angles and record conflicts, estimates, unsupported layers and the next checks.
 """
     )

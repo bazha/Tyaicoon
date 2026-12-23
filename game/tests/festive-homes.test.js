@@ -3,9 +3,11 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {appendOrdinaryBuilding} from '../src/building-fabric.js';
+import {createCityCalendar} from '../src/city-calendar.js';
 import {createDecorations} from '../src/decorations.js';
 import {PROFILES} from '../src/device-profile.js';
 import {footprintShape} from '../src/footprint-shape.js';
+import {civilInstant, clockFormatter} from '../src/start-time.js';
 
 const homes = {version: 1, status: 'Synthetic', cell_m: 1000, palettes: [['#ffd08a', '#ffd08a', '#ffd08a', '#ffd08a']]};
 const rows = {version: 1, strings: [0, 400, 0, 1000, 0, 0, 0, 34, 7, 0, 400, 0, 500, 200, 0, 0, 34, 7]};
@@ -114,6 +116,31 @@ test('a broken file is reported and asked for again on the next date only', asyn
   await decorations.setDate('2026-12-25');
   await go(0);
   assert.deepEqual([asked.length, drawn()], [3, [1]]);
+});
+
+test('a calendar entry decides when the strings stand and how brightly they are lit', async () => {
+  const formatter = clockFormatter('Europe/Vilnius'), at = wall => civilInstant(wall.slice(0, 10), wall.slice(11), formatter);
+  const usual = {...group, id: 'usual'};
+  const calendar = createCityCalendar({formatter, decorations: [group, usual], calendar: {version: 1,
+    rules: {evening: {kind: 'lit', follows: 'lamps', until: '23:00', level: .5}}, entries: [{id: 'lights', decoration: 'homes', lit: 'evening'}]}});
+  const {asked, parent, decorations, go, drawn} = town({groups: [group, usual], calendar});
+  const seen = () => decorations.stats().map(({visible, lit, light}) => [visible, lit, light]);
+  const power = () => parent.children.map(object => object.children[0].material.uniforms).map(({power, lamps}) => [power.value, lamps.value]);
+  decorations.setLamps(.8);
+  await decorations.setInstant(at('2026-12-05T23:59'));
+  await go(1000);
+  assert.deepEqual([asked, seen()], [[], [[false, false, 0], [false, false, 0]]]);
+  await decorations.setInstant(at('2026-12-06T00:00'));
+  await go(1000);
+  assert.deepEqual(seen(), [[true, false, 0], [true, true, .8]]);    // past the cutoff of the evening before
+  assert.deepEqual(asked, ['1', '1', 'near']);                       // unlit wires are too thin to see from here
+  await decorations.setInstant(at('2026-12-06T22:59'));
+  await go(1000);
+  assert.deepEqual([seen(), power(), drawn()], [[[true, true, .4], [true, true, .8]], [[.4, .8], [.8, .8]], [1, 1]]);
+  await decorations.setInstant(at('2026-12-06T23:00'));
+  assert.deepEqual([seen(), power(), drawn()], [[[true, false, 0], [true, true, .8]], [[0, .8], [.8, .8]], [0, 1]]);
+  await decorations.setInstant(at('2027-01-07T00:00'));
+  assert.deepEqual([seen(), drawn(), asked.length], [[[false, false, 0], [false, false, 0]], [0, 0], 4]);
 });
 
 // The build finds the edges from the footprint alone (harness/festive_homes.py). Here they meet the roofs the game draws, with a

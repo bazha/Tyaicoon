@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "rules": {
+    "evening-garland": {
+      "kind": "lit",
+      "follows": "lamps",
+      "until": "23:00",
+      "source": {
+        "name": "Tyaicoon sample fair programme",
+        "url": "urn:tyaicoon:example:fairground",
+        "license": "GPL-3.0-or-later",
+        "date": "2026-12-23",
+        "status": "Synthetic"
+      }
+    },
+    "stall-hours": {
+      "kind": "open",
+      "hours": {
+        "weekly": {
+          "mon": [["10:00", "21:00"]],
+          "tue": [["10:00", "21:00"]],
+          "wed": [["10:00", "21:00"]],
+          "thu": [["10:00", "21:00"]],
+          "fri": [["10:00", "21:00"]],
+          "sat": [["10:00", "21:00"]],
+          "sun": [["10:00", "21:00"]]
+        },
+        "dates": {
+          "2026-12-24": [["10:00", "17:00"]],
+          "2026-12-25": []
+        }
+      },
+      "source": {
+        "name": "Tyaicoon sample fair programme",
+        "url": "urn:tyaicoon:example:fairground",
+        "license": "GPL-3.0-or-later",
+        "date": "2026-12-23",
+        "status": "Synthetic"
+      }
+    },
+    "hall-shows": {
+      "kind": "performs",
+      "shows": [
+        {"id": "new-year-projection", "start": "2026-12-31T22:00", "end": "2027-01-01T01:00"},
+        {
+          "id": "lantern-show",
+          "hours": {
+            "dates": {"12-13": [["16:00", "17:00"]]},
+            "periods": [{"from": "12-01", "to": "01-06", "weekly": {"sat": [["17:00", "17:30"]]}}]
+          }
+        }
+      ],
+      "source": {
+        "name": "Tyaicoon sample fair programme",
+        "url": "urn:tyaicoon:example:fairground",
+        "license": "GPL-3.0-or-later",
+        "date": "2026-12-23",
+        "status": "Synthetic"
+      }
+    }
+  },
+  "entries": [
+    {"id": "stall", "site": "fair-square", "decoration": "stall", "lit": "evening-garland", "open": "stall-hours"},
+    {"id": "projection", "site": "fair-hall", "performs": "hall-shows"}
+  ]
+}

@@ -18,7 +18,7 @@ STAGES = {
     "water": "Water surfaces, banks, flow, crossings and seasonal navigation",
     "buildings": "Ordinary roofs, landmarks and courtyards",
     "streets": "Roads, crossings, bridges and signals",
-    "details": "Fountains, art, schools, shops, parks and lighting",
+    "details": "Fountains, art, schools, shops, parks, lighting, events and opening hours",
     "traffic": "Typical vehicles, demand and lane behaviour",
     "transit": "Timetable, fleet, stops and route checks",
     "stories": "Verified facts, stories and sources",

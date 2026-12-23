@@ -33,7 +33,7 @@ const vertexShader = `
   }`;
 const fragmentShader = `
   uniform vec3 colors[COLORS];
-  uniform float power;
+  uniform float power, lamps;
   flat varying vec3 vLook;
   varying vec2 at;
   varying float pixel, fade;
@@ -52,7 +52,7 @@ const fragmentShader = `
     if (most > 1.) light = mix(light / most, vec3(1.), .45 * (1. - 1. / most));
     float wire = edge(abs(at.y) - .008) * min(1., .016 / pixel);
     float glass = edge(length(vec2(beside, at.y + .03)) - .032) * step(pixel, .05);
-    vec3 body = mix(vec3(.13), tint(i) * .8 + .1, glass) * mix(1., .1, power);
+    vec3 body = mix(vec3(.13), tint(i) * .8 + .1, glass) * mix(1., .1, lamps);
     // One pass for both: the wire hides what is behind it, the light is added.
     gl_FragColor = vec4(body * max(wire, glass) + light * power, max(wire, glass)) * fade;
   }`;
@@ -79,7 +79,8 @@ export function stringGeometry({version, strings}) {
 }
 
 // `homes`: what the group's file says of them. `parts`: the manifest's files, each {file, at}. `read(file)` gives its content, or
-// null once the season is over. The squares are drawn as children of `parent`.
+// null once the season is over. `uniforms`: the `power` of these lights and that of the street `lamps`, which tells the wires night
+// from day. The squares are drawn as children of `parent`.
 export function createFestiveHomes({homes, parts = [], parent, project, read, uniforms, measure, drawn, reach}) {
   if (homes.version !== 1) throw new Error('Unknown version of the lights on homes');
   // The shader writes display values, as the bulbs of decorations.js do.

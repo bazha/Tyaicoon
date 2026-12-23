@@ -64,7 +64,7 @@ Restart the dev server after rebuilding a district. It stages a snapshot of the 
 | Mouse, touch, keyboard and camera flights | [camera rig](src/camera-rig.js), [camera math](src/camera-math.js), [view defaults](src/experience.js) | Ground anchor, tilt, clipping and Home |
 | Buildings and roofs | [architecture](src/architecture.js), [building fabric](src/building-fabric.js), [roof geometry](src/fabric-roofs.js) | Silhouette, courtyards, nearby ordinary buildings |
 | Terrain, rivers and fountains | [land cover](src/land-cover.js), [water](src/hydrography.js), [ferry example](../docs/WATER.md), [basins](src/fountains.js), [jets](src/fountain-water.js) | Dry and operating states, waterline and bridge clearance |
-| Day and night | [city clock](src/city-clock.js), [sun](src/sun.js), [street lights](src/street-lighting.js), [airfield lights and PAPI](src/airfield-lights.js), [festive decorations](src/decorations.js) and [lights on homes](src/festive-homes.js), [buildings](src/building-light.js) | Service date, zone, shadow direction and pavement |
+| Day and night | [city clock](src/city-clock.js), [sun](src/sun.js), [street lights](src/street-lighting.js), [airfield lights and PAPI](src/airfield-lights.js), [festive decorations](src/decorations.js) and [lights on homes](src/festive-homes.js), [city calendar](src/city-calendar.js), [buildings](src/building-light.js) | Service date, zone, shadow direction and pavement |
 | Road movement | [simulation](src/traffic-sim.js), [worker](src/traffic-worker.js), [drivers](src/traffic-drivers.js), [signals](src/traffic-signals.js), [drawing](src/road-traffic.js) | Lane placement, queues, intersection turns and vehicle counts |
 | Bus movement and selection | [timetable](src/transit-service.js), [lane paths](src/transit-lane-path.js), [follow camera](src/transit-follow.js), [fleet geometry](src/vehicle-fleet.js) | Stops, vehicle body, trip direction and continuity |
 | Search, selection, sharing and facts | [HUD](src/hud/hud.js), [selection](src/hud/selectable.js), [facts](src/hud/facts.js), [story lines](src/hud/discovery.js), [credits](src/hud/credits.js) | Click two neighbouring buildings and inspect their different sources |
@@ -138,6 +138,62 @@ A host can import `setWeather` from [weather.js](src/weather.js) and call `setWe
 A city with a [live snow provider](../docs/WEATHER.md) shows the snow on the ground today. A city with a weather report also gets a [weather button](../docs/WEATHER.md#the-weather-button) on the right: the current conditions and temperature, and a panel with the sources, a manual season and snow cover, and **Use live weather**. `setManualWeather({snow})` from weather.js sets the same manual cover and `setManualWeather(null)` ends it. A reading from a nearby weather station or a weather model replaces the calendar's cover while it is valid and the clock is live. `?weather=calendar` keeps the calendar.
 
 At 0.25, snow covers roughly a quarter of level ground in soft-edged white patches. Roofs follow the sun: the side turned from it whitens first and thaws last, and steep roofs shed sooner. Raise the cover and the same patches grow. Zoom out and unresolved patches blend into the average cover. Cleared roads stay clear and ice forms evenly on water.
+
+## City calendar
+
+[city-calendar.js](src/city-calendar.js) answers what stands, is lit, is open and performs at an instant of the city clock. It reads the scene's optional `calendar` and the days of its [festive decorations](../docs/BUILD.md#festive-decorations). It has no three.js, page or timer in it, and asking it never fetches a file.
+
+```js
+import {createCityCalendar, lightPower} from './city-calendar.js';
+
+const calendar = createCityCalendar({calendar: data.calendar, decorations: data.decorations, formatter});  // the clock's formatter
+const state = calendar.at('stall', clock.instant);
+// {id: 'stall', present: true, lighting: {level: 1, followsLamps: true}, opening: 'closed', performances: []}
+const power = lightPower(state.lighting, clock.lamps);
+```
+
+- `opening` is `open`, `closed`, `unknown` (nobody has given the hours of that weekday) or null for an entry without opening hours or one that does not stand now.
+- `performances` lists every running show as `{id, elapsed}`, in seconds since its start. A show has either a `start` and an `end` or `hours` of its own. With `hours` it runs in each of their intervals, and `elapsed` counts from the start of the interval that is running. Draw a show from `elapsed` alone and it is right after a seek, a rewind or a direct link.
+- `lighting` is null for an entry that has neither a lighting rule nor a decoration. A lighting rule with `hours` is dark on a weekday it does not list.
+- An entry with a `decoration` and no `stands` rule stands in the days of its group.
+- `atSite(site, instant)` lists the states of all entries at a site in the order of the calendar, and `sites()` the names of the sites. An unknown site gives an empty list.
+- `ofDecoration(id, instant)` finds the state by decoration group. `nextChange(instant)` is the next instant at which anything but `elapsed` can change.
+
+The state depends only on the instant and the clock's time zone. The viewer's time zone does not matter, and `season=` changes nothing when `date` and `time` are given. `?season=summer` on its own pins the clock to noon of the scenario day, or to 08:00 in a scene with a timetable, and the calendar follows that instant. An entry that does not stand is dark and silent and has no opening state, and no other entry is affected. Hours that run past midnight belong to the day they start on, so a day off does not cut short the night before.
+
+The hours of a local day come from the first of these that has the day:
+
+1. `dates` under the full date, `2026-12-25`. An empty list is a day off.
+2. `dates` under the day of every year, `12-25`. `02-29` exists only in leap years.
+3. The first of `periods` whose `from` and `to` contain the day, both included. `MM-DD` comes back every year and may cross New Year. The `weekly` table of the period replaces the usual one as a whole, so a weekday that it leaves out has unknown hours.
+4. `weekly`.
+
+The clock paints in the tick that reaches `nextChange`, so a garland goes out at 23:00 sharp while the lamps burn on. A jump over several boundaries paints once, at its destination. A paused clock stays idle.
+
+Groups on the same lighting rule share one set of materials, so the number of materials grows with the distinct rules and not with the groups.
+
+A calendar with a rule that cannot be evaluated is refused when it is created, with the entry and the field in the message. The viewer then warns in the console and shows the decorations in their own days.
+
+When the clocks change, a local time in the calendar means the first instant at which the city clock has reached it. The rule is the same in every time zone:
+
+| Local time | Instant | Example |
+| --- | --- | --- |
+| Skipped in spring | The change itself | Hours from 22:00 to 02:00 in Stockholm end when the clock jumps from 02:00 to 03:00. Hours from 02:30 begin then |
+| Repeated in autumn | The first occurrence | A light that burns until 02:30 goes out at the first 02:30 and stays out |
+| Midnight, where the change skips it | The first instant of the new day | On 24 April 2026 in Cairo the day begins at 01:00. Hours to 24:00 or 00:00 end there |
+
+An interval that crosses the change is shorter or longer by the time skipped or repeated, and `elapsed` counts real seconds. An interval that lies wholly in the skipped time does not happen that day. Setting the clock by hand to a skipped or repeated time follows a rule of its own (`civilInstant` in [start-time.js](src/start-time.js)). The calendar then answers for the instant where the clock lands.
+
+To add a venue or an effect, give it an entry in the calendar, keep the `calendar` made in [main.js](src/main.js) and read `at(id, clock.instant)` on the page's `city-time-change` event. A venue that knows only its place asks for the site:
+
+```js
+const here = calendar.atSite('Harbor square', clock.instant);
+const open = here.some(state => state.opening === 'open');
+```
+
+The clock sends the event on every paint, boundaries included. Between paints only `elapsed` moves; read it again in each frame that draws the show.
+
+In the browser console `window.__viewer.camera.calendar()` returns the instant, the lamp power, the next change and the state of every entry. `light` is an entry's power at that lamp power. `status` is how well the entry is known (such as `Observed` or `Estimated`), or null, and `statuses` has the same for each of its rules that says so, as in `{open: 'Estimated'}`. They change nothing in the state. `decorations()` beside it reports what is loaded and drawn.
 
 ## Traffic and public transport
 

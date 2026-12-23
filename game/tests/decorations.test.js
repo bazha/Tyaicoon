@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import {createCityCalendar} from '../src/city-calendar.js';
 import {createDecorations, decorationGeometry, standsOn} from '../src/decorations.js';
+import {civilInstant, clockFormatter} from '../src/start-time.js';
 
 const content = {version: 1, models: {
   star: {tubes: [{color: '#ffffff', radius: 0.1, glow: 2, path: [0, 0, 1, 0, 0, 2]}],
@@ -120,4 +122,77 @@ test('a group that fails leaves the others alone and is tried again on another d
   broken = false;
   await decorations.setDate('2026-12-25');
   assert.deepEqual(seen(), ['garland', 'tree']);
+});
+
+test('only a group with a light of its own gets its own materials, and its glow, bulbs and pools go out together', async () => {
+  const formatter = clockFormatter('Europe/Vilnius'), at = time => civilInstant('2026-12-24', time, formatter);
+  const wreath = {...tree, id: 'wreath', file: 'decorations-3.json'};
+  const calendar = createCityCalendar({formatter, decorations: [tree, garland, wreath], calendar: {version: 1,
+    rules: {evening: {kind: 'lit', follows: 'lamps', until: '23:00'}, days: {kind: 'stands', from: garland.from, to: garland.to}},
+    entries: [{id: 'lights', decoration: 'garland', stands: 'days', lit: 'evening'}]}});
+  const {decorations, parent} = scene([tree, garland, wreath], {calendar});
+  await decorations.setDate('2026-12-24', at('22:59'));
+  decorations.setLamps(0.8);
+  const materials = Object.fromEntries(parent.children.map(object => [object.name.split(': ')[1], object.children.map(mesh => mesh.material)]));
+  assert.deepEqual(materials.wreath.map((material, i) => material === materials.tree[i]), [true, true, true]);
+  assert.deepEqual(materials.garland.map((material, i) => material === materials.tree[i]), [false, false, false]);
+  // The program of the body is the same one: three keys it by the text of this function.
+  assert.equal(materials.garland[0].customProgramCacheKey(), materials.tree[0].customProgramCacheKey());
+  const powers = id => materials[id].map(material => {
+    if (material.uniforms) return material.uniforms.power.value;
+    const shader = {uniforms: {}, vertexShader: '', fragmentShader: ''};
+    material.onBeforeCompile(shader);
+    return shader.uniforms.lampPower.value;
+  });
+  assert.deepEqual(powers('garland'), [0.8, 0.8, 0.8]);
+  await decorations.setInstant(at('23:00'));
+  assert.deepEqual(powers('garland'), [0, 0, 0]);
+  assert.deepEqual(powers('tree'), [0.8, 0.8, 0.8]);
+  assert.deepEqual(decorations.stats().map(({id, drawCalls, lit, light}) => [id, drawCalls, lit, light]),
+    [['tree', 3, true, 0.8], ['garland', 1, false, 0], ['wreath', 3, true, 0.8]]);
+});
+
+test('groups on one lighting rule share one set of materials, whatever their days', async () => {
+  const formatter = clockFormatter('Europe/Vilnius'), at = time => civilInstant('2026-12-24', time, formatter);
+  const many = Array.from({length: 20}, (_, i) => ({...tree, id: 'garland-' + i, file: `g${i}.json`}));
+  const past = {...tree, id: 'past', from: '2025-12-01', to: '2025-12-31', file: 'past.json'};
+  const other = {...tree, id: 'other', file: 'other.json'};
+  const groups = [tree, ...many, past, other];
+  const calendar = createCityCalendar({formatter, decorations: groups, calendar: {version: 1,
+    rules: {evening: {kind: 'lit', follows: 'lamps', until: '23:00'}, late: {kind: 'lit', follows: 'lamps', until: '23:30'}},
+    entries: [...many, past].map(({id}) => ({id, decoration: id, lit: 'evening'})).concat({id: 'other', decoration: 'other', lit: 'late'})}});
+  const {decorations, parent} = scene(groups, {calendar});
+  decorations.setLamps(0.8);
+  await decorations.setDate('2026-12-24', at('22:00'));
+  const materials = ids => new Set(parent.children.filter(o => ids.includes(o.name.split(': ')[1])).flatMap(o => o.children.map(mesh => mesh.material)));
+  const ids = many.map(({id}) => id);
+  assert.equal(parent.children.length, 22);
+  assert.equal(materials(ids).size, 3);
+  assert.equal(materials(['tree', ...ids]).size, 6);
+  assert.equal(materials(['tree', 'other', ...ids]).size, 9);
+  const light = () => Object.fromEntries(decorations.stats().map(row => [row.id, row.light]));
+  // `past` follows the same rule but is away: it must not darken the others.
+  assert.deepEqual(light(), {tree: 0.8, ...Object.fromEntries(ids.map(id => [id, 0.8])), past: 0, other: 0.8});
+  await decorations.setInstant(at('23:00'));
+  assert.deepEqual(light(), {tree: 0.8, ...Object.fromEntries(ids.map(id => [id, 0])), past: 0, other: 0.8});
+  await decorations.setInstant(at('23:30'));
+  assert.equal(light().other, 0);
+  assert.equal(light().tree, 0.8);
+});
+
+test('the shadows are drawn again when the calendar puts a group up or away, and not when only a light turns', async () => {
+  const formatter = clockFormatter('Europe/Vilnius'), at = wall => civilInstant(wall.slice(0, 10), wall.slice(11), formatter);
+  let turned = 0;
+  const calendar = createCityCalendar({formatter, decorations: [garland], calendar: {version: 1,
+    rules: {evening: {kind: 'lit', follows: 'lamps', until: '23:00'}}, entries: [{id: 'lights', decoration: 'garland', lit: 'evening'}]}});
+  const {decorations} = scene([garland], {calendar, changed: () => { turned++; }});
+  decorations.setLamps(1);
+  const shown = async wall => { await decorations.setInstant(at(wall)); return turned; };
+  assert.equal(await shown('2026-12-05T23:59'), 0);
+  assert.equal(await shown('2026-12-06T00:00'), 1);
+  assert.equal(await shown('2026-12-06T22:00'), 1);
+  assert.equal(await shown('2026-12-06T23:00'), 1);
+  assert.equal(await shown('2026-12-27T23:59'), 1);
+  assert.equal(await shown('2026-12-28T00:00'), 2);
+  assert.equal(await shown('2026-12-20T12:00'), 3);
 });
