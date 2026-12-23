@@ -307,10 +307,11 @@ def schedule(context, scene):
         scene["calendar"] = calendar
 
 
-def furnish(context, scene, directory):
+def furnish(context, config, scene, directory):
     """Everything a district puts up or holds on some days: its decorations, then the calendar, which may name their groups.
-    Every district build calls this before it writes the scene."""
-    if context.config.get("decorations_file"):
+    Every district build calls this before it writes the scene. `config` is the area the build already holds, so a district
+    with neither file asks nothing of the context."""
+    if config.get("decorations_file"):
         decorate(context, scene, directory)
-    if context.config.get("calendar_file"):
+    if config.get("calendar_file"):
         schedule(context, scene)

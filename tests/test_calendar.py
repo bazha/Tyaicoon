@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from test_cli import CityCommands
 
 from deploy.pack_scene import pack_scene
-from harness.calendar import WEEKDAYS, compile_calendar, schedule
+from harness.calendar import WEEKDAYS, compile_calendar, furnish, schedule
 from harness.context import ROOT
 
 SCENE = {"clock": {"date": "2026-12-24", "timeZone": "Europe/Stockholm"}, "decorations": [
@@ -286,6 +286,13 @@ class CalendarTests(unittest.TestCase):
         for start, end in (("2026-03-29T01:30", "2026-03-29T02:00"), ("2026-03-29T02:30", "2026-03-29T03:30"), ("2026-03-28T02:10", "2026-03-28T02:50")):
             with self.subTest(start=start):
                 self.assertEqual(one("performs", shows=[dict(SHOW, start=start, end=end)])["shows"][0]["start"], start)
+
+    def test_a_district_without_either_file_asks_nothing_of_its_context(self):
+        # A host city may build through its own context. One with no decorations and no calendar must not need to know of them.
+        scene = {"buildings": {"features": []}}
+        furnish(SimpleNamespace(), {"id": "plain"}, scene, None)
+        self.assertEqual(scene, {"buildings": {"features": []}})
+
 
 
 class CalendarBuildTests(CityCommands):

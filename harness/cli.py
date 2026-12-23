@@ -131,7 +131,7 @@ def _build_locked(args, config, directory):
     experience.validate(scene["experience"], scene)
     from .calendar import furnish
 
-    furnish(context, scene, directory)
+    furnish(context, config, scene, directory)
     if config.get("intro_file") or config.get("credits_file"):
         from .presentation import compile_presentation
 

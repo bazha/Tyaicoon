@@ -129,7 +129,7 @@ def build_from_sources(context, config, args):
     directory = Path(args.output).resolve() / config["id"]
     from .calendar import furnish
 
-    furnish(context, scene, directory)
+    furnish(context, config, scene, directory)
     write_json(directory / "scene.json", scene)
     checksum = digest(directory / "scene.json")
     manifest = {
