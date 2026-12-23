@@ -82,7 +82,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     selected=a;
     card=flightCard({lines,parent,follow:following||null,onClose() { card=null; selected=null; listen(); },
       details() {
-        const m=leg(selected), p=placeOf(m,cities);
+        const m=leg(selected), p=m.resident ? {} : placeOf(m,cities);
         const airport=[p.airport,p.country].filter(Boolean).join(', ');
         return [...(airport ? [airport+(p.code?' · '+p.code:'')] : []),...details(m,now())];
       }});
@@ -94,7 +94,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     const t=now(), {service}=source();
     shown=boardRows(source(),t,live()?.rows);
     return shown.map(r=>{
-      const a=r.tomorrow || r.m.boardInfo?.kind==='cancelled' ? null : aircraftFor(service,r.m,t);
+      const a=r.m.boardInfo?.kind==='cancelled' ? null : aircraftFor(service,r.m,t);
       return {...boardRow(r,a && activityOf(a,t,activity),t,{cities,liveryOf}),present:Boolean(a)};
     });
   }

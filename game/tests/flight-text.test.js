@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activityOf,airlineOf,boardRows,cityIndex,phaseName,placeOf,typeName,typeOf,upcoming,PHASES} from '../src/flight-ui-data.js';
+import {aircraftFor,aircraftOf,activityOf,airlineOf,boardRows,cityIndex,phaseName,placeOf,typeName,typeOf,upcoming,PHASES} from '../src/flight-ui-data.js';
 import {boardRow,cardLines,flightEvent,plain,stepText} from '../src/flight-text.js';
 import {countdown,clockTime,nextEventText,HORIZON_S} from '../src/next-event-text.js';
 
@@ -135,4 +135,24 @@ test('board rows: order, midnight, late and cancelled',()=>{
   const cancelled={...departure,minute:870,boardInfo:{kind:'cancelled'}};
   assert.deepEqual(boardRows(source,13.9*H,[cancelled]).map(r=>r.scheduled/60),[840,870,900]);
   assert.deepEqual(boardRows(source,20*H).map(r=>[r.at/60,r.tomorrow]),[[1440+340,true]]);
+});
+
+test('a night on the stand leaves the next morning, and a resident flies nothing',()=>{
+  const morning={...departure,time:6*H};
+  const night={arrival:{...arrival,time:23*H},departure:morning,trip:{overnight:true}};
+  assert.deepEqual(card('overnight',23.9*H,{...night,offset:0}).slice(1),['Arrived from London STN at 23:00 · parked overnight','Departs to Milan BGY at 06:00 tomorrow']);
+  assert.equal(card('stand',5.5*H,{...night,offset:-86400})[2],'Departs to Milan BGY in 30 min');
+  assert.equal(card('taxi-out',6*H-120,{...night,offset:-86400})[2],'Takes off in 2 min · runway 19');
+  const m={resident:true,title:'Business jet',type:'C25C',direction:null,residentStand:{id:'x',ref:'7'}};
+  const a=aircraftOf({start:0,end:86400,m,sample(t,pose) { pose.phase='parked'; return m; }});
+  assert.equal(activityOf(a,100).phase,'resident');
+  assert.deepEqual(card('resident',100,a),['Business jet · Cessna Citation CJ4','Based at this airport · stand 7','Not on the timetable']);
+  assert.equal(aircraftFor({buckets:[[{target:{trip:a.trip,offset:0},start:0,end:60}]]},departure,5),null);
+});
+
+test('tomorrow comes from the service when it lists the next day',()=>{
+  const early={...departure,time:5*H,flight_number:'QA13'};
+  const service={plan:source.service.plan,nextMovements:(t,n)=>[{at:86400+5*H,kind:'takeoff',direction:'departure',movement:early}]};
+  assert.equal(boardRows({...source,service},20*H).at(-1).m,early);
+  assert.deepEqual(upcoming({...source,service},20*H,1),[{m:early,at:86400+5*H}]);
 });

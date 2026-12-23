@@ -79,11 +79,15 @@ export function aircraftOf(trip,offset=0) {
     const pose={};
     const first=trip.m ?? trip.sample(trip.start,pose), last=trip.m ?? trip.sample(trip.end,pose);
     legs={arrival:[first,last].find(m=>m?.direction==='arrival')??null,
-      departure:[last,first].find(m=>m?.direction==='departure')??null};
+      departure:[last,first].find(m=>m?.direction==='departure')??null,
+      // An aircraft that flies nothing: a resident of the airfield.
+      resident:first?.direction ? null : first};
     aircraft.set(trip,legs);
   }
   return {...legs,trip,offset};
 }
+// The runway time of a leg on the clock. A trip that stays the night starts on one day and leaves on the next (`overnight`).
+export const legTime=(a,m)=>m.time+a.offset+(a.trip?.overnight && m===a.departure ? DAY : 0);
 // The aircraft that flies a movement, if it is in the scene at this clock time.
 export function aircraftFor(service,m,seconds) {
   const bucket=service?.buckets?.[Math.floor(seconds/60)] ?? [];
@@ -117,7 +121,7 @@ const samplePose={};
 function derived(a,seconds) {
   const t=seconds-a.offset, m=a.trip.sample(t,samplePose), phase=samplePose.phase;
   const arriving=m.direction==='arrival';
-  const at=leg=>leg ? leg.time+a.offset : null;
+  if(m.resident) return {phase:'resident',step:null,since:null,next:null};
   let name;
   if(phase==='approach' || phase==='final' || phase==='flare') name=m.time-t>25 ? 'approaching' : 'landing';
   else if(phase==='rollout' || phase==='exit') name='landing';
@@ -126,8 +130,8 @@ function derived(a,seconds) {
   else if(phase==='lineup' || phase==='takeoff-roll' || phase==='rotation') name=phase==='lineup'?'taxi-out':'takeoff';
   else if(phase==='climb' || phase==='turn') name='climb';
   else name=arriving ? 'taxi-in' : 'taxi-out';
-  const next=arriving && t<m.time ? {kind:'landing',at:at(a.arrival)}
-    : a.departure && t<a.departure.time ? {kind:'takeoff',at:at(a.departure)} : null;
+  const next=arriving && t<m.time ? {kind:'landing',at:legTime(a,m)}
+    : a.departure && seconds<legTime(a,a.departure) ? {kind:'takeoff',at:legTime(a,a.departure)} : null;
   return {phase:name,step:null,since:null,next};
 }
 // {phase, step, since, next: {kind, at} | null}. `external` is flight-activity.js's function (aircraft, clockSeconds).
@@ -146,8 +150,12 @@ export function activityOf(a,seconds,external=null) {
 
 const weekdayOf=date=>(new Date(date+'T00:00Z').getUTCDay()+6)%7;
 const nextDate=date=>new Date(Date.parse(date+'T00:00Z')+DAY*1000).toISOString().slice(0,10);
-// Rows of the next local day, from the schedule: the plan covers one day. `at` counts from this day's midnight.
+// Rows of the next local day: from the service when it knows them, so that an aircraft already here for the night is found,
+// else from the schedule, since the plan covers one day. `at` counts from this day's midnight.
 function tomorrow(source,before) {
+  if(typeof source.service.nextMovements==='function')
+    return source.service.nextMovements(DAY-.5,source.service.plan.movements.length+1000)
+      .filter(e=>e.movement && e.at>=DAY && e.at<=DAY+before).map(e=>({m:e.movement,at:e.at,tomorrow:true}));
   const {schedule,options={}}=source.block, date=nextDate(source.date), weekday=weekdayOf(date);
   const loops=schedule.date || options.date;
   const rows=[];

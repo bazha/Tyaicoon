@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The words of the airport interface. A line is a list of parts: a string, or {code} for the small secondary airport code.
-import {airlineOf,placeOf,typeOf} from './flight-ui-data.js';
+import {airlineOf,legTime,placeOf,typeOf} from './flight-ui-data.js';
 import {clockTime,countdown} from './next-event-text.js';
 
 export const plain=parts=>parts.map(p=>typeof p==='string' ? p : p.code).join('');
@@ -24,7 +24,7 @@ function lateText(m) {
 }
 function departs(a,activity,seconds,cities) {
   if(!a.departure) return null;
-  const at=activity.next?.kind==='takeoff' ? activity.next.at : a.departure.time+a.offset;
+  const at=activity.next?.kind==='takeoff' ? activity.next.at : legTime(a,a.departure);
   const wait=at-seconds, day=at>=86400 && seconds<86400 ? ' tomorrow' : '';
   const when=wait>=3*3600 ? ' at '+clockTime(at)+day : ' in '+countdown(wait);
   return ['Departs',...place('to',placeOf(a.departure,cities)),when+lateText(a.departure)];
@@ -34,11 +34,16 @@ function departs(a,activity,seconds,cities) {
 export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=null}={}) {
   const arrival=a.arrival, departure=a.departure,
     m=arrival && (!departure || ['approaching','landing','taxi-in'].includes(activity.phase)) ? arrival : departure ?? arrival;
+  if(!m) {
+    const r=a.resident, at=r?.residentStand;
+    return {number:null,color:null,who:[r?.title,typeOf(r)].filter(Boolean).join(' · ') || 'Aircraft',
+      doing:['Based at this airport'+(at?' · stand '+(at.ref??at.id):'')],next:['Not on the timetable']};
+  }
   const owner=airlineOf(m,liveryOf);
   const from=arrival && placeOf(arrival,cities), to=departure && placeOf(departure,cities);
   const stand=standName(m) ?? standName(arrival) ?? standName(departure);
   const arrived=(tail='')=>arrival ? ['Arrived',...place('from',from),' at '+clockTime(arrival.time)+tail] : null;
-  const takeoff=departure && departure.time+a.offset-seconds;
+  const takeoff=departure && legTime(a,departure)-seconds;
   const leaves=departure && ['Takes off in '+countdown(takeoff)+' · runway\u00a0'+departure.end.designator+lateText(departure)];
   const work=stepText(activity.step ?? step);
   const unknown=['Next flight not in this schedule'];
@@ -48,7 +53,7 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
   switch(lacks ? 'stand' : activity.phase) {
     case 'approaching':
       doing=['Arriving',...place('from',from??{})];
-      next=['Lands in '+countdown(arrival.time+a.offset-seconds)+' · runway\u00a0'+arrival.end.designator+lateText(arrival)];
+      next=['Lands in '+countdown(legTime(a,arrival)-seconds)+' · runway\u00a0'+arrival.end.designator+lateText(arrival)];
       break;
     case 'landing':
       doing=['Landing',...place('from',from??{})];
