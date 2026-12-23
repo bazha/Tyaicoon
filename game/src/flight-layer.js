@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import * as T from 'three';
-import {createAircraftLayer} from './aircraft.js';
+import {createAircraftLayer,liveries} from './aircraft.js';
 import {flightLamps} from './flight-lamps.js';
 import {mixedBodies} from './flight-batch.js';
 import {applyBoard} from './flight-board.js';
-import {boardView, boardLines} from './flight-board-view.js';
+import {boardLines} from './flight-board-view.js';
 import {createFlightRefresh} from './flight-refresh.js';
 import {bucketSeconds,compileService} from './flight-service.js';
+import {createFlightUI} from './flight-ui.js';
+import {aircraftOf} from './flight-ui-data.js';
 import {createTurnaroundLayer} from './turnaround-layer.js';
 
 import * as followMeModule from './flight-followme.js';
 
 const pad=n=>String(n).padStart(2,'0');
+// The technical lines of the card's Details: the codes, the board times, and what is modelled rather than observed.
 export function flightDetails(m,standStatus=null) {
   const arrival=m.direction==='arrival';
   const labels=[m.airline_name,m.airline].filter(Boolean).join(' · ');
@@ -30,23 +33,6 @@ export function flightDetails(m,standStatus=null) {
     ...(standStatus?['At the stand: '+standStatus+' (simulated)']:[]),
     ...boardLines(m),
     'Modelled: '+estimates.join(', ')];
-}
-
-function openCard(m,standStatus=null) {
-  const card=document.createElement('aside');
-  card.className='flight-card';
-  card.setAttribute('aria-label','Flight details');
-  const close=document.createElement('button');
-  close.type='button'; close.textContent='×'; close.setAttribute('aria-label','Close flight details');
-  close.onclick=()=>card.remove();
-  card.append(close);
-  for(const [i,line] of flightDetails(m,standStatus).entries()) {
-    const row=document.createElement(i===0?'strong':i>=3&&!line.startsWith('At the stand')?'small':'div');
-    row.textContent=line;
-    card.append(row);
-  }
-  document.body.append(card);
-  return card;
 }
 
 // Flat plane coefficients avoid allocating boxed intermediates in Three's
@@ -70,12 +56,17 @@ function intersects(planes,x,y,z,radius) {
 }
 
 export function createFlightLayer({scene,block,airfields,network=null,date,profile={},atlas,elevation=null,
-  clock,boardUrl,boardAirport,boardSource='Airport',showBoard=false,redraw,
+  clock,boardUrl,boardAirport,boardSource='Airport',redraw,
+  // The camera and the page the interface may use (flight-ui.js); `terminal(airport)` gives
+  // the terminal's place in scene metres.
+  view=null,terminal=null,
   // The turnaround at the stands (turnaround-layer.js): the scene's stand service table, the object layer whose static
   // equipment it replaces, and how to read the scene's coordinates. Without a table there is no turnaround layer.
   serviceTable=null,objects=null,project=null,frame:sceneFrame=null,followMe=followMeModule,carryOn=null}) {
   const capacity=40;
-  let service=compileService(block,airfields,network,date,elevation);
+  let service=compileService(block,airfields,network,date,elevation), activeBlock=block;
+  const terminalAt=terminal?.(block.schedule.airport)??null;
+  if(terminalAt) service.field.terminal=terminalAt;
   const bodies=mixedBodies(capacity,atlas), fleet=createAircraftLayer({capacity,bodies,lamps:flightLamps,reuseHandles:true});
   function prepare() {
     bodies.prepare(service.descriptors);
@@ -87,13 +78,29 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
   const planes=new Float64Array(24),vp=new T.Matrix4();
   const possible=new Array(capacity),shown=new Array(capacity),distances=new Float64Array(capacity);
   const phone=profile.name==='low'||profile.name==='minimal';
-  let count=0,card=null,lastNight=null,lastSeconds=0;
+  let count=0,lastNight=null;
   scene.add(fleet.group);
 
+  const ui=createFlightUI({clock,view,elevation,boardSource,redraw,
+    source:()=>({service,block:activeBlock,date:service.plan.date}),reference:block.schedule,
+    live:()=>board && {...board,rows:boardRows},
+    status:(m,seconds)=>turnaround?.status(m,seconds)??null,
+    details:(m,seconds)=>flightDetails(m,turnaround?.status(m,seconds)??null),
+    liveryOf:code=>liveries[code]??null,
+    onSkip:to=>{ if(board && to.days===0) skipped=to; }});
   const enabled=boardUrl && clock && block.schedule.airport===boardAirport && !block.schedule.date;
-  const panel=enabled && showBoard ? boardView(service.field,clock,boardSource,block.schedule.timeZone) : null;
-  let board=null;
-  const refresh=enabled ? createFlightRefresh({url:boardUrl,clock,onChange(feed,day,now) {
+  // A skip along today's board keeps that board: the reference week may not have the flight that was skipped to. Pausing the
+  // clock, leaving the day or going back in time returns to the reference timetable, as any manual time does.
+  let skipped=null;
+  const boardClock=clock && {
+    serviceDate:()=>clock.serviceDate(),
+    get live() {
+      if(clock.live) { skipped=null; return true; }
+      if(skipped && (clock.paused || clock.serviceDate()!==skipped.date || clock.localSeconds()<skipped.seconds-60)) skipped=null;
+      return skipped!==null;
+    }};
+  let board=null,boardRows=null;
+  const refresh=enabled ? createFlightRefresh({url:boardUrl,clock:boardClock,onChange(feed,day,now) {
     const next=feed?applyBoard(block,feed,day,now):null;
     if(next) for(const row of next.block.schedule.flights) row.boardInfo.source=boardSource;
     // Keep the current layer if a bad feed cannot produce a complete plan.
@@ -101,23 +108,24 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     if(next && candidate.plan.dropped.length) throw Error('Incomplete board plan');
     bodies.prepare(candidate.descriptors);
     service=candidate;
-    card?.remove(); card=null;
+    activeBlock=next?.block??block;
+    boardRows=next?.rows??null;
     board=next && {mode:next.mode,updatedAt:next.updatedAt,expiresAt:next.expiresAt,
       cancelled:next.cancelled,shifted:next.shifted};
-    panel?.update(next);
+    ui.rebind();
     redraw?.();
     return board;
   }}) : null;
   function frame(camera,time,night,localDate) {
     refresh?.sync();
-    panel?.frame(camera);
     if(localDate && !block.options?.date && !block.schedule.date && service.plan.date!==localDate) {
       service=compileService(block,airfields,network,localDate,elevation);
       prepare();
+      ui.rebind();
     }
     if(lastNight!==night) { fleet.setNight(night); lastNight=night; }
     const seconds=((time%86400)+86400)%86400;
-    lastSeconds=seconds;
+    ui.frame(seconds,performance.now());
     const candidates=service.buckets[Math.floor(seconds/bucketSeconds)];
     camera.updateMatrixWorld();
     const reach=night?24000:18000;
@@ -178,7 +186,6 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     return changed;
   }
   function pick(position,camera,canvas,padding=5,maxDistance=Infinity) {
-    card?.remove(); card=null;
     const point=new T.Vector3();
     let hit=null,best=Infinity;
     for(let i=0;i<count;i++) {
@@ -191,18 +198,19 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
       const size=r.handle.airframe.length*.5*camera.projectionMatrix.elements[5]*canvas.clientHeight/(2*distance);
       if(error<=padding+size && error<best) { best=error; hit=r; }
     }
+    ui.close();
     if(!hit) return false;
-    card=openCard(hit.m,turnaround?.status(hit.m,lastSeconds)??null);
+    ui.select(aircraftOf(hit.trip,hit.offset));
     return true;
   }
   return {frame,pick,setInJourney(active) {
       fleet.group.visible=!active;
       turnaround?.setVisible(!active);
-      if(active && card) { card.remove(); card=null; }
-    },get service(){return service;},get turnaround(){return turnaround;},
+      if(active) ui.close();
+    },ui,airport:block.schedule.airport,get service(){return service;},get turnaround(){return turnaround;},
     stats:()=>({visible:count,drawCalls:count?2:0,triangles:bodies.stats().triangles,
       paintBytes:bodies.stats().paintBytes,issues:service.plan.issues,dropped:service.plan.dropped,
       movements:service.plan.movements.length,day:service.plan.date,board,turnaround:turnaround?turnaround.stats():null,
       aircraft:shown.slice(0,count).map(r=>({number:r.m.flight_number,...r.pose}))}),
-    dispose(){refresh?.dispose(); panel?.dispose(); card?.remove(); turnaround?.dispose(); fleet.dispose();}};
+    dispose(){refresh?.dispose(); ui.dispose(); turnaround?.dispose(); fleet.dispose();}};
 }

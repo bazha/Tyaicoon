@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The words of the airport interface. A line is a list of parts: a string, or {code} for the small secondary airport code.
+import {airlineOf,placeOf,typeOf} from './flight-ui-data.js';
+import {clockTime,countdown} from './next-event-text.js';
+
+export const plain=parts=>parts.map(p=>typeof p==='string' ? p : p.code).join('');
+const place=(word,p)=>p.name ? [' '+word+' '+p.name,...(p.code && p.code!==p.name ? [{code:' '+p.code}] : [])] : [];
+const standName=m=>m?.stand && !m.overflow ? 'stand '+(m.stand.ref??m.stand.id) : null;
+
+const steps={
+  deplaning:'passengers getting off',boarding:'passengers boarding','unloading bags':'unloading bags','loading bags':'loading bags',
+  fuelling:'refuelling',catering:'loading meals',servicing:'being serviced','on stand':'waiting at the stand',
+  'ready for pushback':'ready to leave',pushback:'pushing back',
+};
+export function stepText(step) {
+  if(!step) return null;
+  const key=step.trim().toLowerCase();
+  return steps[key] ?? key;
+}
+
+function lateText(m) {
+  const d=m?.boardInfo?.delayMinutes;
+  return d>0 ? ' · '+d+' min late' : '';
+}
+function departs(a,activity,seconds,cities) {
+  if(!a.departure) return null;
+  const at=activity.next?.kind==='takeoff' ? activity.next.at : a.departure.time+a.offset;
+  const wait=at-seconds, day=at>=86400 && seconds<86400 ? ' tomorrow' : '';
+  const when=wait>=3*3600 ? ' at '+clockTime(at)+day : ' in '+countdown(wait);
+  return ['Departs',...place('to',placeOf(a.departure,cities)),when+lateText(a.departure)];
+}
+
+// The three lines of an aircraft card. a: aircraftOf(), activity: activityOf(), step: what the stand is doing (null when unknown).
+export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=null}={}) {
+  const arrival=a.arrival, departure=a.departure,
+    m=arrival && (!departure || ['approaching','landing','taxi-in'].includes(activity.phase)) ? arrival : departure ?? arrival;
+  const owner=airlineOf(m,liveryOf);
+  const from=arrival && placeOf(arrival,cities), to=departure && placeOf(departure,cities);
+  const stand=standName(m) ?? standName(arrival) ?? standName(departure);
+  const arrived=(tail='')=>arrival ? ['Arrived',...place('from',from),' at '+clockTime(arrival.time)+tail] : null;
+  const takeoff=departure && departure.time+a.offset-seconds;
+  const leaves=departure && ['Takes off in '+countdown(takeoff)+' · runway\u00a0'+departure.end.designator+lateText(departure)];
+  const work=stepText(activity.step ?? step);
+  const unknown=['Next flight not in this schedule'];
+  let doing,next;
+  // An aircraft without the leg its phase speaks of is described by where it stands.
+  const lacks=['approaching','landing'].includes(activity.phase) ? !arrival : ['pushback','taxi-out','takeoff','climb'].includes(activity.phase) && !departure;
+  switch(lacks ? 'stand' : activity.phase) {
+    case 'approaching':
+      doing=['Arriving',...place('from',from??{})];
+      next=['Lands in '+countdown(arrival.time+a.offset-seconds)+' · runway\u00a0'+arrival.end.designator+lateText(arrival)];
+      break;
+    case 'landing':
+      doing=['Landing',...place('from',from??{})];
+      next=[stand ? 'Then taxis to '+stand : 'Then taxis to parking'];
+      break;
+    case 'taxi-in':
+      doing=arrived(' · taxiing to '+(stand??'parking')) ?? ['Taxiing to '+(stand??'parking')];
+      next=departs(a,activity,seconds,cities) ?? unknown;
+      break;
+    case 'pushback':
+    case 'taxi-out':
+      doing=['Leaving',...place('for',to??{}),activity.phase==='pushback' ? ' · pushing back from '+(stand??'the stand') : ' · taxiing to the runway'];
+      next=leaves ?? unknown;
+      break;
+    case 'takeoff':
+      doing=['Taking off',...place('for',to??{})];
+      next=to?.name ? ['Next stop: '+to.name+(to.country?', '+to.country:'')] : null;
+      break;
+    case 'climb':
+      doing=['Took off',...place('for',to??{}),...(departure?[' at '+clockTime(departure.time)]:[])];
+      next=to?.name ? ['Next stop: '+to.name+(to.country?', '+to.country:'')] : null;
+      break;
+    case 'overnight':
+      doing=arrived(' · parked overnight') ?? ['Parked overnight'+(stand?' at '+stand:'')];
+      next=departs(a,activity,seconds,cities) ?? unknown;
+      break;
+    case 'resident':
+      doing=['Based at this airport'+(stand?' · '+stand:'')];
+      next=departs(a,activity,seconds,cities) ?? ['No flight planned today'];
+      break;
+    default:
+      doing=arrived(' · '+(work ?? 'at '+(stand??'the stand'))) ?? [stand ? 'At '+stand+(work?' · '+work:'') : work ?? 'Parked'];
+      next=departs(a,activity,seconds,cities) ?? unknown;
+  }
+  return {number:m.flight_number||m.callsign||null,color:owner.color,
+    who:[owner.name ?? 'Airline not known',typeOf(m)].filter(Boolean).join(' · '),doing,next};
+}
+
+// The landing or take-off as an event of the next-event line (next-event.js).
+export function flightEvent({m,at},cities=null) {
+  const landing=m.direction==='arrival', p=placeOf(m,cities);
+  const where=p.name ? (landing?' from ':' to ')+p.name : '';
+  return {at,lead:(landing?'Landing':'Take-off')+where,later:(landing?'arrival':'departure')+where,
+    tail:landing && m.end ? 'runway\u00a0'+m.end.designator : null};
+}
+
+// ---------------------------------------------------------------------------------------------- the board
+
+export function eventLabel(info) {
+  if(info.kind==='cancelled') return 'Cancelled';
+  if(!info.event) return 'Scheduled';
+  const d=info.delayMinutes;
+  const delta=d===0?'On time':Math.abs(d)+' min '+(d<0?'early':'late');
+  const next=info.event.slice(0,10)===info.scheduled.slice(0,10)?'':info.event.slice(5,10)+' ';
+  return (info.kind==='actual'?'Actual ':'Est. ')+next+info.event.slice(11)+' · '+delta;
+}
+const doingNow={approaching:'On approach',landing:'Landing','taxi-in':'Landed · taxiing in',stand:'At the stand',overnight:'At the stand',resident:'At the stand',
+  pushback:'Pushing back','taxi-out':'Taxiing out',takeoff:'Taking off',climb:'Departed'};
+// One row: {time, place, code, airline, color, status, late, arrival}. `activity` is that of the aircraft now in the scene, or null.
+export function boardRow({m,at,scheduled},activity,seconds,{cities=null,liveryOf=null}={}) {
+  const p=placeOf(m,cities), owner=airlineOf(m,liveryOf), arrival=m.direction==='arrival', info=m.boardInfo;
+  const landed=activity && ['taxi-in','stand','overnight','resident','pushback','taxi-out','takeoff','climb'].includes(activity.phase);
+  let status;
+  if(info?.kind==='cancelled') status='Cancelled';
+  else if(at<=seconds) status=arrival ? (activity?.phase==='landing' ? 'Landing' : landed && activity.phase==='taxi-in' ? doingNow['taxi-in'] : 'Landed') : activity?.phase==='takeoff' ? 'Taking off' : 'Departed';
+  else if(activity && (arrival ? !landed : ['stand','overnight','resident','pushback','taxi-out','takeoff'].includes(activity.phase))) status=doingNow[activity.phase];
+  else status=null;
+  // The published times of a live board stay beside what the scene shows.
+  if(info?.event) status=[status,eventLabel(info)].filter(Boolean).join(' · ');
+  return {time:clockTime(scheduled),place:p.name ?? 'Not known',code:p.code && p.code!==p.name ? p.code : null,arrival,
+    airline:owner.name,number:m.flight_number||null,color:owner.color,status:status ?? 'Scheduled',
+    late:info?.kind==='cancelled' || info?.delayMinutes>0};
+}
