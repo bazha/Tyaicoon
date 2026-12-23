@@ -428,7 +428,7 @@ export function createDecorations({groups = [], baseUrl, parent, project, calend
     }),
     // What the decorations cost now, and the files asked for so far.
     totals: () => ({rows: rows.length, present: rows.filter(row => row.object).length, loading: rows.filter(row => row.loading).length, fetches,
-      materials: 3 * [...lights.values()].filter(light => light.materials).length + rows.filter(row => row.homes).length, drawCalls: rows.reduce((sum, row) => sum + drawCalls(row), 0)}),
+      materials: 3 * [...lights.values()].filter(light => light.materials).length + rows.reduce((sum, {homes}) => sum + (homes?.materials ?? 0), 0), drawCalls: rows.reduce((sum, row) => sum + drawCalls(row), 0)}),
     dispose() {
       take([]);
       for (const light of lights.values()) freeMaterials(light);
