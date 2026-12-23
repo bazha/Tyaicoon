@@ -47,7 +47,7 @@ test('an arrival waits hours for the next departure of its carrier, away from th
   assert.ok(a.longStay && !a.stand.bridge);
   assert.equal(a.stand.id, d.stand.id);
   assert.equal(on(s, 12 * H).filter(r => r.pose.phase === 'parked').length, 1);
-  assert.match(flightDetails(a).at(-1), /same aircraft as QA2 \(long stay\)/);
+  assert.match(flightDetails(a).at(-1), /Same aircraft as QA2 after a long stay: assumed/);
   // Nine hours is not one stay, and an ordinary turnaround is preferred to a long one.
   assert.equal(by(compile([flight(1, 400, 'arrival', 'QA1', 'RYR', 'B738'), flight(1, 960, 'departure', 'QA2', 'RYR', 'B738')]), 'QA1').pair, null);
   const two = compile([flight(1, 600, 'arrival', 'QA1', 'RYR', 'B738'), flight(1, 780, 'arrival', 'QA3', 'RYR', 'B738'), flight(1, 840, 'departure', 'QA2', 'RYR', 'B738')]);
@@ -59,7 +59,7 @@ test('an assumed type follows its partner and an observed one never changes', ()
   let [a, d] = pair(['A320'], [null]);
   assert.deepEqual([a.type, d.type, a.typeStatus, d.typeStatus, d.typeAdopted.sourceIndex], ['A320', 'A320', 'Observed', 'Estimated', 0]);
   assert.ok(a.pair !== null && a.stand === d.stand && !a.longStay);
-  assert.match(flightDetails(d).at(-1), /type taken from its partner flight/);
+  assert.match(flightDetails(d).join(' '), /Aircraft type: the same as on its other flight/);
   [a, d] = pair([null], ['A320']);
   assert.deepEqual([a.type, d.type, a.typeAdopted.sourceIndex, d.typeAdopted], ['A320', 'A320', 1, undefined]);
   [a, d] = pair(['A320'], ['B738']);

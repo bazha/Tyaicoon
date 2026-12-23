@@ -2296,8 +2296,14 @@ async function loadViewer(data, baseUrl) {
       }
     }
     selectCandidate(chosen);
-    if (flights && chosen.type === 'building') flights.ui.pickTerminal(chosen.hit.point.x, chosen.hit.point.z, chosen.feature?.properties);
+    if (flights && chosen.type === 'building') flights.ui.pickTerminal(chosen.hit.point.x, chosen.hit.point.z, chosen.feature?.properties, footprintOf(chosen.feature));
     goalsApi?.complete('select');
+  }
+  // The outer rings of a building in scene metres.
+  function footprintOf(feature) {
+    const {type, coordinates} = feature?.geometry ?? {};
+    const rings = type === 'Polygon' ? [coordinates[0]] : type === 'MultiPolygon' ? coordinates.map(part => part[0]) : [];
+    return rings.flat().map(point => model.project(point));
   }
   function selectCandidate(chosen, returnCard) {
     const record = chosen.moving?.read() ?? null, feature = record ?? chosen.feature;

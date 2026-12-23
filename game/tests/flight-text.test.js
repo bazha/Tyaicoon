@@ -9,11 +9,11 @@ const H=3600, end={designator:'19',heading_deg:190};
 const arrival={direction:'arrival',time:14*H,flight_number:'QA10',airline:'TST',airline_name:'Test Air',type:'B738',other_iata:'STN',
   other_airport:'EGSS',other_city:'London',other_country:'United Kingdom',other_name:'London Stansted',end,stand:{ref:'24',id:'s24'}};
 const departure={...arrival,direction:'departure',time:15*H,flight_number:'QA11',other_iata:'BGY',other_airport:'LIME',other_city:'Milan',
-  other_country:'Italy',other_name:'Milan Bergamo'};
+  other_country:'Italy',other_name:'Milan Bergamo',otherKm:1630};
 const both={arrival,departure,offset:0};
 const card=(phase,seconds,a=both,extra={},options={})=>{
   const c=cardLines(a,{phase,step:null,since:null,next:null,...extra},seconds,options);
-  return [c.who,nb(plain(c.doing)),c.next && nb(plain(c.next))];
+  return [nb(c.who),nb(plain(c.doing)),c.next && nb(plain(c.next))];
 };
 
 test('countdown wording never shows seconds or a zero',()=>{
@@ -52,11 +52,20 @@ test('the card has a line for who, now and next in every phase',()=>{
   assert.deepEqual(card('stand',14*H+35*60),[who,'Landed from London STN at 14:00 · at stand 24','Departs to Milan BGY in 25 min']);
   assert.deepEqual(card('pushback',15*H-400),[who,'Leaving for Milan BGY · pushing back from stand 24','Takes off in 7 min · runway 19']);
   assert.deepEqual(card('taxi-out',15*H-120),[who,'Leaving for Milan BGY · taxiing to the runway','Takes off in 2 min · runway 19']);
-  assert.deepEqual(card('takeoff',15*H),[who,'Taking off for Milan BGY','Next stop: Milan, Italy']);
-  assert.deepEqual(card('climb',15*H+60),[who,'Took off for Milan BGY at 15:00','Next stop: Milan, Italy']);
+  assert.deepEqual(card('takeoff',15*H),[who,'Taking off for Milan BGY','About 2 h 30 min in the air · 1,630 km']);
+  assert.deepEqual(card('climb',15*H+60),[who,'Took off for Milan BGY at 15:00','About 2 h 30 min in the air · 1,630 km']);
   assert.deepEqual(card('overnight',2*H,{...both,offset:0}),[who,'Landed from London STN at 14:00 · parked overnight','Departs to Milan BGY at 15:00']);
   assert.deepEqual(card('resident',12*H,{arrival:null,departure:null,offset:0,...{arrival:{...arrival}}}),[who,'Based at this airport · stand 24','No flight planned today']);
   for(const phase of PHASES) assert.equal(card(phase,14*H).slice(0,2).every(Boolean),true,phase);
+});
+
+test('a type keeps its number on the line, and a carrier without a name shows its code',()=>{
+  const words=m=>cardLines({arrival:m,departure:null,offset:0},{phase:'stand',next:null},15*H).who;
+  assert.equal(words({...arrival,type:'E195'}),'Test Air · Embraer\u00a0195');
+  const bare={...arrival,airline:null,airline_name:null,carrier:'0Q',flight_number:'0Q12'};
+  assert.equal(words(bare),'Airline 0Q · Boeing\u00a0737-800');
+  const row=boardRow({m:bare,at:0,scheduled:0},null,0);
+  assert.deepEqual([row.airline,row.named,row.number,row.color],[null,false,'0Q12',null]);
 });
 
 test('the card keeps its sense with one leg, no names, a delay and midnight',()=>{
@@ -143,10 +152,10 @@ test('a night on the stand leaves the next morning, and a resident flies nothing
   assert.deepEqual(card('overnight',23.9*H,{...night,offset:0}).slice(1),['Landed from London STN at 23:00 · parked overnight','Departs to Milan BGY at 06:00 tomorrow']);
   assert.equal(card('stand',5.5*H,{...night,offset:-86400})[2],'Departs to Milan BGY in 30 min');
   assert.equal(card('taxi-out',6*H-120,{...night,offset:-86400})[2],'Takes off in 2 min · runway 19');
-  const m={resident:true,title:'Business jet',type:'C25C',direction:null,residentStand:{id:'x',ref:'7'}};
+  const m={resident:true,role:'business',title:'Business jet',type:'C25C',direction:null,residentStand:{id:'x',ref:'7'}};
   const a=aircraftOf({start:0,end:86400,m,sample(t,pose) { pose.phase='parked'; return m; }});
   assert.equal(activityOf(a,100).phase,'resident');
-  assert.deepEqual(card('resident',100,a),['Business jet · Cessna Citation CJ4','Based at this airport · stand 7','Not on the timetable']);
+  assert.deepEqual(card('resident',100,a),['Business jet · Cessna Citation CJ4','Privately operated · parked at stand 7','Not a scheduled flight']);
   assert.equal(aircraftFor({buckets:[[{target:{trip:a.trip,offset:0},start:0,end:60}]]},departure,5),null);
 });
 

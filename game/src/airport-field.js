@@ -36,8 +36,19 @@ export function airportInView(field,camera,target,point,shown=false) {
   return field.stands?.some(s=>visible(s.stop[0],s.stop[1])) ? distance : null;
 }
 
-// Poses for controls.flyTo: the camera stands `polar` from the vertical at `azimuth` from the target (south is 0).
+// A building of the airfield: one that stands at the apron or beside the runway, by the press or by its outline ([x, z] points),
+// or a mapped terminal within reach of the apron. No name is read: a name can be in any language.
+export const TERMINAL_M=400;
+export function ofField(field,x,z,{outline=[],terminal=false}={}) {
+  if(onField(field,x,z) || outline.some(p=>onField(field,p[0],p[1]))) return true;
+  return terminal && Boolean(field.stands?.some(s=>Math.hypot(s.stop[0]-x,s.stop[1]-z)<TERMINAL_M));
+}
+
 const turned=(heading,by)=>{ const h=heading*Math.PI/180+by; return Math.atan2(Math.sin(h),-Math.cos(h)); };
+// The camera behind something that moves along `heading`, a little to its side: it and what lies ahead of it are in view.
+export const behind=heading=>turned(heading,Math.PI-.4);
+
+// Poses for controls.flyTo: the camera stands `polar` from the vertical at `azimuth` from the target (south is 0).
 export function eventView(m,field,elevation=null) {
   const {end}=m, h=end.heading_deg*Math.PI/180, dx=Math.sin(h), dz=-Math.cos(h);
   const at=(x,z)=>({x,y:elevation?.(x,z) ?? end.elevation_m ?? 0,z});

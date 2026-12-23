@@ -177,7 +177,7 @@ function inputRows(schedule, ctx, duplicates) {
       airline_name: airlineName, type, other_airport: other,
       other_city: place?.city ?? null, other_country: place?.country ?? null, other_name: place?.name ?? null,
       other_label: place?.label ?? null, other_country_code: place?.countryCode ?? null, other_position: validPosition(pos) ? pos : null,
-      otherBearing: bearing(origin, pos), scheduledMinute: f.minute,
+      otherBearing: bearing(origin, pos), otherKm: distanceKm(origin, pos), scheduledMinute: f.minute,
       scheduledTime: f.minute * 60, sourceIndex: index,
       sizeClass: sizeClass(type),
       typeStatus, typeReason, typeFallback:!known,
@@ -408,6 +408,14 @@ export function turnBounds(row, cfg) {
 
 // Whose flight it is, for pairing: the airline, else the designator of the flight number (Estimated).
 export const carrierOf = m => m.airline ?? m.carrier ?? null;
+
+// The great circle between two airports [lon, lat], or null.
+function distanceKm(a, b) {
+  if (!validPosition(a) || !validPosition(b)) return null;
+  const [x1, y1, x2, y2] = [...a, ...b].map(v => v * Math.PI / 180);
+  const h = Math.sin((y2 - y1) / 2) ** 2 + Math.cos(y1) * Math.cos(y2) * Math.sin((x2 - x1) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
 
 function pairRows(rows, cfg) {
   for (const r of rows) r.pair = null;

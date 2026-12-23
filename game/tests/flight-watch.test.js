@@ -217,3 +217,31 @@ test('a late answer about reachable cities opens nothing',async()=>{
   assert.deepEqual([asked,changed,reach('A')],[1,1,true]);
   time=600001; reach('A'); await null; assert.equal(asked,2);
 });
+
+test('a skip follows the aircraft itself, also into the next day, and a touch of the camera ends the wait',()=>onPage(page=>{
+  for(const [direction,seconds,date] of [['arrival',9*H,dates[1]],['departure',9*H,dates[1]],['arrival',23.99*H,dates[1]]]) {
+    const ride=fakeRide(), a=airportOf(page,{seconds,date,follow:ride});
+    a.frame();
+    const e=a.layer.service.nextMovements(seconds,60).find(e=>e.direction===direction && (seconds<23*H || e.at>86400));
+    a.layer.ui.place.skip({at:e.at,m:e.movement});
+    a.frame();
+    assert.ok(ride.subject,direction+' is followed');
+    assert.equal(ride.subject.quiet,true);
+    assert.ok(Number.isFinite(ride.subject.azimuth));
+    assert.ok(a.card().textContent.includes(e.movement.flight_number));
+    assert.equal(a.at.date,e.at>86400 ? dates[2] : dates[1]);
+    a.layer.dispose();
+  }
+}));
+
+test('the line shows the aircraft that is here, and the runway when it is still far',()=>onPage(page=>{
+  const ride=fakeRide(), a=airportOf(page,{seconds:9*H,follow:ride});
+  a.frame();
+  const far=a.layer.service.nextMovements(9*H,60).find(e=>e.direction==='arrival' && e.at>9*H+1800);
+  a.layer.ui.place.show({at:far.at,m:far.movement});
+  assert.equal(ride.subject,null);
+  a.at.seconds=far.at-20; a.frame();
+  a.layer.ui.place.show({at:far.at,m:far.movement});
+  assert.ok(ride.subject);
+  a.layer.dispose();
+}));

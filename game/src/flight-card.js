@@ -19,7 +19,7 @@ export function flightCard({lines,details,follow=null,onClose=()=>{},parent=docu
   card.setAttribute('aria-label','Aircraft');
   const close=closeButton(card,'Close aircraft details');
   const who=add(card,'h2');
-  chip(who,first.color);
+  if(first.color) chip(who,first.color);
   add(who,'span',first.who);
   const number=add(who,'small');
   const doing=add(card,'p',null,'flight-doing'), next=add(card,'p',null,'flight-next');

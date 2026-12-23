@@ -57,6 +57,15 @@ export function boardView({name,rows,note,choose,travel=()=>null,onToggle=()=>{}
   fly.type='button';
   fly.hidden=true;
   const source=add(foot,'small');
+  // The day's heading goes with its first row: alone at the lower edge it would name an empty day.
+  function fit() {
+    const edge=list.scrollTop+list.clientHeight;
+    for(let i=0;i<list.children.length-1;i++) {
+      const el=list.children[i], row=list.children[i+1];
+      if(el.className==='flight-day') el.style.visibility=row.offsetTop-list.offsetTop+44>edge ? 'hidden' : '';
+    }
+  }
+  list.addEventListener('scroll',fit,{passive:true});
   let signature,back=null,offered=null,lines=[];
   function draw() {
     const now=rows(), next=JSON.stringify(now);
@@ -80,12 +89,14 @@ export function boardView({name,rows,note,choose,travel=()=>null,onToggle=()=>{}
       add(where,'b',r.place);
       if(r.code) add(where,'small',' '+r.code);
       const who=add(row,'span',null,'flight-who');
-      chip(who,r.color);
+      // A grey chip with nothing behind it says nothing.
+      if(r.color || r.named!==false) chip(who,r.color);
       const carrier=[r.airline,r.number].filter(Boolean).join(' ');
       add(who,'span',carrier ? carrier+' · ' : '');
       add(who,'span',r.status,'flight-status').toggleAttribute('data-late',Boolean(r.late));
     });
     list.scrollTop=top;
+    fit();
     if(focused>=0) lines[focused]?.focus({preventScroll:true});
   }
   function offer() {

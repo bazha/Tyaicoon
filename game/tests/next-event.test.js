@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {PerspectiveCamera,Vector3} from 'three';
 import {createNextEventLine,nearestPlace,SKIP_FROM_S} from '../src/next-event.js';
 import {nextTrain} from '../src/next-event-rail.js';
-import {airportInView,eventView,onField,VIEW_M} from '../src/airport-field.js';
+import {airportInView,behind,eventView,ofField,onField,VIEW_M} from '../src/airport-field.js';
 import {skipTarget} from '../src/flight-ui.js';
 import {createRide} from '../src/hud/ride.js';
 
@@ -107,5 +107,19 @@ test('the ride follows an aircraft and lets go when it cannot',async()=>{
     x=10; ride.frame(16); assert.equal(controls.target.x,10);
     x=null; ride.frame(32);
     assert.equal(ride.following,null); assert.equal(ended,1); assert.equal(button.hidden,true);
+    // A subject with its own control for the way out leaves no second one, and may ask for a side to be seen from.
+    x=0; await ride.follow({id,quiet:true,azimuth:1,label:'Test Air',anchor:out=>out.set(x,0,0)});
+    assert.deepEqual([ride.following===id,button.hidden,controls.last.azimuth],[true,true,1]);
   } finally { globalThis.window=saved; }
+});
+
+test('a terminal is known by where it stands, not by its name or a setting',()=>{
+  const field={runways:[],stands:[{stop:[0,0]}]};
+  assert.equal(ofField(field,300,0),false);
+  assert.equal(ofField(field,300,0,{terminal:true}),true);
+  assert.equal(ofField(field,300,0,{outline:[[380,0],[90,0]]}),true,'its other side stands at the apron');
+  assert.equal(ofField(field,300,0,{outline:[[380,0],[200,0]]}),false);
+  assert.equal(ofField(field,900,0,{terminal:true}),false,'a bus terminal in the town');
+  // Behind an aircraft heading north is south of it, a little to the side.
+  assert.ok(Math.abs(behind(0))<.5); assert.ok(Math.abs(Math.abs(behind(180))-Math.PI)<.5);
 });

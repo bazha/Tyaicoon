@@ -14,29 +14,26 @@ import {createTurnaroundLayer} from './turnaround-layer.js';
 import * as followMeModule from './flight-followme.js';
 
 const pad=n=>String(n).padStart(2,'0');
-// The technical lines of the card's Details: the codes, the board times, and what is modelled rather than observed.
+// The card's Details: where each thing on the card comes from, one short sentence each.
 export function flightDetails(m,standStatus=null) {
-  if(m.resident) return [m.title,m.type+' · stand '+(m.residentStand.ref??m.residentStand.id),'Based here, not on the timetable (simulated)'];
-  const arrival=m.direction==='arrival';
-  const labels=[m.airline_name,m.airline].filter(Boolean).join(' · ');
-  const estimates=['runway '+m.end.designator,'path'];
-  if(m.typeFallback) estimates.push(m.typeReason);
-  if(m.typeStatus!=='Observed') estimates.unshift(m.type+' model');
-  if(m.stand&&!m.standReason) estimates.push('stand '+(m.stand.ref??m.stand.id));
-  if(m.status?.airline==='Estimated'||m.status?.airline==='Derived') estimates.push('carrier');
-  if(m.visualType && m.visualType!==m.type) estimates.push(m.visualType+' stand-in');
-  if(m.standReason) estimates.push(m.standReason);
-  if(m.typeAdopted) estimates.push('type taken from its partner flight');
-  if(m.partnerNumber) estimates.push('same aircraft as '+m.partnerNumber+(m.longStay?' (long stay)':m.overnight?' (night stop)':''));
-  else if(m.stay) estimates.push(arrival?'time on the stand, its next flight is not known':'time on the stand, its earlier flight is not known');
-  if(m.unassigned_service) estimates.push('hourly sample without a service number');
-  const title=m.flight_number||m.callsign||(arrival?'Arrival':'Departure');
-  return [title,(labels||'Carrier unknown')+' · '+m.type,
-    (arrival?'From ':'To ')+(m.other_airport||m.other_iata||'unknown')+' · '+
-      (m.boardInfo?'Airport board':pad(Math.floor(m.minute/60))+':'+pad(m.minute%60)+' local'),
-    ...(standStatus?['At the stand: '+standStatus+' (simulated)']:[]),
+  if(m.resident) return [(m.role==='freighter'?'Cargo':'Private')+' flights are not in the timetable.','Its type, colours and stand are simulated.'];
+  const arrival=m.direction==='arrival', number=m.flight_number||m.callsign, minute=m.scheduledMinute??m.minute;
+  const stand=m.stand && !m.overflow ? 'Stand '+(m.stand.ref??m.stand.id) : null;
+  const type=m.typeAdopted ? 'the same as on its other flight'
+    : m.typeFallback ? 'not one the game has ('+m.sourceType+'), drawn as an Airbus A320'
+      : m.typeStatus==='Observed' ? 'from the timetable'
+        : m.typeReason==='carrier fleet' ? "assumed from the airline's fleet" : m.sourceType ? 'assumed in the timetable' : 'assumed';
+  const airline=m.status?.airline==='Estimated' && m.carrierByNumber ? 'read from the flight number' : null;
+  return [
+    m.boardInfo ? 'Schedule: airport board.' : m.unassigned_service ? 'Schedule: hourly count, no flight number published.'
+      : 'Schedule: published timetable'+(number?', '+number:'')+' at '+pad(Math.floor(minute/60))+':'+pad(minute%60)+'.',
     ...boardLines(m),
-    'Modelled: '+estimates.join(', ')];
+    ...(airline ? ['Airline: '+airline+(m.airline_name?'':' ('+m.carrier+')')+'.'] : []),
+    'Aircraft type: '+type+(m.visualType && m.visualType!==m.type && !m.typeFallback ? ', drawn as a similar model' : '')+'.',
+    ...(standStatus ? ['At the stand: '+standStatus+' (simulated).'] : []),
+    (stand ? stand+', path' : 'Parking, path')+' and runway '+m.end.designator+': simulated.',
+    ...(m.partnerNumber ? ['Same aircraft as '+m.partnerNumber+(m.longStay?' after a long stay':m.overnight?' over a night':'')+': assumed.']
+      : m.stay ? ['Time on the stand: simulated, its '+(arrival?'next':'earlier')+' flight is not in the timetable.'] : [])];
 }
 
 // Flat plane coefficients avoid allocating boxed intermediates in Three's

@@ -2,15 +2,17 @@
 // The interface of one airport: the provider of the next-event line, the arrivals and departures, the card of an aircraft.
 // Driven by the flight layer's frame, once a second. It listens to the keyboard only while the board or a card is open.
 import {Vector3} from 'three';
-import {activityOf,aircraftFor,aircraftOf,boardRows,cityIndex,legTime,placeOf,upcoming} from './flight-ui-data.js';
+import {LINGER_S,activityOf,aircraftFor,aircraftOf,boardRows,cityIndex,legTime,placeOf,upcoming} from './flight-ui-data.js';
 import {boardRow,cardLines,flightEvent} from './flight-text.js';
-import {airportInView,eventView,onField} from './airport-field.js';
+import {airportInView,behind,eventView,ofField,onField} from './airport-field.js';
 import {boardSourceLine,boardView} from './flight-board-view.js';
 import {flightCard} from './flight-card.js';
 
 const DAY=86400;
-// How long before the runway event a skip lands: the last 2.5 km of an approach, the line-up of a departure.
-export const LEAD_S={arrival:40,departure:35};
+// How long before the runway event a skip lands: the last 2 km of an approach, the line-up of a departure.
+export const LEAD_S={arrival:30,departure:35};
+// How long after a skip the aircraft may take to come into the city's bounds before the camera stays at the runway.
+const WATCH_S=60;
 // What an aircraft does and since when, from the flight-activity contract when that module is in the build.
 const found=import.meta.env ? Object.values(import.meta.glob('./flight-activity.js',{eager:true})) : [];
 const flightActivity=found[0]?.flightActivity ?? found[0]?.activityAt ?? found[0]?.default ?? null;
@@ -58,6 +60,17 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     listening=wanted;
     window[wanted?'addEventListener':'removeEventListener']('keydown',key);
   }
+  // The aircraft a skip is about, until it is in view: the plan of another day is only compiled in the layer's next frame, and
+  // an aircraft on approach may still be outside the city.
+  let watched=null;
+  view?.controls?.addEventListener?.('input',()=>{ watched=null; });
+  function watch() {
+    const {service}=source(), t=now(), {direction,sourceIndex,left}=watched;
+    const e=service.nextMovements?.(t-LINGER_S,8).find(e=>e.direction===direction && e.movement.sourceIndex===sourceIndex);
+    if(!e || t<watched.from-1 || t>watched.from+left) { watched=null; return; }
+    const a=aircraftFor(service,e.movement,t);
+    if(a && inside(a) && select(a) && following) { following.start(true); card.refresh(); }
+  }
   function goTo(target) {
     view?.follow?.stop();
     view?.controls?.flyTo(target);
@@ -77,8 +90,9 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
   const following=view?.follow && {
     possible:()=>inside(selected),
     active:()=>selected!==null && view.follow.following===rideId,
-    start() {
-      view.follow.follow({id:rideId,ended:()=>card?.refresh(),distance:125,polar:1.12,label:lines()?.who.split(' · ')[0] ?? 'aircraft',
+    // `chase`: from behind, with what lies ahead of it in view, as after a skip.
+    start(chase=false) {
+      view.follow.follow({id:rideId,quiet:true,...(chase===true ? {azimuth:behind(leg(selected) && pose.heading)} : {}),ended:()=>card?.refresh(),distance:125,polar:chase===true ? 1.3 : 1.12,label:lines()?.who.split(' · ')[0] ?? 'aircraft',
         // Off the edge of the city there is nothing under the aircraft: the camera stays behind.
         // On a phone the card covers the lower part of the screen, so the aircraft rides above the middle.
         anchor:out=>inside(selected) ? out.set(pose.x,pose.y+(innerWidth<=620 ? -20 : 3),pose.z) : null});
@@ -88,6 +102,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
   };
   // False when the aircraft has left since it was drawn: there is nothing to say about it any more.
   function select(a) {
+    watched=null;
     card?.close();
     board?.close();
     if(!present(a)) return false;
@@ -153,6 +168,10 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
       return row ? {...flightEvent({...row,at:row.at+t-from},cities),id:row.m.sourceIndex,m:row.m} : null;
     },
     show(event) {
+      watched=null;
+      // The aircraft itself where it is in the scene, else the place where it will be.
+      const a=event.m.end && following ? aircraftFor(source().service,event.m,now()) : null;
+      if(a && inside(a) && select(a)) { following.start(pose.phase!=='parked'); card.refresh(); return; }
       const m=event.m.end ? event.m : null;
       // Tomorrow's flights have no runway yet: show the one in use today.
       const any=m ?? source().service.plan.movements.find(o=>o.direction===event.m.direction);
@@ -162,7 +181,9 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
       const to=skipTarget(event.at,LEAD_S[event.m.direction],clock.serviceDate());
       onSkip(to);
       clock.playAt(to.date,to.seconds,1);
+      card?.close();
       place.show(event);
+      if(following && !card) watched={direction:event.m.direction,sourceIndex:event.m.sourceIndex,from:to.seconds,left:WATCH_S};
     } : undefined,
     list:{label:'Flights',isOpen:()=>Boolean(board?.isOpen),open(from) { board?.isOpen ? board.close() : open(from); }},
   } : null;
@@ -186,11 +207,10 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     place,open:safe(open),select:safe(select,false),
     // A press on the runway, the apron or the terminal.
     pickField:safe((x,z)=>{ if(!view || !onField(field(),x,z)) return false; open(); return true; },false),
-    // A press on a building: the terminal, by its reviewed place or its own name.
-    pickTerminal:safe((x,z,properties={})=>{
-      const {terminal}=field(), said=[properties.name,properties.building,properties.aeroway].filter(Boolean).join(' ');
-      const near=terminal ? Math.hypot(terminal[0]-x,terminal[1]-z)<110 : /terminal|airport|aerodrome/i.test(said) && onField(field(),x,z);
-      if(!view || !near) return false;
+    // A press on a building: a terminal or another building of the airfield. `outline`: its footprint, [x, z] points.
+    pickTerminal:safe((x,z,properties={},outline=[])=>{
+      const terminal=[properties.aeroway,properties.building,properties.kind].some(v=>v==='terminal');
+      if(!view || !ofField(field(),x,z,{outline,terminal})) return false;
       open();
       return true;
     },false),
@@ -209,6 +229,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     }),
     frame:safe((time,wall)=>{
       seconds=time;
+      if(watched) watch();
       if(wall-last<1000) return;
       last=wall;
       card?.refresh();

@@ -26,7 +26,8 @@ export function nearbyTransit(bodies, camera, pointer, width, height, padding) {
 }
 
 // Lock to the trip, never to the reusable render mesh or the route number. follow(subject) keeps the camera on anything else that
-// moves (an aircraft): {id, label, anchor(out): its point now or null once it cannot be followed, distance, polar, ended()}.
+// moves (an aircraft): {id, label, anchor(out): its point now or null once it cannot be followed, distance, polar, azimuth, quiet, ended()}.
+// `quiet`: the subject has its own control for the way out, so the button here stays away.
 // At a fast clock it may cross kilometres in a second, so the camera moves with it exactly, from the start of the hand-over.
 export function createRide({button, controls, camera, getTransit, reducedMotion, onStart}) {
   let trip = null, subject = null, route = '', following = false, approaching = false, token = 0, last;
@@ -38,8 +39,8 @@ export function createRide({button, controls, camera, getTransit, reducedMotion,
     return body ? point.set(body.x,body.y+3.9,body.z) : null;
   }
   function paint() {
-    // A subject has its own Follow button (on its card), so this one only offers the way out.
-    button.hidden = subject ? !following : !trip;
+    // A subject has its own Follow button (on its card), so this one only offers the way out, if the card does not.
+    button.hidden = subject ? !following || Boolean(subject.quiet) : !trip;
     const label = subject?.label ?? route;
     button.setAttribute('aria-pressed',String(following));
     button.textContent = following ? 'Stop following · '+label : 'Follow '+label;
@@ -77,7 +78,8 @@ export function createRide({button, controls, camera, getTransit, reducedMotion,
     onStart();
     following = approaching = true;
     paint();
-    const landed = await controls.flyTo({target, distance:subject?.distance ?? Math.min(115,Math.max(58,controls.getDistance())), polar:subject?.polar ?? .80},
+    const landed = await controls.flyTo({target, distance:subject?.distance ?? Math.min(115,Math.max(58,controls.getDistance())), polar:subject?.polar ?? .80,
+      ...(Number.isFinite(subject?.azimuth) ? {azimuth:subject.azimuth} : {})},
       {instant:reducedMotion, duration:.65, track:anchor});
     if (request !== token) return;
     approaching = false;

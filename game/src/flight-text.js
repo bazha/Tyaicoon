@@ -31,14 +31,26 @@ function departs(a,activity,seconds,cities) {
   return ['Departs',...place('to',placeOf(a.departure,cities)),when+lateText(a.departure)];
 }
 
+// An aircraft type stays on one line: "Embraer 195" never breaks before its number.
+const whole=name=>name?.replaceAll(' ','\u00a0') ?? null;
+// How far and how long, from the positions of the two airports: a jet at 800 km/h and half an hour to climb, descend and line
+// up. An estimate, and said as one.
+export function legLength(m) {
+  if(!(m?.otherKm>50)) return null;
+  const minutes=Math.round((m.otherKm/800*60+30)/5)*5, km=Math.round(m.otherKm/10)*10;
+  return 'About '+countdown(minutes*60)+' in the air · '+km.toLocaleString('en-US')+' km';
+}
+// Without a name the carrier's code is still better than nothing.
+const whose=(m,owner)=>owner.name ?? (m.carrier ? 'Airline '+m.carrier : 'Airline not known');
+
 // The three lines of an aircraft card. a: aircraftOf(), activity: activityOf(), step: what the stand is doing (null when unknown).
 export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=null}={}) {
   const arrival=a.arrival, departure=a.departure,
     m=arrival && (!departure || ['approaching','landing','taxi-in'].includes(activity.phase)) ? arrival : departure ?? arrival;
   if(!m) {
     const r=a.resident, at=r?.residentStand;
-    return {number:null,color:null,who:[r?.title,typeOf(r)].filter(Boolean).join(' · ') || 'Aircraft',
-      doing:['Based at this airport'+(at?' · stand '+(at.ref??at.id):'')],next:['Not on the timetable']};
+    return {number:null,color:null,who:[r?.title,whole(typeOf(r))].filter(Boolean).join(' · ') || 'Aircraft',
+      doing:[(r?.role==='freighter' ? 'Cargo aircraft' : 'Privately operated')+(at?' · parked at stand '+(at.ref??at.id):' · parked here')],next:['Not a scheduled flight']};
   }
   const owner=airlineOf(m,liveryOf);
   const from=arrival && placeOf(arrival,cities), to=departure && placeOf(departure,cities);
@@ -47,7 +59,7 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
   const takeoff=departure && legTime(a,departure)-seconds;
   const leaves=departure && ['Takes off in '+countdown(takeoff)+' · runway\u00a0'+departure.end.designator+lateText(departure)];
   const work=stepText(activity.step ?? step);
-  const unknown=['Next flight not in this schedule'];
+  const unknown=['Next flight not in this schedule'], length=departure && legLength(departure);
   let doing,next;
   // An aircraft without the leg its phase speaks of is described by where it stands.
   const lacks=['approaching','landing'].includes(activity.phase) ? !arrival : ['pushback','taxi-out','takeoff','climb'].includes(activity.phase) && !departure;
@@ -71,11 +83,11 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
       break;
     case 'takeoff':
       doing=['Taking off',...place('for',to??{})];
-      next=to?.name ? ['Next stop: '+to.name+(to.country?', '+to.country:'')] : null;
+      next=length ? [length] : null;
       break;
     case 'climb':
       doing=['Took off',...place('for',to??{}),...(departure?[' at '+clockTime(departure.time)]:[])];
-      next=to?.name ? ['Next stop: '+to.name+(to.country?', '+to.country:'')] : null;
+      next=length ? [length] : null;
       break;
     case 'overnight':
       doing=arrived(' · parked overnight') ?? ['Parked overnight'+(stand?' at '+stand:'')];
@@ -90,7 +102,7 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
       next=departs(a,activity,seconds,cities) ?? unknown;
   }
   return {number:m.flight_number||m.callsign||null,color:owner.color,
-    who:[owner.name ?? 'Airline not known',typeOf(m)].filter(Boolean).join(' · '),doing,next};
+    who:[whose(m,owner),whole(typeOf(m))].filter(Boolean).join(' · '),doing,next};
 }
 
 // The landing or take-off as an event of the next-event line (next-event.js).
@@ -125,6 +137,6 @@ export function boardRow({m,at,scheduled},activity,seconds,{cities=null,liveryOf
   // The published times of a live board stay beside what the scene shows.
   if(info?.event) status=[status,eventLabel(info)].filter(Boolean).join(' · ');
   return {time:clockTime(scheduled),tomorrow:scheduled>=86400,place:p.name ?? 'Not known',code:p.code && p.code!==p.name ? p.code : null,arrival,
-    airline:owner.name,number:m.flight_number||null,color:owner.color,status:status ?? 'Scheduled',
+    airline:owner.name ?? (m.carrier && !m.flight_number?.startsWith(m.carrier) ? m.carrier : null),named:Boolean(owner.name),number:m.flight_number||null,color:owner.color,status:status ?? 'Scheduled',
     late:info?.kind==='cancelled' || info?.delayMinutes>0};
 }
