@@ -30,6 +30,8 @@ import {arrivalReservation,bodyFootprints,transitRig,limitTransitAdvances,reserv
 const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 export const LANE_OFFSET = 1.75;
+const SMOOTH_S = 4;  // a vehicle is shown where it was on average over this many seconds
+const SETTLE_S = 16;  // and over fewer in the first and the last seconds of its trip
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
@@ -1121,6 +1123,9 @@ export function createTransitFollow(index, options = {}) {
     for (const e of entries) {
       if (e.kind === 'move') {
         const id = e.trip[0], space = movingSpace(e.metre, actual.get(id));
+        const before = previousShown.get(id), goesOn = before?.kind === 'move' && before.shape === e.shape && !before.transfer;
+        e.trail = goesOn ? [...before.trail.slice(-SMOOTH_S - 1), e.metre] : [e.metre];
+        e.since = goesOn ? before.since : previousShown.size ? t : -Infinity;
         actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space});
         seen.add(id);
       }
@@ -1241,6 +1246,28 @@ export function createTransitFollow(index, options = {}) {
     return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+Math.atan2(Math.sin(turn), Math.cos(turn))*f];
   }
 
+  // The ticks move a vehicle at one speed for a second each, and it stands or goes from one tick to the next. Its mean
+  // place over the last seconds gets faster and slower evenly instead. It is never ahead of the place the ticks have
+  // cleared, and two vehicles on one line keep at least the gap they have there.
+  // `e.trail`: the metres at the last ticks, the newest at second `at`.
+  function smoothed({trip, trail, since}, at, time) {
+    // At either end of the trip another one takes over at the place of the tick: be there in time.
+    const near = Math.max(0, Math.min(1, Math.min(arrive(trip) - time, time - since) / SETTLE_S));
+    const seconds = SMOOTH_S * near * near * (3 - 2 * near), metreAt = t => {
+      const k = trail.length - 1 - (at - t), i = Math.floor(k);
+      return k <= 0 ? trail[0] : i >= trail.length - 1 ? trail.at(-1) : trail[i] + (k - i) * (trail[i + 1] - trail[i]);
+    };
+    if (seconds < .05) return {metre: metreAt(time), speed: metreAt(time + .5) - metreAt(time - .5)};
+    const from = time - seconds;
+    let sum = 0;
+    for (let a = from; a < time - 1e-9;) {
+      const b = Math.min(time, Math.floor(a + 1e-9) + 1);
+      sum += (metreAt(a) + metreAt(b)) / 2 * (b - a);
+      a = b;
+    }
+    return {metre: sum / seconds, speed: Math.max(0, metreAt(time) - metreAt(from)) / seconds};
+  }
+
   // Shown state of a trip at `time`, interpolated between ticks; null when hidden; the timetable's state when the
   // trip is not handled (another time than the clock's).
   function stateAt(trip, time) {
@@ -1253,11 +1280,15 @@ export function createTransitFollow(index, options = {}) {
     if (!ea) return null;   // hidden: at the depot, waiting for its first tick, or carried by its block's slot
     const f = Math.max(0, Math.min(1, time - ticks.a.t));
     const same = eb.kind === ea.kind && eb.shape === ea.shape;
-    const e = ea, metre = same ? ea.metre + f * (eb.metre - ea.metre) : e.metre;
+    const raw = same ? ea.metre + f * (eb.metre - ea.metre) : ea.metre;
+    const even = ea.trail && smoothed(same ? eb : ea, same && eb !== ea ? ticks.b.t : ticks.a.t, same ? time : ticks.a.t);
+    const e = ea, metre = even ? even.metre : raw;
+    // The metre shown at a tick, where the vehicle changes over to another place.
+    const shownAt = (x, t) => x.trail ? smoothed(x, t, t).metre : x.metre;
     const transition = !same || ea.blend || eb.blend || ea.lateral !== eb.lateral;
     const pose = lateral => transition ? mixPose(
-      ea.blend ?? pointAlong(ea.shape, ea.metre, lateralAt(ea, ea.metre)),
-      eb.blend ?? pointAlong(eb.shape, eb.metre, lateralAt(eb, eb.metre)), f) : pointAlong(e.shape, metre, lateral);
+      ea.blend ?? pointAlong(ea.shape, shownAt(ea, ticks.a.t), lateralAt(ea, ea.metre)),
+      eb.blend ?? pointAlong(eb.shape, shownAt(eb, ticks.b.t), lateralAt(eb, eb.metre)), f) : pointAlong(e.shape, metre, lateral);
     if(ea.transfer || eb.transfer){
       const a=physical(ea), b=physical(eb);
       const xy=mixPose(a,b,f), speed=span(a,b);
@@ -1273,11 +1304,11 @@ export function createTransitFollow(index, options = {}) {
       const st = index.state(trip, e.heldFor ? Math.min(time,trip[5].at(-1)-.001) : time);
       if (!st) return null;
       const offset=lateralAt(e,metre),xy = pose(offset);
-      const speed = same ? Math.max(0, eb.metre - ea.metre) : st.speed;
+      const speed = same ? even?.speed ?? Math.max(0, eb.metre - ea.metre) : st.speed;
       if(e.heldFor)return {...st,xy,meter:metre,offset,roadOffset:undefined,xyAt:undefined,
         stopped:true,speed:0,braking:true,indicator:null,holding:false,nextTrip:e.heldFor};
       return {...st, xy, meter: metre, offset, roadOffset: undefined, xyAt: undefined, speed,
-        braking: speed < .5 || st.braking, followHeld: metre < st.meter - .5, atBudget: ea.floor != null && ea.metre <= ea.floor + .01, floorBudget: ea.floorBudget, lagMetres: st.meter - metre};
+        braking: speed < .5 || st.braking, followHeld: raw < st.meter - .5, atBudget: ea.floor != null && ea.metre <= ea.floor + .01, floorBudget: ea.floorBudget, lagMetres: st.meter - raw, clearedMetres: Math.max(0, raw - metre)};
     }
     // A slot or a drive: the arriving trip's last state, moved.
     const base = index.state(trip, Math.min(time, trip[5].at(-1) - .001)) ?? {};

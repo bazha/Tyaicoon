@@ -148,8 +148,10 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
   // Bodies along the shape ahead of a moving vehicle, `aheadSeconds` at its present speed (at least 6 m).
   function pathAhead(state, horizonMetres = Infinity) {
     const {st, spec} = state, speed = st.speed ?? 0;
-    if (speed < .3 || st.layover) return [];
-    const reach = Math.min(horizonMetres, Math.max(6, speed * aheadSeconds)), bodies = [];
+    // The way the vehicle has cleared already is its own, also while it is only just moving off.
+    const cleared = st.clearedMetres ?? 0;
+    if (speed < .3 && cleared < 1 || st.layover) return [];
+    const reach = Math.min(horizonMetres, Math.max(6, speed * aheadSeconds, cleared + 2)), bodies = [];
     const path = laneSequences?.pathFor(String(index.data.patterns[st.trip[4]].shape), st.shape);
     for (let d = sampleMetres; d <= reach + 1e-6; d += sampleMetres) {
       const meter = st.meter + d, xy = st.xyAt?.(meter) ?? pointAlong(st.shape, meter, st.offset ?? 0);
