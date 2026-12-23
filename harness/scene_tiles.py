@@ -895,8 +895,15 @@ def store_pair(directory, cell, entry, render, props, ground=None, binary=None):
 class Source:
     """One version 1 scene taking part in an export."""
 
-    def __init__(self, scene, index, key=None, folder=None):
-        self.scene = scene
+    def __init__(self, scene, index, key=None, folder=None, calendar_sources=()):
+        """`calendar_sources`: those of the scene's sources that it has only for its decorations and its calendar."""
+        rest = list(scene.get("sources", ()))
+        self.calendar_sources = []
+        for record in calendar_sources:
+            if record in rest:  # once: another stage may have added the same record for itself
+                rest.remove(record)
+                self.calendar_sources.append(record)
+        self.scene = dict(scene, sources=rest) if self.calendar_sources else scene
         self.key = key
         self.folder = folder  # of the files the scene names
         self.lattice = None
@@ -1806,7 +1813,7 @@ def export(
             return terrain_welds[frame.cell(lon, lat)](lon, lat) - lattices[0].datum_m
 
         # Without a city lattice the bundle keeps the one ground of its district, or has none.
-        if areas := compile_areas(sources, directory, manifest.get("clock"), ground if city_lattice else None):
+        if areas := compile_areas(sources, directory, manifest, ground if city_lattice else None):
             manifest["calendar_areas"] = areas
     # Views placed on a bridge deck need the deck's tile (roadDecks / monumentDecks) before the camera moves.
     requires = {}
@@ -2002,13 +2009,17 @@ def layer_index(manifest):
     return {"tiled": tiled, "global": global_layers}
 
 
+def record_key(item, by):
+    """What tells a record of the manifest from the others. Two sources without a URL are two sources, unless they are the same."""
+    return item.get(by) or encode(item)
+
+
 def merged_manifest(sources):
     def unique(section, by):
         out, seen = [], set()
         for source in sources:
             for item in source.scene.get(section, []):
-                # Two sources without a URL are two sources, unless they are the same record.
-                key = item.get(by) or encode(item)
+                key = record_key(item, by)
                 if key not in seen:
                     seen.add(key)
                     out.append(item)
@@ -2222,9 +2233,11 @@ def sources_for(path, scene=None):
         sources, details = [], []
         for index, detail in enumerate(scene["details"]):
             detail_scene = read_detail(Path(path).parent, detail)
-            if any(detail.get(k) != detail_scene.get(k) for k in ("decorations", "calendar")):
+            carried = [k for k in ("decorations", "calendar") if detail_scene.get(k)]
+            if (any(detail.get(k) != detail_scene.get(k) for k in ("decorations", "calendar"))
+                    or carried and "calendar_sources" not in detail):
                 raise ValueError(f"The atlas does not carry the decorations or the calendar of {detail['id']!r}. Build it again")
-            sources.append(Source(detail_scene, index, detail["id"], Path(path).parent))
+            sources.append(Source(detail_scene, index, detail["id"], Path(path).parent, detail.get("calendar_sources", ())))
             details.append(
                 dict(id=detail["id"], title=detail["title"], bbox=detail["bbox"], sha256=detail["sha256"])
             )

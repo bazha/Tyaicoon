@@ -13,12 +13,13 @@ from deploy.scene_assets import (
     calendar_area_files,
     decoration_references,
     flight_day_reference,
+    read_calendar_areas,
     read_flight_day,
 )
 
 from .geography_osm import OSM_SOURCE
 from .preview import draw
-from .scene_tiles import TILE_NAME, reassemble
+from .scene_tiles import TILE_NAME, reassemble, record_key
 from .tile_packs import pack_names
 from .validation import validate_scene, verify
 
@@ -57,9 +58,16 @@ def credit(source):
     return "<li>" + " · ".join(fields) + "</li>"
 
 
-def page(manifest, folder):
+def page(manifest, folder, areas=()):
+    """The page of a package. It credits all sources, also those that a joined city keeps in its calendar `areas`."""
     title = escape(manifest["title"])
-    credits = "".join(credit(row) for row in manifest["sources"])
+    sources = list(manifest["sources"])
+    known = {record_key(row, "url") for row in sources}
+    for row in (row for area in areas for row in area.get("sources", ())):
+        if (key := record_key(row, "url")) not in known:
+            known.add(key)
+            sources.append(row)
+    credits = "".join(credit(row) for row in sources)
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -144,7 +152,8 @@ def package(path, out, *, engine=False, facts=None):
             from .engine import compile_engine
 
             compile_engine(site, folder)
-        (site / ("map.html" if engine else "index.html")).write_text(page(staged, folder), encoding="utf-8")
+        (site / ("map.html" if engine else "index.html")).write_text(
+            page(staged, folder, [area for _, area in read_calendar_areas(bundle, staged)]), encoding="utf-8")
         site.rename(out)
     print(f"Open {out / 'index.html'}")
     print(f"Viewer manifest: /generated/{folder}/scene.json")

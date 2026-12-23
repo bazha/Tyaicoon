@@ -206,15 +206,17 @@ export function createDecorations({groups = [], baseUrl, parent, project, calend
     rows = list.map(entry => {
       const old = before.get(entry.id), same = old?.entry.file === entry.file;
       if (same) before.delete(entry.id);
-      const row = same ? old : {object: null, lights: [], loading: false, failed: false, stands: false, near: false,
+      const row = same ? old : {object: null, lights: [], loading: false, failed: false, missed: false, stands: false, near: false,
         lighting: {level: 1, followsLamps: true}};
       const light = lightOf(calendar?.ownLight(entry.id) ?? null);
       if (row.light !== light) drop(row);   // its materials are those of another rule
       // `kept`: in reach and among the nearest; what is not kept is not loaded.
-      return Object.assign(row, {entry, light, box: entry.bbox ? groundBox(entry.bbox, project) : null, kept: !entry.bbox || Boolean(row.kept)});
+      // `asked`: its file may be asked for.
+      return Object.assign(row, {entry, light, box: entry.bbox ? groundBox(entry.bbox, project) : null, kept: !entry.bbox || Boolean(row.kept),
+        asked: !entry.bbox || Boolean(row.asked)});
     });
     for (const row of before.values()) {
-      row.kept = false;
+      row.kept = row.asked = false;
       drop(row);
     }
     // A rule that no group follows any more takes its materials along.
@@ -241,21 +243,24 @@ export function createDecorations({groups = [], baseUrl, parent, project, calend
   }
 
   // Which of the groups with a box may exist: those in reach that stand, the nearest first, then those that are loaded and may stand
-  // again. One that exists counts as a little nearer, so that two at the limit do not take turns.
+  // again. One that exists counts as a little nearer, so that two at the limit do not take turns. One whose file has failed (`missed`)
+  // takes no place from the others: when it is time to ask again, it is asked for beside them and gets a place once its file is in.
   function choose() {
     const near = [];
     for (const row of rows) {
       if (!row.box) continue;
       const metres = eye ? boxDistance(row.box, eye) : Infinity;
       row.near = Boolean(eye) && metres <= reach * (row.near ? LEAVE : 1);
-      if (!row.near) row.failed = false;
-      if (row.near && (row.stands || row.object || row.loading)) near.push({row, metres: metres / (row.kept ? LEAVE : 1)});
+      if (!row.near) row.failed = row.missed = false;
+      if (row.near && !row.failed && (row.stands || row.object || row.loading)) near.push({row, metres: metres / (row.kept ? LEAVE : 1)});
     }
     near.sort((a, b) => b.row.stands - a.row.stands || a.metres - b.metres);
-    const kept = new Set(near.slice(0, limit).map(({row}) => row));
+    const nearest = list => new Set(list.slice(0, limit).map(({row}) => row));
+    const kept = nearest(near.filter(({row}) => !row.missed)), first = nearest(near);
     for (const row of rows) {
       if (!row.box) continue;
       row.kept = kept.has(row);
+      row.asked = row.kept || row.missed && first.has(row);
       if (!row.kept) drop(row);
     }
   }
@@ -295,28 +300,31 @@ export function createDecorations({groups = [], baseUrl, parent, project, calend
 
   async function fetchGroup(row) {
     row.loading = true;
+    const again = row.missed;
     try {
       const content = await readWanted(new URL(row.entry.file, new URL(baseUrl, globalThis.location?.href)), {wait,
-        load: (...request) => { fetches++; return load(...request); }, wanted: () => row.stands && row.kept});
-      if (!content || !row.kept) return;   // left while its file was on the way
+        load: (...request) => { fetches++; return load(...request); }, wanted: () => row.stands && row.asked});
+      if (!content || !row.asked) return;   // left while its file was on the way
       row.object = build(row, content);
       row.object.visible = false;
       parent.add(row.object);
       row.object.updateMatrixWorld(true);
+      row.missed = false;
       show();
     } catch (error) {
-      row.failed = true;
+      row.failed = row.missed = true;
       console.warn(`Decorations ${row.entry.id} unavailable`, error);   // asked for again on the next date shown
     } finally {
       row.loading = false;
     }
+    if (row.box && (again || row.failed) && rows.includes(row)) await arrange();   // the places are others now
   }
 
   // Puts up what stands and is in reach, and asks for the files that are missing.
   function arrange() {
     choose();
     show();
-    return Promise.all(rows.filter(row => row.stands && row.kept && !row.object && !row.loading && !row.failed).map(fetchGroup));
+    return Promise.all(rows.filter(row => row.stands && row.asked && !row.object && !row.loading && !row.failed).map(fetchGroup));
   }
 
   // What the calendar says at the instant shown. It holds until the next boundary, so the paints between two of them ask nothing.

@@ -129,7 +129,7 @@ def build_from_sources(context, config, args):
     directory = Path(args.output).resolve() / config["id"]
     from .calendar import furnish
 
-    furnish(context, config, scene, directory)
+    calendar_sources = furnish(context, config, scene, directory)
     write_json(directory / "scene.json", scene)
     checksum = digest(directory / "scene.json")
     manifest = {
@@ -137,6 +137,7 @@ def build_from_sources(context, config, args):
         "bbox": config["bbox"],
         "scene_sha256": checksum,
         "inputs": [context.records[k] for k in sorted(context.records)],
+        **({"calendar_sources": calendar_sources} if calendar_sources else {}),
     }
     write_json(directory / "sources.json", manifest)
     # Stage keys, hits, timings and load averages: provenance, outside the hashed scene.

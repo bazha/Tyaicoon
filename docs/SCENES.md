@@ -118,8 +118,9 @@ A tiled city [joined from districts](MUNICIPAL.md#building-beyond-a-district) ha
 - `version` (`1`) and `id`, the same as in the row.
 - `decorations`, always present: the rows a single district has, each with a `bbox` in degrees around its sites and the whole of their models. The heights in the `decorations-*.json` files are metres above `terrain.datum_m` of the city.
 - `calendar`, optional, in the form a single district has. Its times are local to the `clock.timeZone` of the manifest.
+- `sources`, optional: the sources that the district has only for its decorations and its calendar, in the form of the manifest's `sources`. The key is missing when there are none. A source that the city also uses for something else is in the manifest and not here. Two areas may name the same source. To credit an area, add these records to those of the manifest.
 
-IDs are local to the area, so two districts can both have a `fair`. The full name of an entry, a show or a group is `<area id>/<local id>`. Sources stay in the `sources` of the manifest.
+IDs are local to the area, so two districts can both have a `fair`. The full name of an entry, a show or a group is `<area id>/<local id>`.
 
 The files of the groups are named only inside the area files. `deploy.scene_assets.calendar_area_files(folder, manifest)` checks all of them and returns their names. `./city verify`, `./city package` and `deploy/pack_scene.py` use it, so a missing or altered file stops each of them.
 

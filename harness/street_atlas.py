@@ -751,6 +751,8 @@ def _build_atlas(context, args):
                 )
             # The row names the files, so prune() keeps them, and the export knows which district they belong to.
             extra.update({k: local_scene[k] for k in ("decorations", "calendar") if local_scene.get(k)})
+            if extra.keys() & {"decorations", "calendar"}:
+                extra["calendar_sources"] = manifest.get("calendar_sources", [])
             details.append(
                 dict(
                     id=key,

@@ -308,10 +308,14 @@ def schedule(context, scene):
 
 
 def furnish(context, config, scene, directory):
-    """Everything a district puts up or holds on some days: its decorations, then the calendar, which may name their groups.
+    """Put up everything a district has on some days: its decorations, then the calendar, which may name their groups. Returns
+    the sources that the scene has only for them, which a joined city keeps with the district (calendar_areas.py).
+
     Every district build calls this before it writes the scene. `config` is the area the build already holds, so a district
     with neither file asks nothing of the context."""
+    others = len(scene.get("sources", ()))
     if config.get("decorations_file"):
         decorate(context, scene, directory)
     if config.get("calendar_file"):
         schedule(context, scene)
+    return scene.get("sources", [])[others:]

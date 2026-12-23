@@ -2,18 +2,20 @@
 """The decorations and the calendar of a city joined from districts (docs/SCENES.md, Calendar areas).
 
 Each district keeps its own, in one small file that the game reads when the camera comes near. The manifest holds only a short
-index, so the cost of a view does not grow with the number of districts."""
+index, so the cost of a view does not grow with the number of districts. The sources of the decorations and the calendar are in
+that file too."""
 
 import hashlib
 import json
 import math
+from collections import defaultdict
 
 from deploy.scene_assets import decoration_references, read_calendar_areas
 
 from .bundle_io import store
-from .decorations import relief
+from .decorations import drawn_ground, stand_together
 from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR
-from .scene_tiles import overlaps, terrain_weld_sampler
+from .scene_tiles import overlaps, record_key
 from .validation import checked_file
 
 BLOCKS = ("decorations", "calendar")
@@ -26,16 +28,6 @@ def refuse_profile(config):
     if named := [key for key in PROFILE_KEYS if config.get(key)]:
         raise ValueError(f"The city profile {config['id']!r} may not have {' or '.join(named)}. "
                          f"Put it in the profile of each district that it names in details: {', '.join(config['details'])}")
-
-
-def drawn_ground(scene):
-    """The height at which the game draws the ground of a district, above its own datum."""
-    ground, detail = relief(scene), scene.get("terrain_detail_height")
-    if not detail:
-        return ground
-    plain = terrain_weld_sampler(scene["terrain"], None, None)
-    refined = terrain_weld_sampler(scene["terrain"], detail, None)
-    return lambda lon, lat: ground(lon, lat) + refined(lon, lat) - plain(lon, lat)
 
 
 def extent(model, degrees):
@@ -80,20 +72,27 @@ def moved(content, bounds, before, after):
     return {**content, "sites": sites}
 
 
-def compile_areas(sources, directory, clock, ground=None):
+def area_sources(source, credited):
+    """The sources that only the decorations and the calendar of a district have, without those the city credits anyway."""
+    own = {record_key(record, "url"): record for record in reversed(source.calendar_sources)}      # the first of each URL
+    return [record for key, record in reversed(own.items()) if key not in credited]
+
+
+def compile_areas(sources, directory, manifest, ground=None):
     """Write the files of the areas and return their index. `ground` gives the drawn height of the merged ground above its datum,
     or is None where the bundle keeps the ground of the districts."""
-    zone = (clock or {}).get("timeZone")
-    index, owners = [], {}
+    zone = (manifest.get("clock") or {}).get("timeZone")
+    credited = {record_key(record, "url") for record in manifest.get("sources", ())}
+    index, put_up = [], defaultdict(list)
     for source in sources:
         scene = source.scene
         found = {key: scene[key] for key in BLOCKS if scene.get(key)}
-        own = (scene.get("clock") or {}).get("timeZone")
-        if own and own != zone and (zone or found):
-            raise ValueError(f"District {source.key!r} has the time zone {own!r} and the city has {zone!r}, from its first district. "
-                             "Give all districts of a city the same clock")
         if not found:
             continue
+        own = (scene.get("clock") or {}).get("timeZone")
+        if own and own != zone:
+            raise ValueError(f"District {source.key!r} has the time zone {own!r} and the city has {zone!r}, from its first district. "
+                             "Give each district with decorations or a calendar the clock of the first one")
         before = drawn_ground(scene) if ground else None
         rows = []
         for row in decoration_references(scene):
@@ -101,16 +100,19 @@ def compile_areas(sources, directory, clock, ground=None):
             # Without the heights: the same things put up by two districts can stand on two different grounds.
             places = [site[:3] + site[4:] for site in content["sites"]]
             same = hashlib.sha256(json.dumps([content["models"], places], sort_keys=True).encode()).hexdigest()
-            owner = owners.setdefault(same, (source.key, row["id"]))
-            if owner[0] != source.key:
-                raise ValueError(f"Districts {owner[0]!r} and {source.key!r} put up the same things in the same places: decoration groups "
-                                 f"{owner[1]!r} and {row['id']!r}. Keep the group in one of them")
+            for owner, other in put_up[same]:
+                if owner != source.key and stand_together(other, row):
+                    raise ValueError(f"Districts {owner!r} and {source.key!r} put up the same things in the same places on the same days: "
+                                     f"decoration groups {other['id']!r} and {row['id']!r}. Keep the group in one of them")
+            put_up[same].append((source.key, row))
             if ground:
                 content = moved(content, scene["bbox"], before, ground)
             rows.append({**row, **store(directory, "decorations", content), "bbox": group_bounds(content)})
         area = {"version": 1, "id": source.key, "decorations": rows}
         if "calendar" in found:
             area["calendar"] = found["calendar"]
+        if records := area_sources(source, credited):
+            area["sources"] = records
         reference = store(directory, "calendar-area", area)
         index.append({"id": source.key, "bbox": list(scene["bbox"]), **reference, "bytes": (directory / reference["file"]).stat().st_size})
     return index

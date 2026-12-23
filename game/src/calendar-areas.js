@@ -9,10 +9,13 @@
 // decorations inline: these are always in reach, keep their bare ids and give the results of createCityCalendar unchanged.
 // No three.js and no DOM.
 import {createCityCalendar} from './city-calendar.js';
-import {fetchNamed, pause, readWanted} from './named-fetch.js';
+import {WAITS_S, fetchNamed, pause, readWanted} from './named-fetch.js';
 
 export const MOVED_M = 50;    // the camera has to move this far before the distances are worked out again
 export const LEAVE = 1.25;    // what is in reach stays so up to this many times the reach
+export const START_WAIT_S = 3;    // the scene does not wait longer than this for its first districts
+// The file of a district in reach that has failed every time is asked for once more when the camera moves this long after.
+export const ASK_AGAIN_S = WAITS_S.at(-1);
 
 // A box in degrees as [x0, z0, x1, z1] of the scene.
 export function groundBox([west, south, east, north], project) {
@@ -38,8 +41,9 @@ export function moveGate() {
 // `areas`: the manifest's `calendar_areas`. `inline`: {calendar, decorations} of a scene of one district. `formatter`: the clock's.
 // `project`: longitude and latitude to the scene's x and z, needed with `areas` only. `reach`: metres. `keep`: how many
 // districts stay parsed, those in reach first. `onChange` hears that the districts in reach and loaded are others than before.
+// `now`: milliseconds.
 export function createCalendarAreas({areas = [], inline = null, baseUrl, formatter, project, reach = Infinity, keep = Infinity,
-  load = fetchNamed, onChange = () => {}, wait = pause}) {
+  load = fetchNamed, onChange = () => {}, wait = pause, now = () => performance.now()}) {
   // One district: its evaluator, the rows of its decorations and the way from its ids to those of the city and back.
   function contentOf({calendar = null, decorations = []}, area = null) {
     const make = block => createCityCalendar({calendar: block, decorations, formatter});
@@ -57,7 +61,8 @@ export function createCalendarAreas({areas = [], inline = null, baseUrl, formatt
   }
 
   const fixed = inline ? contentOf({calendar: inline.calendar ?? null, decorations: inline.decorations ?? []}) : null;
-  const index = new Map(areas.map(area => [area.id, {id: area.id, file: area.file, box: groundBox(area.bbox, project), near: false, loading: false}]));
+  const index = new Map(areas.map(area => [area.id, {id: area.id, file: area.file, box: groundBox(area.bbox, project), near: false, loading: false,
+    askAt: 0}]));
   const parsed = new Map();    // area id -> content, the one used last at the end
   const pending = new Set();   // the first attempts under way: a file that is retried holds nobody up
   const moved = moveGate();
@@ -83,21 +88,23 @@ export function createCalendarAreas({areas = [], inline = null, baseUrl, formatt
 
   async function fetchArea(area) {
     area.loading = true;
+    const again = area.askAt > 0;   // it has failed every time since it came into reach: one more try, not all of them
     let tried;
     const first = new Promise(resolve => { tried = resolve; });
     pending.add(first);
     first.then(() => pending.delete(first));
     let content = null;
     try {
-      const file = await readWanted(new URL(area.file, new URL(baseUrl, globalThis.location?.href)), {wait, tried,
+      const file = await readWanted(new URL(area.file, new URL(baseUrl, globalThis.location?.href)), {wait, tried, waits: again ? [] : WAITS_S,
         load: (...request) => { fetches++; return load(...request); }, wanted: () => area.near});
       // Left while its file was on the way: it is asked for again if the camera comes back.
       if (file && area.near) {
         if (file.version !== 1) throw new Error('Unknown version of the calendar area');
-        content = contentOf({calendar: file.calendar, decorations: file.decorations}, area.id);
+        content = {...contentOf({calendar: file.calendar, decorations: file.decorations}, area.id), sources: file.sources ?? []};
       }
     } catch (error) {
-      console.warn(`Calendar area ${area.id} unavailable`, error);   // asked for again when the camera comes back to it
+      area.askAt = now() + 1000 * ASK_AGAIN_S;
+      if (!again) console.warn(`Calendar area ${area.id} unavailable`, error);
     } finally {
       area.loading = false;
     }
@@ -132,11 +139,11 @@ export function createCalendarAreas({areas = [], inline = null, baseUrl, formatt
       let changed = false;
       for (const area of index.values()) {
         const near = boxDistance(area.box, eye) <= reach * (area.near ? LEAVE : 1);
-        if (near === area.near) continue;
+        const turned = near !== area.near, known = parsed.has(area.id);
         area.near = near;
-        const content = parsed.get(area.id);
-        if (content) changed = true;
-        else if (near && !area.loading) fetchArea(area);
+        if (turned) area.askAt = 0;
+        if (turned && known) changed = true;
+        if (near && !known && !area.loading && now() >= area.askAt) fetchArea(area);
       }
       if (!changed) return;
       // After all have come and gone, so that a district in reach is never put out for one that has just left.
@@ -145,12 +152,16 @@ export function createCalendarAreas({areas = [], inline = null, baseUrl, formatt
       refresh();
       onChange();
     },
-    // Resolves when every district in reach has been loaded, or has failed once and is being asked for again.
-    async settled() {
-      while (pending.size) await Promise.all(pending);
+    // Resolves when every district in reach has been loaded, or has failed once and is being asked for again, and after `seconds` at
+    // the latest: a request may never be answered. What comes later is heard of by `onChange` as ever.
+    async settled(seconds = Infinity) {
+      const all = async () => { while (pending.size) await Promise.all(pending); };
+      await (seconds === Infinity || !pending.size ? all() : Promise.race([all(), wait(seconds)]));
     },
     // The decorations of the districts that answer: the manifest's rows with the ids of the city.
     groups: () => active.flatMap(([, {rows}]) => rows),
+    // The sources that the files of these districts name, for the credits (map-credits.js). Those of the manifest are not among them.
+    sources: () => active.flatMap(([, {sources = []}]) => sources),
     // Of the index: how many are in reach, loaded (in reach and read), kept (read, but out of reach) and loading; the files
     // asked for so far, and each loaded district with the number of its entries and groups.
     stats() {

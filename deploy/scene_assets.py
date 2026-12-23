@@ -212,6 +212,10 @@ def read_calendar_areas(folder, scene):
         if (not isinstance(area, dict) or type(area.get("version")) is not int or area["version"] != 1
                 or area.get("id") != ref["id"] or "decorations" not in area):
             raise ValueError(f"Invalid calendar area: {ref['file']}")
+        records = area.get("sources", [{"name": "none"}])      # left out when there are none
+        if not isinstance(records, list) or not records or any(
+                not isinstance(row, dict) or not isinstance(row.get("name"), str) or not row["name"] for row in records):
+            raise ValueError(f"Invalid sources of a calendar area: {ref['file']}")
         for group in decoration_references(area):
             read_named(folder, group)
         areas.append((ref, area))

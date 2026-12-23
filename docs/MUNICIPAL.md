@@ -174,11 +174,11 @@ Inspect `pier-market-wide.png`, `pier-market-portrait.png` and `pier-market-bann
 
 Give each district its own [`decorations_file` and `calendar_file`](BUILD.md#festive-decorations). The city takes them from its `details`. The atlas build stops when the city profile names one of the two files itself.
 
-- The tile export writes one [calendar area](SCENES.md#calendar-areas) per district. Only its bounds and its file name are in the manifest, so a view costs the same whether the city has three such districts or sixty.
+- The tile export writes one [calendar area](SCENES.md#calendar-areas) per district. Only its bounds and its file name are in the manifest, so a view costs the same whether the city has three such districts or sixty. The sources of the decorations and the calendar are in the area file too. The page that `./city package` writes lists them all.
 - IDs only need to be unique inside a district.
 - Each site keeps its height above the ground when the export moves its district to the shared ground. A model stays rigid. Check a long string of bulbs in the 120 m beside a seam, where the ground of one district is blended into that of the other.
-- All districts need the `clock.timeZone` of the first one.
-- Where two districts overlap, put a group in one of them. The export stops when both put up the same models in the same places.
+- A district with decorations or a calendar needs the `clock.timeZone` of the first district. Others may have a different one, which the city does not use.
+- Where two districts overlap, put a group in one of them. The export stops when both put up the same models in the same places on a common day. The same things in different seasons are fine.
 - [ground_rebase](../harness/ground_rebase.py) refuses a city with calendar areas, because its decorations stand on the old ground. Build the city again instead.
 
 The repository deliberately excludes any particular city's source cache, municipal credentials, unique model catalogue, editorial archive and production releases. This means some commands require new city-specific configuration before they can run. The two example districts exercise the common path. Large municipal builds and provider-specific adapters need validation against the intended city.

@@ -131,7 +131,7 @@ def _build_locked(args, config, directory):
     experience.validate(scene["experience"], scene)
     from .calendar import furnish
 
-    furnish(context, config, scene, directory)
+    calendar_sources = furnish(context, config, scene, directory)
     if config.get("intro_file") or config.get("credits_file"):
         from .presentation import compile_presentation
 
@@ -205,6 +205,7 @@ def _build_locked(args, config, directory):
             sources=scene["sources"],
             inputs=inputs,
             scene_sha256=scene_hash,
+            **({"calendar_sources": calendar_sources} if calendar_sources else {}),
         ),
     )
     hits = stages.write_manifest(directory / "stages.json", AREA, config["id"], rows, stage_cache)

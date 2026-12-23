@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import {boxDistance, createCalendarAreas} from '../src/calendar-areas.js';
+import {ASK_AGAIN_S, START_WAIT_S, boxDistance, createCalendarAreas} from '../src/calendar-areas.js';
 import {createCityCalendar} from '../src/city-calendar.js';
 import {startClock} from '../src/city-clock.js';
 import {createDecorations, decorationGeometry} from '../src/decorations.js';
 import {PROFILES} from '../src/device-profile.js';
+import {WAITS_S} from '../src/named-fetch.js';
 import {civilInstant, clockFormatter} from '../src/start-time.js';
 
 const ZONE = 'Europe/Vilnius', formatter = clockFormatter(ZONE);
@@ -31,7 +32,7 @@ const district = (id, i) => {
 };
 const over = (i, y = 100) => ({x: 20000 * i + 1000, y, z: -1000});
 
-function city(names, {reach = 3000, keep = 12, limit = 48, answer = () => null, wait, inline = null} = {}) {
+function city(names, {reach = 3000, keep = 12, limit = 48, answer = () => null, wait, now, inline = null} = {}) {
   const districts = new Map(names.map((name, i) => [name, district(name, i)])), asked = [], parent = new THREE.Group(), changes = [];
   const load = async url => {
     const file = url.pathname.split('/').pop(), name = file.replace(/(-stall|-tree)?\.json$/, '');
@@ -42,7 +43,7 @@ function city(names, {reach = 3000, keep = 12, limit = 48, answer = () => null, 
   };
   let decorations = null, clock = null;
   const areas = createCalendarAreas({areas: [...districts.values()].map(({row}) => row), inline, baseUrl: 'https://example.org/town/', formatter, project,
-    reach, keep, load, wait, onChange: () => { changes.push(areas.groups().length); decorations.setGroups(areas.groups()); clock?.refresh(); }});
+    reach, keep, load, wait, now, onChange: () => { changes.push(areas.groups().length); decorations.setGroups(areas.groups()); clock?.refresh(); }});
   decorations = createDecorations({groups: inline?.decorations, baseUrl: 'https://example.org/town/', parent, project, calendar: areas, reach, limit, load, wait});
   return {areas, decorations, asked, parent, changes, districts,
     set clock(value) { clock = value; },
@@ -284,6 +285,65 @@ test('a file that fails holds up the start for one attempt only, and is asked fo
   await tasks();
   assert.equal(town.areas.stats().loaded, 1);
   assert.equal(warn.mock.callCount(), 0);
+});
+
+test('a district that failed every time is asked for once more as the camera moves within reach, but not at every step', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  let offline = true, ms = 5000;
+  const town = city(['port'], {answer: file => { if (offline && file === 'port.json') throw new TypeError('offline'); }, wait: async () => {}, now: () => ms});
+  const asks = () => town.asked.filter(file => file === 'port.json').length, all = 1 + WAITS_S.length;
+  const step = async i => { await town.go({...over(0), x: 1000 + 100 * i}); await tasks(); await tasks(); };
+  for (const i of [0, 1, 2]) await step(i);
+  assert.equal(asks(), all);
+  ms += 1000 * ASK_AGAIN_S - 1;
+  await step(3);
+  assert.equal(asks(), all);
+  ms += 1;
+  await step(4);
+  assert.equal(asks(), all + 1, 'one more try, not a round of them');
+  await step(5);
+  assert.equal(asks(), all + 1);
+  await town.go({...over(0), y: 5000});
+  await town.go(over(0));   // back at once: asked for as new
+  await tasks();
+  assert.equal(asks(), 2 * all + 1);
+  offline = false;
+  ms += 1000 * ASK_AGAIN_S;
+  await step(6);
+  assert.deepEqual([asks(), town.areas.stats().loaded], [2 * all + 2, 1]);
+  ms += 1000 * ASK_AGAIN_S;
+  await step(7);
+  assert.equal(asks(), 2 * all + 2);
+  assert.equal(warn.mock.callCount(), 2);
+});
+
+test('the start does not wait for a request that is never answered, and the district comes when it comes', async () => {
+  let arrive, over3;
+  const waits = [], town = city(['port'], {answer: file => file === 'port.json' ? new Promise(resolve => { arrive = () => resolve(null); }) : null,
+    wait: seconds => new Promise(resolve => { waits.push(seconds); over3 = resolve; })});
+  await town.areas.settled(START_WAIT_S);   // nothing is asked for: nothing to wait for
+  assert.deepEqual(waits, []);
+  await town.go(over(0));
+  let ready = false;
+  const start = town.areas.settled(START_WAIT_S).then(() => { ready = true; });
+  await tasks();
+  assert.deepEqual([waits, ready], [[START_WAIT_S], false]);
+  over3();
+  await start;
+  assert.equal(town.areas.stats().loaded, 0);
+  arrive();
+  await tasks();
+  assert.deepEqual([town.areas.stats().loaded, town.changes], [1, [2]]);
+  await town.areas.settled(START_WAIT_S);
+  assert.equal(waits.length, 1);
+});
+
+test('the districts used last stay read, also those that were used again', async () => {
+  const town = city(['port', 'hill', 'mill'], {keep: 2});
+  for (const i of [0, 1, 0, 2, 0]) await town.go(over(i));
+  assert.deepEqual(town.asked.filter(file => !file.includes('-')), ['port.json', 'hill.json', 'mill.json']);
+  await town.go(over(1));
+  assert.equal(town.asked.filter(file => file === 'hill.json').length, 2);
 });
 
 test('a district with a broken calendar keeps its decorations and leaves the others alone', async t => {
