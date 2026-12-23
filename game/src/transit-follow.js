@@ -31,6 +31,10 @@ const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 export const LANE_OFFSET = 1.75;
 const TRACKS_APART = 3;  // metres between the middles of two tracks on which trams pass each other
+const SMOOTH_S = 4;  // a vehicle is shown where it was on average over this many seconds
+const STAND_S = 10;  // the least a vehicle stands at a stop, with slowing down and setting off
+const QUEUE_AT_STOP_M = 40;
+const SETTLE_S = 16;  // and over fewer in the first and the last seconds of its trip
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
@@ -521,6 +525,23 @@ export function createTransitFollow(index, options = {}) {
   // A tick is a generator that yields when the slice's deadline passes (sliced across frames, see advance); run to
   // the end at once it is the same computation, so the result does not depend on the slicing.
   let deadline = Infinity;
+  // A vehicle stands at every stop between the ends of its trip, also when it is late and the timetable has gone on.
+  const calls = new Map();
+  function callsOf(trip) {
+    if (!calls.has(trip[4])) calls.set(trip[4], data.patterns[trip[4]].matches.slice(1, -1).filter(Boolean).map(m => m[0]));
+    return calls.get(trip[4]);
+  }
+  function standAtStop(e, was) {
+    const list = callsOf(e.trip);
+    e.call = was?.call ?? list.findIndex(m => m >= e.metre);
+    e.stood = was?.stood ?? 0;
+    if (e.call < 0 || e.call >= list.length) { e.call = list.length; return; }
+    const at = list[e.call];
+    // Behind another one at the stop it serves the stop from there.
+    if (was && (was.metre >= at - .5 || was.queued && was.metre >= at - QUEUE_AT_STOP_M)) e.stood++;
+    if (e.stood >= STAND_S) { e.call++; e.stood = 0; } else if (e.metre > at) e.metre = Math.max(at, was?.metre ?? at);
+  }
+
   function tick(t) { deadline = Infinity; const g = tickSteps(t); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
   function* tickSteps(t) {
     const entries = [];   // {trip, kind: 'move'|'slot'|'drive', shape, metre, pos, length}
@@ -573,6 +594,7 @@ export function createTransitFollow(index, options = {}) {
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
+      standAtStop(e, was);
       entries.push(e);
       if(approaching.has(trip[0]))approaching.set(trip[0],e);
     }
@@ -953,6 +975,7 @@ export function createTransitFollow(index, options = {}) {
       const extra = !byCar && lead.kind === 'move' ? movingSpace(lead.metre, actual.get(lead.trip[0])) : 0;
       const deficit = (lead.length + e.length) / 2 + o.gap + extra - ahead;
       if (deficit <= 0) continue;
+      e.behind = !byCar;
       // Behind a car (the bubble) the budget is carBudget: a queue at a red signal outlasts 45 s.
       const budget = byCar ? o.carBudget : o.budget;
       if (e.floor == null || e.floorBudget !== budget) { e.floorBudget = budget;
@@ -1141,7 +1164,11 @@ export function createTransitFollow(index, options = {}) {
     for (const e of entries) {
       if (e.kind === 'move') {
         const id = e.trip[0], space = movingSpace(e.metre, actual.get(id));
-        actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space});
+        const before = previousShown.get(id), goesOn = before?.kind === 'move' && before.shape === e.shape && !before.transfer;
+        e.trail = goesOn ? [...before.trail.slice(-SMOOTH_S - 1), e.metre] : [e.metre];
+        e.since = goesOn ? before.since : previousShown.size ? t : -Infinity;
+        const queued = Boolean(e.behind) && before != null && e.metre - before.metre < .05;
+        actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space, call: e.call, stood: e.stood, queued});
         seen.add(id);
       }
       // A late arrival, a queue advancing several places or a zero-dwell trip change can move a
@@ -1261,6 +1288,28 @@ export function createTransitFollow(index, options = {}) {
     return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+Math.atan2(Math.sin(turn), Math.cos(turn))*f];
   }
 
+  // The ticks move a vehicle at one speed for a second each, and it stands or goes from one tick to the next. Its mean
+  // place over the last seconds gets faster and slower evenly instead. It is never ahead of the place the ticks have
+  // cleared, and two vehicles on one line keep at least the gap they have there.
+  // `e.trail`: the metres at the last ticks, the newest at second `at`.
+  function smoothed({trip, trail, since}, at, time) {
+    // At either end of the trip another one takes over at the place of the tick: be there in time.
+    const near = Math.max(0, Math.min(1, Math.min(arrive(trip) - time, time - since) / SETTLE_S));
+    const seconds = SMOOTH_S * near * near * (3 - 2 * near), metreAt = t => {
+      const k = trail.length - 1 - (at - t), i = Math.floor(k);
+      return k <= 0 ? trail[0] : i >= trail.length - 1 ? trail.at(-1) : trail[i] + (k - i) * (trail[i + 1] - trail[i]);
+    };
+    if (seconds < .05) return {metre: metreAt(time), speed: metreAt(time + .5) - metreAt(time - .5)};
+    const from = time - seconds;
+    let sum = 0;
+    for (let a = from; a < time - 1e-9;) {
+      const b = Math.min(time, Math.floor(a + 1e-9) + 1);
+      sum += (metreAt(a) + metreAt(b)) / 2 * (b - a);
+      a = b;
+    }
+    return {metre: sum / seconds, speed: Math.max(0, metreAt(time) - metreAt(from)) / seconds};
+  }
+
   // Shown state of a trip at `time`, interpolated between ticks; null when hidden; the timetable's state when the
   // trip is not handled (another time than the clock's).
   function stateAt(trip, time) {
@@ -1273,11 +1322,15 @@ export function createTransitFollow(index, options = {}) {
     if (!ea) return null;   // hidden: at the depot, waiting for its first tick, or carried by its block's slot
     const f = Math.max(0, Math.min(1, time - ticks.a.t));
     const same = eb.kind === ea.kind && eb.shape === ea.shape;
-    const e = ea, metre = same ? ea.metre + f * (eb.metre - ea.metre) : e.metre;
+    const raw = same ? ea.metre + f * (eb.metre - ea.metre) : ea.metre;
+    const even = ea.trail && smoothed(same ? eb : ea, same && eb !== ea ? ticks.b.t : ticks.a.t, same ? time : ticks.a.t);
+    const e = ea, metre = even ? even.metre : raw;
+    // The metre shown at a tick, where the vehicle changes over to another place.
+    const shownAt = (x, t) => x.trail ? smoothed(x, t, t).metre : x.metre;
     const transition = !same || ea.blend || eb.blend || ea.lateral !== eb.lateral;
     const pose = lateral => transition ? mixPose(
-      ea.blend ?? pointAlong(ea.shape, ea.metre, lateralAt(ea, ea.metre)),
-      eb.blend ?? pointAlong(eb.shape, eb.metre, lateralAt(eb, eb.metre)), f) : pointAlong(e.shape, metre, lateral);
+      ea.blend ?? pointAlong(ea.shape, shownAt(ea, ticks.a.t), lateralAt(ea, ea.metre)),
+      eb.blend ?? pointAlong(eb.shape, shownAt(eb, ticks.b.t), lateralAt(eb, eb.metre)), f) : pointAlong(e.shape, metre, lateral);
     if(ea.transfer || eb.transfer){
       const a=physical(ea), b=physical(eb);
       const xy=mixPose(a,b,f), speed=span(a,b);
@@ -1293,11 +1346,11 @@ export function createTransitFollow(index, options = {}) {
       const st = index.state(trip, e.heldFor ? Math.min(time,trip[5].at(-1)-.001) : time);
       if (!st) return null;
       const offset=lateralAt(e,metre),xy = pose(offset);
-      const speed = same ? Math.max(0, eb.metre - ea.metre) : st.speed;
+      const speed = same ? even?.speed ?? Math.max(0, eb.metre - ea.metre) : st.speed;
       if(e.heldFor)return {...st,xy,meter:metre,offset,roadOffset:undefined,xyAt:undefined,
         stopped:true,speed:0,braking:true,indicator:null,holding:false,nextTrip:e.heldFor};
       return {...st, xy, meter: metre, offset, roadOffset: undefined, xyAt: undefined, speed,
-        braking: speed < .5 || st.braking, followHeld: metre < st.meter - .5, atBudget: ea.floor != null && ea.metre <= ea.floor + .01, floorBudget: ea.floorBudget, lagMetres: st.meter - metre};
+        braking: speed < .5 || st.braking, followHeld: raw < st.meter - .5, atBudget: ea.floor != null && ea.metre <= ea.floor + .01, floorBudget: ea.floorBudget, lagMetres: st.meter - raw, clearedMetres: Math.max(0, raw - metre)};
     }
     // A slot or a drive: the arriving trip's last state, moved.
     const base = index.state(trip, Math.min(time, trip[5].at(-1) - .001)) ?? {};
