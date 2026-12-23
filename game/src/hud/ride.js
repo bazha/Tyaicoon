@@ -27,9 +27,10 @@ export function nearbyTransit(bodies, camera, pointer, width, height, padding) {
 
 // Lock to the trip, never to the reusable render mesh or the route number. follow(subject) keeps the camera on anything else that
 // moves (an aircraft): {id, label, anchor(out): its point now or null once it cannot be followed, distance, polar, ended()}.
+// At a fast clock it may cross kilometres in a second, so the camera moves with it exactly, from the start of the hand-over.
 export function createRide({button, controls, camera, getTransit, reducedMotion, onStart}) {
   let trip = null, subject = null, route = '', following = false, approaching = false, token = 0, last;
-  const point = new Vector3(), shift = new Vector3();
+  const point = new Vector3(), shift = new Vector3(), was = new Vector3();
   function anchor() {
     if (subject) return subject.anchor(point);
     if (!trip) return null;
@@ -77,22 +78,31 @@ export function createRide({button, controls, camera, getTransit, reducedMotion,
     following = approaching = true;
     paint();
     const landed = await controls.flyTo({target, distance:subject?.distance ?? Math.min(115,Math.max(58,controls.getDistance())), polar:subject?.polar ?? .80},
-      {instant:reducedMotion, duration:.65});
+      {instant:reducedMotion, duration:.65, track:anchor});
     if (request !== token) return;
     approaching = false;
     if (!landed) return stop();
     last = null;
+    was.copy(controls.target);
   }
   function frame(now) {
     if (!following || approaching) return;
     if (controls.busy()) return stop();
     const target = anchor();
-    if (!target || target.distanceTo(controls.target)>160) return stop();
+    // A vehicle that jumps is another one; an aircraft is known by its own clockwork and cannot be mistaken.
+    if (!target || !subject && target.distanceTo(controls.target)>160) return stop();
     // Translate both ends by the same amount, as in the survey camera.
     // Smooth the 25 Hz vehicle samples without locking the viewing angle.
     const dt = last == null ? 16 : Math.max(0,now-last);
     last = now;
-    shift.subVectors(target,controls.target).multiplyScalar(reducedMotion ? 1 : 1-Math.exp(-dt/105));
+    // An aircraft has no samples to smooth: only what the hand-over left is eased away.
+    const share = reducedMotion ? 1 : 1-Math.exp(-dt/105);
+    if (subject) {
+      shift.subVectors(target,was);
+      was.copy(target).sub(controls.target).sub(shift).multiplyScalar(share);
+      shift.add(was);
+      was.copy(target);
+    } else shift.subVectors(target,controls.target).multiplyScalar(share);
     if (shift.lengthSq()<1e-6) return;
     controls.target.add(shift);
     camera.position.add(shift);

@@ -374,8 +374,9 @@ export function createCameraRig(camera, domElement, options = {}) {
     return {target: {x: target.x, y: target.y, z: target.z}, distance, azimuth, polar};
   }
   // Fly to {target: {x, y, z}, distance, azimuth, polar}; missing fields keep their present value. Resolves
-  // true when the flight lands, false when input or another move interrupted it.
-  function flyTo(pose, {instant = false, duration} = {}) {
+  // true when the flight lands, false when input or another move interrupted it. `track()` gives the target now when it
+  // moves during the flight, or null once it is lost: the flight then lands on it wherever it has got to, or is interrupted.
+  function flyTo(pose, {instant = false, duration, track = null} = {}) {
     cancelMotion();
     release(false);
     const from = poseNow();
@@ -394,7 +395,7 @@ export function createCameraRig(camera, domElement, options = {}) {
     }
     const plan = planFlight(from, to);
     return new Promise(resolve => {
-      flight = {plan, start: null, duration: duration ?? plan.duration, resolve, to};
+      flight = {plan, start: null, duration: duration ?? plan.duration, resolve, to, track};
       changed = true;
     });
   }
@@ -431,10 +432,17 @@ export function createCameraRig(camera, domElement, options = {}) {
     if (flight) {
       if (flight.start == null) flight.start = now;
       const t = Math.min(1, (now - flight.start) / 1000 / flight.duration);
-      const pose = t >= 1 ? flight.to : flight.plan.at(t);
-      apply(pose);
-      resolve();
-      if (t >= 1) { const done = flight.resolve; flight = null; done(true); }
+      const pose = {...(t >= 1 ? flight.to : flight.plan.at(t))}, goal = flight.track?.();
+      if (goal === null) cancelMotion();
+      else {
+        if (goal) {
+          const share = t * t * (3 - 2 * t), at = flight.to.target;
+          pose.target = {x: pose.target.x + (goal.x - at.x) * share, y: pose.target.y + (goal.y - at.y) * share, z: pose.target.z + (goal.z - at.z) * share};
+        }
+        apply(pose);
+        resolve();
+      }
+      if (flight && t >= 1) { const done = flight.resolve; flight = null; done(true); }
     }
     if (zoom) stepZoom(approach(dt, settings.settle));
     if (inertia) {
