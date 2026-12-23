@@ -419,3 +419,153 @@ test('a scene without a calendar keeps its groups, and a broken calendar names t
   assert.throws(() => calendarOf({version: 2}), /version/);
   assert.throws(() => calendarOf({version: 1, rules: {}, entries: [{id: 'stall', open: 'gone'}]}), /stall\.open.*gone/);
 });
+
+const openingOf = (hours, zone) => {
+  const it = one({hours: {kind: 'open', hours}}, {}, zone);
+  return wall => it.at('it', instantIn(zone ?? ZONE)(wall)).opening;
+};
+
+test('a full date wins over a yearly one, and a yearly one over the week', () => {
+  const opening = openingOf({weekly: daily(['10:00', '18:00']), dates: {'12-25': [], '2026-12-25': [['12:00', '14:00']], '12-24': [['10:00', '13:00']]}});
+  assert.deepEqual(['2026-12-23T15:00', '2026-12-24T12:59', '2026-12-24T15:00', '2026-12-25T11:00', '2026-12-25T13:00', '2026-12-26T15:00'].map(opening),
+    ['open', 'open', 'closed', 'closed', 'open', 'open']);
+  assert.deepEqual(['2025-12-25T13:00', '2027-12-25T13:00', '2028-12-25T13:00', '2027-12-24T15:00'].map(opening), ['closed', 'closed', 'closed', 'closed']);
+});
+
+test('a yearly 29 February is there in leap years only', () => {
+  const opening = openingOf({weekly: daily(['10:00', '18:00']), dates: {'02-29': []}});
+  assert.deepEqual(['2028-02-28', '2028-02-29', '2028-03-01', '2027-02-28', '2027-03-01'].map(day => opening(day + 'T12:00')),
+    ['open', 'closed', 'open', 'open', 'open']);
+});
+
+test('the first period that contains the day replaces the whole week', () => {
+  const {sun: _, ...sixDays} = daily(['12:00', '16:00']);
+  const opening = openingOf({weekly: daily(['10:00', '18:00']), dates: {'01-01': [], '2026-12-06': [['09:00', '10:00']]}, periods: [
+    {from: '2026-07-06', to: '2026-07-12', weekly: daily()},
+    {from: '06-01', to: '08-31', weekly: daily(['08:00', '22:00'])},
+    {from: '11-15', to: '02-15', weekly: sixDays},
+    {from: '08-31', to: '09-01', weekly: daily(['20:00', '21:00'])},
+  ]});
+  for (const [wall, expected] of [
+    ['2026-05-31T09:00', 'closed'], ['2026-06-01T09:00', 'open'], ['2026-08-31T09:00', 'open'], ['2026-08-31T20:30', 'open'], ['2026-09-01T09:00', 'closed'],
+    ['2026-09-01T20:30', 'open'], ['2026-09-02T09:00', 'closed'], ['2026-09-02T10:00', 'open'],
+    ['2026-07-05T09:00', 'open'], ['2026-07-06T09:00', 'closed'], ['2026-07-12T09:00', 'closed'], ['2026-07-13T09:00', 'open'], ['2027-07-06T09:00', 'open'],
+    ['2026-11-14T11:00', 'open'], ['2026-11-16T11:00', 'closed'], ['2026-12-31T13:00', 'open'], ['2027-02-15T11:00', 'closed'], ['2027-02-16T11:00', 'open'],
+    ['2026-11-15T13:00', 'unknown'], ['2027-01-03T13:00', 'unknown'],      // Sundays, which this period leaves out
+    ['2026-12-06T09:30', 'open'], ['2026-12-06T13:00', 'closed'], ['2027-01-01T13:00', 'closed'],
+  ]) assert.equal(opening(wall), expected, wall);
+  // Hours may be known in a period only, and a light is dark where they are not.
+  const glow = one({glow: {kind: 'lit', hours: {periods: [{from: '12-01', to: '12-31', weekly: {thu: [['18:00', '22:00']]}}]}}});
+  assert.deepEqual(['2026-12-10T20:00', '2026-12-11T20:00', '2026-11-26T20:00'].map(wall => glow.at('it', at(wall)).lighting.level), [1, 0, 0]);
+});
+
+test('the last night of a period ends by its own hours', () => {
+  const opening = openingOf({weekly: daily(['10:00', '18:00']), periods: [{from: '06-01', to: '06-10', weekly: daily(['20:00', '03:00'])}]});
+  assert.deepEqual(['2026-06-01T02:00', '2026-06-01T20:00', '2026-06-10T21:00', '2026-06-11T02:59', '2026-06-11T03:00', '2026-06-11T10:00', '2026-06-11T21:00', '2026-06-12T02:00'].map(opening),
+    ['closed', 'open', 'open', 'open', 'closed', 'open', 'closed', 'closed']);
+});
+
+test('a recurring show runs in each interval of its hours and counts from the start of that one', () => {
+  const it = one({show: {kind: 'performs', shows: [
+    {id: 'fountain', hours: {weekly: {mon: [['20:00', '20:30'], ['23:30', '00:30']], wed: [['20:00', '20:30']]}, dates: {'06-10': []}}},
+    {id: 'gala', start: '2026-06-08T20:15', end: '2026-06-08T21:00'}]}});
+  const running = wall => it.at('it', at(wall)).performances;
+  assert.deepEqual(running('2026-06-08T19:59:59'), []);
+  assert.deepEqual(running('2026-06-08T20:00'), [{id: 'fountain', elapsed: 0}]);
+  assert.deepEqual(running('2026-06-08T20:20'), [{id: 'fountain', elapsed: 1200}, {id: 'gala', elapsed: 300}]);
+  assert.deepEqual(running('2026-06-08T20:30'), [{id: 'gala', elapsed: 900}]);
+  assert.deepEqual(running('2026-06-08T23:30'), [{id: 'fountain', elapsed: 0}]);
+  assert.deepEqual(running('2026-06-09T00:15'), [{id: 'fountain', elapsed: 2700}]);
+  assert.deepEqual(running('2026-06-09T00:30'), []);
+  assert.deepEqual(running('2026-06-10T20:10'), []);      // a Wednesday off, every year
+  assert.deepEqual(running('2026-06-15T20:10'), [{id: 'fountain', elapsed: 600}]);
+  const walk = [];
+  for (let t = at('2026-06-08T12:00'); walk.length < 8;) walk.push(Object.values(civilParts(t = it.nextChange(t), clockFormatter(ZONE))).join(' '));
+  assert.deepEqual(walk, ['2026-06-08 20:00', '2026-06-08 20:15', '2026-06-08 20:30', '2026-06-08 21:00', '2026-06-08 23:30', '2026-06-09 00:00', '2026-06-09 00:30', '2026-06-10 00:00']);
+});
+
+test('a recurring show of an absent entry does not run, and one is listed once where two of its nights meet', () => {
+  const show = {kind: 'performs', shows: [{id: 'loop', hours: {weekly: daily(['20:00', '02:00']), dates: {'2026-06-09': [['01:00', '01:30']]}}}]};
+  const away = one({show, days: {kind: 'stands', from: '12-01', to: '12-31'}});
+  assert.deepEqual(away.at('it', at('2026-06-08T21:00')).performances, []);
+  assert.equal(away.nextChange(at('2026-06-08T12:00')), at('2026-06-09T00:00'));
+  assert.deepEqual(away.at('it', at('2026-12-08T21:00')).performances, [{id: 'loop', elapsed: 3600}]);
+  const it = one({show});
+  assert.deepEqual(['2026-06-09T00:30', '2026-06-09T01:10', '2026-06-09T01:40'].map(wall => it.at('it', at(wall)).performances),
+    [[{id: 'loop', elapsed: 16200}], [{id: 'loop', elapsed: 600}], [{id: 'loop', elapsed: 20400}]]);
+});
+
+test('a recurring show across a change of the clocks counts real seconds', () => {
+  const it = one({show: {kind: 'performs', shows: [{id: 'night', hours: {weekly: {sun: [['01:00', '06:00']]}}}, {id: 'gap', hours: {weekly: {sun: [['02:30', '04:00']]}}}]}}, {}, 'Europe/Stockholm');
+  const running = (id, t) => it.at('it', Date.parse(t)).performances.find(show => show.id === id);
+  const played = (id, first, last) => spans(first, last, t => it.at('it', t).performances.some(show => show.id === id));
+  const spring = ['2026-03-28T12:00Z', '2026-03-29T12:00Z'], autumn = ['2026-10-24T12:00Z', '2026-10-25T12:00Z'];
+  assert.deepEqual(played('night', ...spring), [['2026-03-29T00:00', '2026-03-29T04:00']]);
+  assert.deepEqual(played('gap', ...spring), [['2026-03-29T01:00', '2026-03-29T02:00']]);
+  assert.deepEqual(played('night', ...autumn), [['2026-10-24T23:00', '2026-10-25T05:00']]);
+  assert.deepEqual(played('gap', ...autumn), [['2026-10-25T00:30', '2026-10-25T03:00']]);
+  assert.equal(running('gap', '2026-03-29T01:00Z').elapsed, 0);
+  assert.equal(running('night', '2026-03-29T03:00Z').elapsed, 3 * 3600);
+  assert.equal(running('night', '2026-10-25T04:00Z').elapsed, 5 * 3600);
+  assert.equal(it.nextChange(Date.parse('2026-03-29T00:00Z')), Date.parse('2026-03-29T01:00Z'));
+  assert.equal(it.nextChange(Date.parse('2026-10-25T03:00Z')), Date.parse('2026-10-25T05:00Z'));
+});
+
+test('the diagnostics tell how well an entry and its rules are known, and a state does not', () => {
+  const calendar = calendarOf({version: 1, rules: {hours: {kind: 'open', status: 'Estimated', hours: {weekly: {}}}, glow: {kind: 'lit', follows: 'lamps'}},
+    entries: [{id: 'kiosk', status: 'Observed', open: 'hours', lit: 'glow'}, {id: 'stall', decoration: 'stall', open: 'hours'}, {id: 'lamp', lit: 'glow'}]}, ZONE, groups);
+  const t = at('2026-12-10T12:00');
+  assert.deepEqual(calendar.snapshot(t).map(({id, status, statuses}) => [id, status, statuses]), [['kiosk', 'Observed', {open: 'Estimated'}],
+    ['stall', null, {open: 'Estimated'}], ['lamp', null, {}], ['control', null, {}], ['wreath', null, {}]]);
+  assert.deepEqual(calendar.at('kiosk', t), {id: 'kiosk', present: true, lighting: {level: 1, followsLamps: true}, opening: 'unknown', performances: []});
+});
+
+test('a site answers with the states of its entries, in the order of the calendar', () => {
+  const calendar = calendarOf(market, ZONE, groups), t = at('2026-12-31T22:30');
+  assert.deepEqual(calendar.sites(), ['square']);
+  assert.deepEqual(calendar.atSite('square', t), [calendar.at('stall', t), calendar.at('tower', t)]);
+  assert.deepEqual(calendar.atSite('square', at('2026-07-01T12:00')).map(({id, present}) => [id, present]), [['stall', false], ['tower', true]]);
+  for (const unknown of ['harbour', null, undefined]) assert.deepEqual(calendar.atSite(unknown, t), []);
+  assert.deepEqual(calendarOf(null).sites(), []);
+});
+
+test('periods, yearly dates and recurring shows that cannot be evaluated are refused at creation', () => {
+  const period = {from: '06-01', to: '08-31', weekly: {}};
+  for (const [hours, field] of [
+    [{dates: {'13-01': []}}, 'hours.dates.13-01'], [{dates: {'02-30': []}}, 'hours.dates.02-30'], [{dates: {'2027-02-29': []}}, 'hours.dates.2027-02-29'],
+    [{dates: {'12-25': 'closed'}}, 'hours.dates.12-25'], [{periods: {}}, 'hours.periods'], [{periods: [null]}, 'hours.periods.0'],
+    [{periods: [period, {...period, from: 'June'}]}, 'hours.periods.1.from'], [{periods: [{...period, to: '2026-08-31'}]}, 'hours.periods.0.to'],
+    [{periods: [{...period, from: '2026-08-31', to: '2026-06-01'}]}, 'hours.periods.0.to'], [{periods: [{...period, weekly: undefined}]}, 'hours.periods.0.weekly'],
+    [{periods: [{...period, weekly: {wed: [['10:00']]}}]}, 'hours.periods.0.weekly.wed'],
+  ]) {
+    assert.throws(() => one({broken: {kind: 'open', hours}}), {message: `City calendar: it.open (rule broken) has no valid ${field}`});
+    assert.throws(() => one({broken: {kind: 'performs', shows: [{id: 'a', hours}]}}), {message: `City calendar: it.performs (rule broken) has no valid ${field} of show a`});
+  }
+  for (const [show, field] of [[{hours: null}, 'hours of show a'], [{hours: {}, start: '2026-06-08T20:00'}, 'start and end or hours of show a'], [{}, 'start of show a']]) {
+    assert.throws(() => one({broken: {kind: 'performs', shows: [{id: 'a', ...show}]}}), {message: `City calendar: it.performs (rule broken) has no valid ${field}`});
+  }
+  assert.throws(() => one({broken: {kind: 'open', hours: {}, status: 1}}), {message: 'City calendar: it.open (rule broken) has no valid status'});
+  assert.throws(() => one({}, {status: ['Observed']}), {message: 'City calendar: it has no valid status'});
+});
+
+test('between two changes the state stays as it is with periods, yearly dates and recurring shows too', () => {
+  const zones = {'Europe/Vilnius': ['2026-03-29', '2026-10-25'], 'America/New_York': ['2026-03-08', '2026-11-01'], 'Africa/Cairo': ['2026-04-24', '2026-10-30'],
+    'America/Santiago': ['2026-04-05', '2026-09-06'], 'Australia/Lord_Howe': ['2026-04-05', '2026-10-04']};
+  // Elapsed time moves on; the start of the show that runs does not.
+  const settled = (state, t) => ({...state, performances: state.performances.map(({id, elapsed}) => ({id, start: t - elapsed * 1000}))});
+  for (const [zone, days] of Object.entries(zones)) for (const day of days) {
+    const next = n => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+    const hours = {weekly: daily(['00:30', '01:30'], ['22:00', '00:15']), dates: {[next(1).slice(5)]: [['02:00', '03:00'], ['23:00', '01:00']]},
+      periods: [{from: day.slice(5), to: day.slice(5), weekly: daily(['00:00', '00:45'], ['02:15', '03:30'], ['21:00', '02:30'])}]};
+    const rules = {hours: {kind: 'open', hours}, glow: {kind: 'lit', hours}, show: {kind: 'performs', shows: [{id: 'loop', hours}, {id: 'once', start: day + 'T00:30', end: day + 'T05:00'}]}};
+    const start = instantIn(zone)(next(-1) + 'T12:00'), jumping = one(rules, {}, zone), walking = one(rules, {}, zone);
+    let state, until = -Infinity, changes = 0;
+    for (let t = start; t < start + 4 * 86400000; t += 300000) {
+      const now = one(rules, {}, zone).at('it', t), fresh = settled(now, t);
+      if (t >= until) { state = fresh; until = jumping.nextChange(t); changes++; assert.ok(until > t); }
+      assert.deepEqual(fresh, state, zone + ' ' + new Date(t).toISOString());
+      assert.deepEqual(walking.at('it', t), now);
+    }
+    assert.ok(changes > 10, zone);
+  }
+});

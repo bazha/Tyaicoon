@@ -6,16 +6,19 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from test_cli import CityCommands
 
 from deploy.pack_scene import pack_scene
-from harness.calendar import WEEKDAYS, compile_calendar
+from harness.calendar import WEEKDAYS, compile_calendar, schedule
 from harness.context import ROOT
 
 SCENE = {"clock": {"date": "2026-12-24", "timeZone": "Europe/Stockholm"}, "decorations": [
     {"id": "stall", "from": "2026-12-01", "to": "2027-01-06"}, {"id": "tree", "from": "12-01", "to": "01-06"}]}
 DAY = [["10:00", "21:00"]]
+WINTER = {"from": "12-01", "to": "01-06", "weekly": {"sat": DAY}}
+SOURCE = {"name": "Programme of the fair", "url": "https://example.org/fair", "status": "Observed"}
 SHOW = {"id": "midnight", "start": "2026-12-31T22:00", "end": "2027-01-01T01:00"}
 
 
@@ -113,13 +116,45 @@ class CalendarTests(unittest.TestCase):
             for kind in ("open", "lit"):
                 with self.subTest(message=message, kind=kind), self.refused("rule 'r': hours.weekly" + ("" if message[0] == " " else message.split(" ")[0]), message.split(" ", 1)[1]):
                     one(kind, hours={"weekly": weekly})
-        for day in ("2027-02-29", "12-25", "20261225"):
+        for day in ("2027-02-29", "02-30", "2-5", "20261225"):
             with self.subTest(day=day), self.refused("rule 'r': hours.dates", day):
                 one("open", hours={"dates": {day: []}})
         with self.refused("rule 'r': hours.dates.2026-12-25", "overlap"):
             one("open", hours={"dates": {"2026-12-25": [["10:00", "15:00"], ["14:00", "16:00"]]}})
         with self.refused("rule 'r': hours needs a day"):
             one("open", hours={})
+
+    def test_a_date_may_come_back_every_year(self):
+        dates = {"2026-12-25": [["12:00", "15:00"]], "12-25": [], "02-29": [["15:00", "16:00"], ["10:00", "11:00"]]}
+        out = one("open", hours={"dates": dates})["hours"]
+        self.assertEqual(out, hours(dates={"02-29": [["10:00", "11:00"], ["15:00", "16:00"]], "12-25": [], "2026-12-25": [["12:00", "15:00"]]}))
+        self.assertEqual(list(out["dates"]), ["02-29", "12-25", "2026-12-25"])
+        with self.refused("rule 'r': hours.dates.12-25", "overlap"):
+            one("open", hours={"dates": {"12-25": [["10:00", "15:00"], ["14:00", "16:00"]]}})
+
+    def test_periods_replace_the_week_for_a_part_of_the_year(self):
+        summer = {"from": "2027-06-01", "to": "2027-08-31", "weekly": {"sun": [], "fri": [["20:00", "02:00"], ["10:00", "12:00"]]}}
+        tidy = dict(summer, weekly={"fri": [["10:00", "12:00"], ["20:00", "02:00"]], "sun": []})
+        for kind in ("open", "lit"):
+            with self.subTest(kind=kind):
+                self.assertEqual(one(kind, hours={"periods": [summer, WINTER]})["hours"], {**hours(), "periods": [tidy, WINTER]})
+        # Without a period the key stays away, so that a calendar compiled before there were any is unchanged.
+        self.assertEqual(one("open", hours={"weekly": {"mon": DAY}, "periods": []})["hours"], hours({"mon": DAY}))
+        for periods, message in (
+            ({}, "hours.periods needs a list"), ([WINTER, "summer"], "hours.periods[1] needs to be an object"),
+            ([{"from": "12-01", "to": "01-06"}], "hours.periods[0] needs weekly"), ([dict(WINTER, dates={})], "hours.periods[0] has unknown keys: dates"),
+            ([dict(WINTER, to="2027-01-06")], "hours.periods[0] (from, to) mixes"), ([dict(WINTER, to="01-32")], "hours.periods[0] (from, to) has a day"),
+            ([dict(summer, to="2027-05-01")], "hours.periods[0] (from, to) ends before"), ([dict(WINTER, weekly={})], "hours.periods[0].weekly needs a weekday"),
+            ([dict(WINTER, weekly=[])], "hours.periods[0].weekly needs to be an object"),
+            ([dict(WINTER, weekly={"monday": DAY})], "hours.periods[0].weekly has unknown keys: monday"),
+            ([dict(WINTER, weekly={"mon": [["10:00", "15:00"], ["14:00", "16:00"]]})], "hours.periods[0].weekly.mon has intervals that overlap"),
+            ([dict(WINTER, weekly={"sun": [["22:00", "02:00"]], "mon": [["01:00", "03:00"]]})],
+             "hours.periods[0].weekly.sun runs past midnight into the hours of mon"),
+        ):
+            with self.subTest(message=message), self.refused("rule 'r'", message):
+                one("open", hours={"periods": periods})
+        with self.refused("rule 'r': hours needs a day in weekly or dates, or a period"):
+            one("open", hours={"periods": []})
 
     def test_hours_that_only_touch_are_kept(self):
         for weekly in ({"mon": [["22:00", "02:00"]], "tue": [["02:00", "03:00"]]}, {"mon": [["10:00", "12:00"], ["12:00", "24:00"]]},
@@ -153,6 +188,64 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(one("performs", shows=[SHOW, other])["shows"], [SHOW, other])
         with self.refused("rule 'b': show 'midnight'", "id of its own"):
             compiled({k: {"kind": "performs", "shows": [SHOW]} for k in "ab"}, {"id": "x", "performs": "a"}, {"id": "y", "performs": "b"})
+
+    def test_a_show_may_recur(self):
+        weekly = {"id": "lanterns", "hours": {"weekly": {"sat": DAY}, "dates": {"12-24": []}, "periods": [WINTER]}}
+        out = one("performs", shows=[weekly, SHOW])["shows"]
+        self.assertEqual(out, [{"id": "lanterns", "hours": {**hours({"sat": DAY}, {"12-24": []}), "periods": [WINTER]}}, SHOW])
+        for show, message in (
+            ({"id": "midnight"}, "needs either start and end or hours"), (dict(SHOW, hours={"weekly": {"sat": DAY}}), "needs either start and end or hours"),
+            ({"id": "midnight", "start": SHOW["start"], "hours": {}}, "needs either start and end or hours"),
+            ({"id": "midnight", "start": SHOW["start"]}, "needs end"), ({"id": "midnight", "hours": {}}, "hours needs a day"),
+            ({"id": "midnight", "hours": {"weekly": {"sat": [["10:00", "10:00"]]}}}, "hours.weekly.sat has an empty interval"),
+            ({"id": "midnight", "hours": {"weekly": {"sat": DAY}}, "length": 1}, "unknown keys: length"),
+        ):
+            with self.subTest(message=message), self.refused("rule 'r': show 'midnight'", message):
+                one("performs", shows=[show])
+        with self.refused("rule 'r': show 'lanterns'", "id of its own"):
+            one("performs", shows=[weekly, weekly])
+
+    def test_a_source_leaves_only_its_status(self):
+        plain = {k: v for k, v in SOURCE.items() if k != "status"}
+        rules = {"evening": {"kind": "lit", "follows": "lamps", "source": SOURCE}, "days": {"kind": "stands", "from": "12-01", "to": "01-06", "status": "Estimated"},
+                 "sat": {"kind": "open", "hours": {"weekly": {"sat": DAY}}, "source": plain}}
+        entry = {"id": "fir", "decoration": "tree", "stands": "days", "lit": "evening", "open": "sat"}
+        out = compiled(rules, dict(entry, source=SOURCE, status="Observed"))
+        self.assertEqual(out, calendar({"evening": {"kind": "lit", "follows": "lamps", "level": 1, "status": "Observed"}, "days": rules["days"],
+                                        "sat": {"kind": "open", "hours": hours({"sat": DAY})}}, dict(entry, status="Observed")))
+        self.assertEqual(compile_calendar(out, SCENE), out)
+
+    def test_days_with_a_status_are_still_those_of_the_decoration(self):
+        rules = {"stands-12-01-to-01-06": {"kind": "stands", "from": "12-01", "to": "01-06", "status": "Observed"}}
+        out = compiled(rules, {"id": "fir", "decoration": "tree"})
+        self.assertEqual(out["rules"], rules)
+        self.assertEqual(compile_calendar(out, SCENE), out)
+
+    def test_sources_are_checked(self):
+        for changes, message in (
+            ({"source": {"url": "https://example.org"}}, "needs a name"), ({"source": "programme"}, "needs to be an object"),
+            ({"source": dict(SOURCE, author="Ada")}, "has unknown keys: author"), ({"source": SOURCE, "status": "Estimated"}, "status 'Estimated' contradicts"),
+            ({"status": " "}, "status needs a word"), ({"status": None}, "status needs a word"), ({"source": dict(SOURCE, status=1)}, "status needs a word"),
+        ):
+            rule, entry = {"kind": "lit", "follows": "lamps"}, {"id": "fair", "lit": "r"}
+            with self.subTest(message=message):
+                with self.refused("alendar rule 'r'", message):
+                    compiled({"r": {**rule, **changes}}, entry)
+                with self.refused("alendar entry 'fair'", message):
+                    compiled({"r": rule}, {**entry, **changes})
+
+    def test_each_source_joins_those_of_the_scene_once(self):
+        other = {"name": "Notice at the gate"}
+        document = calendar({"a": {"kind": "lit", "follows": "lamps", "source": SOURCE}, "b": {"kind": "open", "hours": {"weekly": {"sat": DAY}}, "source": SOURCE}},
+                            {"id": "x", "lit": "a", "open": "b", "source": other}, {"id": "y", "lit": "a", "source": {"name": "Map"}})
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "calendar.json"
+            path.write_text(json.dumps(document))
+            scene = dict(SCENE, sources=[{"name": "Map"}])
+            schedule(SimpleNamespace(config={"calendar_file": "calendar.json"}, reference=lambda name: path), scene)
+        self.assertEqual(scene["sources"], [{"name": "Map"}, SOURCE, other])
+        self.assertEqual(scene["calendar"], compile_calendar(document, SCENE))
+        self.assertNotIn("source", json.dumps(scene["calendar"]))
 
     def test_references_are_checked(self):
         lit = {"evening": {"kind": "lit", "follows": "lamps"}}
@@ -211,11 +304,18 @@ class CalendarBuildTests(CityCommands):
         tiles = self.output / "fairground-tiles"
         manifest = json.loads((tiles / "scene.json").read_text())
         expected = json.loads((ROOT / "examples/fairground/calendar.json").read_text())
+        source = expected["rules"]["stall-hours"]["source"]
+        for rule in expected["rules"].values():
+            self.assertEqual(rule.pop("source"), source)
+            rule["status"] = "Synthetic"
         expected["rules"]["evening-garland"]["level"] = 1
+        expected["rules"]["hall-shows"]["shows"][1]["hours"]["weekly"] = {}
         expected["rules"]["stands-2026-12-01-to-2027-01-06"] = {"kind": "stands", "from": "2026-12-01", "to": "2027-01-06"}
         expected["entries"][0]["stands"] = "stands-2026-12-01-to-2027-01-06"
         self.assertEqual(json.loads(first)["calendar"], expected)
         self.assertEqual(manifest["calendar"], expected)
+        self.assertEqual(json.loads(first)["sources"].count(source), 1)
+        self.assertEqual(manifest["sources"].count(source), 1)
         self.assertEqual([(g["id"], g["from"], g["to"]) for g in manifest["decorations"]],
                          [("stall", "2026-12-01", "2027-01-06"), ("winter-lanterns", "12-01", "01-06")])
         self.assertEqual(set(expected["rules"]["stall-hours"]["hours"]["weekly"]), set(WEEKDAYS))
@@ -235,12 +335,14 @@ class CalendarBuildTests(CityCommands):
         (tiles / "scene.json").write_text(json.dumps(changed))
         self.assertIn("entry 'projection': performs", self.cli("verify", tiles, success=False))
 
-    def test_only_the_calendar_itself_is_new_in_the_scene(self):
+    def test_only_the_calendar_and_its_source_are_new_in_the_scene(self):
         self.build("fairground")
         scene = json.loads((self.output / "fairground/scene.json").read_text())
         self.build(self.project("fairground", calendar_file=None) / "area.json")
         plain = json.loads((self.output / "fairground/scene.json").read_text())
         self.assertNotIn("calendar", plain)
+        source = scene["sources"].pop()
+        self.assertEqual((source["name"], source["status"]), ("Tyaicoon sample fair programme", "Synthetic"))
         del scene["calendar"]
         self.assertEqual(scene, plain)
 

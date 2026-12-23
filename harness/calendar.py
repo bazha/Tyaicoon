@@ -2,21 +2,23 @@
 """The calendar of a city: when things stand, are lit, are open and perform (docs/BUILD.md, City calendar).
 
 A study names shared rules and the installations or activities that follow them. The build checks the file and puts it into the
-scene itself. It holds no geometry: an entry may name a decoration group (decorations.py), whose own days then say when it
-stands. All times are local to the clock of the scene. The game works out the state at the instant shown."""
+scene itself, and its sources beside those of the scene. It holds no geometry: an entry may name a decoration group
+(decorations.py), whose own days then say when it stands. All times are local to the clock of the scene. The game works out the
+state at the instant shown."""
 
 import json
 import re
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from .decorations import _ID, fields, number, window
+from .decorations import _ID, credit, fields, number, source_of, window
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KINDS = ("stands", "lit", "open", "performs")      # each is also the key of an entry that names a rule of this kind
+PROVENANCE = ("source", "status")
 DAY = 24 * 60
 _TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_DATE = re.compile(r"([0-9]{4}-)?[0-9]{2}-[0-9]{2}")      # without a year: that day of every year
 _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]")
 
 
@@ -54,37 +56,60 @@ def intervals(rows, where):
     return [row for _, row in out], [span for span, _ in out]
 
 
-def compile_hours(hours, where):
-    """Weekly hours and the dates that replace a whole day. A weekday left out stays out: its hours are unknown."""
-    fields(hours, where, optional=("weekly", "dates"))
-    weekly, dates = hours.get("weekly", {}), hours.get("dates", {})
-    fields(weekly, f"{where}.weekly", optional=WEEKDAYS)
-    if not isinstance(dates, dict):
-        raise ValueError(f"{where}.dates needs to be an object, each day under its date")
-    if not weekly and not dates:
-        raise ValueError(f"{where} needs a day in weekly or dates")
+def compile_week(weekly, where):
+    """The hours of each weekday. A weekday left out stays out: its hours are unknown."""
+    fields(weekly, where, optional=WEEKDAYS)
     week, spans = {}, {}
     for day in WEEKDAYS:
         if day in weekly:
-            week[day], spans[day] = intervals(weekly[day], f"{where}.weekly.{day}")
+            week[day], spans[day] = intervals(weekly[day], f"{where}.{day}")
     for day, following in zip(WEEKDAYS, WEEKDAYS[1:] + WEEKDAYS[:1]):
         if spans.get(day) and spans.get(following) and spans[day][-1][1] - DAY > spans[following][0][0]:
-            raise ValueError(f"{where}.weekly.{day} runs past midnight into the hours of {following}: "
+            raise ValueError(f"{where}.{day} runs past midnight into the hours of {following}: "
                              f"{' to '.join(week[day][-1])} and {' to '.join(week[following][0])}")
+    return week
+
+
+def compile_period(period, where):
+    """Weekly hours for a part of the year, in place of the usual ones."""
+    fields(period, where, ("from", "to", "weekly"))
+    days = window(period, f"{where} (from, to)")
+    week = compile_week(period["weekly"], f"{where}.weekly")
+    if not week:
+        raise ValueError(f"{where}.weekly needs a weekday")
+    return {**days, "weekly": week}
+
+
+def compile_hours(hours, where):
+    """Weekly hours, the periods that replace the whole week and the dates that replace a whole day.
+
+    On a local day the game takes its full date, else its yearly date, else the first period that contains it, else `weekly`."""
+    fields(hours, where, optional=("weekly", "dates", "periods"))
+    weekly, dates, periods = hours.get("weekly", {}), hours.get("dates", {}), hours.get("periods", [])
+    week = compile_week(weekly, f"{where}.weekly")
+    if not isinstance(dates, dict):
+        raise ValueError(f"{where}.dates needs to be an object, each day under its date")
+    if not isinstance(periods, list):
+        raise ValueError(f"{where}.periods needs a list of periods")
+    if not weekly and not dates and not periods:
+        raise ValueError(f"{where} needs a day in weekly or dates, or a period")
     replaced = {}
     for day in sorted(dates):
         real_date(day, f"{where}.dates")
         replaced[day] = intervals(dates[day], f"{where}.dates.{day}")[0]
-    return {"weekly": week, "dates": replaced}
+    out = {"weekly": week, "dates": replaced}
+    if periods:
+        out["periods"] = [compile_period(period, f"{where}.periods[{k}]") for k, period in enumerate(periods)]
+    return out
 
 
 def real_date(day, where):
     try:
         if not _DATE.fullmatch(day):
             raise ValueError
-        date.fromisoformat(day)
+        date.fromisoformat(day if len(day) == 10 else "2000-" + day)
     except ValueError:
-        raise ValueError(f"{where} needs real dates as YYYY-MM-DD, got {day!r}") from None
+        raise ValueError(f"{where} needs real dates as YYYY-MM-DD or MM-DD, got {day!r}") from None
 
 
 def moment(value, where):
@@ -132,10 +157,16 @@ def compile_shows(rule, where, seen, zone):
     shows = []
     for show in rule["shows"]:
         named = f"{where}: show {show.get('id')!r}" if isinstance(show, dict) else f"{where}: a show"
-        fields(show, named, ("id", "start", "end"))
+        dated = isinstance(show, dict) and ("start" in show or "end" in show)
+        if isinstance(show, dict) and dated == ("hours" in show):
+            raise ValueError(f"{named} needs either start and end or hours")
+        fields(show, named, ("id", "start", "end") if dated else ("id", "hours"))
         if identifier(show["id"], named) in seen:
             raise ValueError(f"{named} needs an id of its own in the calendar")
         seen.add(show["id"])
+        if not dated:
+            shows.append({"id": show["id"], "hours": compile_hours(show["hours"], f"{named}: hours")})
+            continue
         start, end = moment(show["start"], f"{named}: start"), moment(show["end"], f"{named}: end")
         if end <= start:
             raise ValueError(f"{named}: end is not after start: {show['start']} and {show['end']}")
@@ -146,8 +177,27 @@ def compile_shows(rule, where, seen, zone):
     return {"kind": "performs", "shows": shows}
 
 
+def status_of(record, where):
+    """{"status": ...} if the source has one, or a compiled record that kept only that. The source itself goes to the scene."""
+    source = source_of(record, where)
+    given = [owner["status"] for owner in (source, record) if "status" in owner]
+    for status in given:
+        if not isinstance(status, str) or not status.strip():
+            raise ValueError(f"{where}: status needs a word such as Observed or Estimated, got {status!r}")
+    if len(set(given)) > 1:
+        raise ValueError(f"{where}: status {given[1]!r} contradicts the status of its source, {given[0]!r}")
+    return {"status": given[0]} if given else {}
+
+
 def compile_rule(rule, where, shows, zone=None):
-    kind = rule.get("kind") if isinstance(rule, dict) else None
+    if not isinstance(rule, dict):
+        raise ValueError(f"{where} needs a kind: {', '.join(KINDS)}")
+    status = status_of(rule, where)
+    return {**compile_kind({k: v for k, v in rule.items() if k not in PROVENANCE}, where, shows, zone), **status}
+
+
+def compile_kind(rule, where, shows, zone):
+    kind = rule.get("kind")
     if kind == "stands":
         fields(rule, where, ("kind", "from", "to"))
         return {"kind": "stands", **window(rule, f"{where} (from, to)")}
@@ -165,13 +215,17 @@ def bind(entry, group, rules, where):
     """The days of a decoration group are the presence of its entry. The rule is named after its days, so that groups with
     the same days share it."""
     days = {"kind": "stands", "from": group["from"], "to": group["to"]}
+
+    def differs(rule):
+        return {k: v for k, v in rule.items() if k != "status"} != days
+
     if "stands" in entry:
-        if rules[entry["stands"]] != days:
+        if differs(rules[entry["stands"]]):
             raise ValueError(f"{where}: stands contradicts decoration {group['id']!r}, which stands from {days['from']} to {days['to']}. "
                              "Leave stands out")
         return
     name = f"stands-{days['from']}-to-{days['to']}"
-    if rules.setdefault(name, days) != days:
+    if differs(rules.setdefault(name, days)):
         raise ValueError(f"Calendar rule {name!r} has the id that the days of decoration {group['id']!r} need")
     entry["stands"] = name
 
@@ -202,7 +256,7 @@ def compile_calendar(document, scene):
     entries, bound = {}, {}
     for row in document["entries"]:
         where = f"Calendar entry {row.get('id')!r}" if isinstance(row, dict) else "A calendar entry"
-        fields(row, where, ("id",), ("site", "decoration", *KINDS))
+        fields(row, where, ("id",), ("site", "decoration", *KINDS, *PROVENANCE))
         if identifier(row["id"], where) in entries:
             raise ValueError(f"{where} needs an id of its own")
         if "site" in row and (not isinstance(row["site"], str) or not row["site"].strip()):
@@ -217,7 +271,7 @@ def compile_calendar(document, scene):
         # The game also knows a group by its own id, so another entry under that id would hide it from the diagnostics.
         if row["id"] in groups and row.get("decoration") != row["id"]:
             raise ValueError(f"{where}: id is the id of a decoration group. Add decoration: {row['id']!r}, or choose another id")
-        entry = entries[row["id"]] = dict(row)
+        entry = entries[row["id"]] = {**{k: v for k, v in row.items() if k != "source"}, **status_of(row, where)}
         if "decoration" in row:
             group = row["decoration"]
             if not isinstance(group, str) or group not in groups:
@@ -245,6 +299,9 @@ def unique(pairs):
 def schedule(context, scene):
     """Put the calendar of the study into the scene, after its decorations."""
     text = context.reference(context.config["calendar_file"]).read_text(encoding="utf-8")
-    calendar = compile_calendar(json.loads(text, object_pairs_hook=unique), scene)
+    document = json.loads(text, object_pairs_hook=unique)
+    calendar = compile_calendar(document, scene)
+    for record in (*document["rules"].values(), *document["entries"]):
+        credit(scene, record.get("source"))
     if calendar["entries"]:
         scene["calendar"] = calendar

@@ -9,8 +9,9 @@
 // Order of precedence:
 // 1. An entry that does not stand is dark, performs nothing and has no opening state: it is not there, which is not the same as
 //    closed. That reaches no other entry.
-// 2. `dates` replace the whole local day, an empty list being a day off. They win over `weekly`.
-// 3. A weekday that is not listed has unknown hours. An empty list is a confirmed closure.
+// 2. `dates` replace the whole local day, an empty list being a day off: a full date (YYYY-MM-DD) wins over one of every year
+//    (MM-DD). Then comes the first of the `periods` that contains the day, whose table replaces `weekly` as a whole.
+// 3. A weekday that the table of the day does not list has unknown hours. An empty list is a confirmed closure.
 // 4. An interval that runs past midnight belongs to the day it starts on, so the rule of that day decides it, and the
 //    rule of the next day cannot cut it short.
 //
@@ -37,7 +38,10 @@ export function standsOn(day, {from, to}) {
 const addDays = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
 
 // The intervals of a local day, or null when nobody knows them.
-const hoursOn = ({weekly, dates}, day) => dates?.[day] ?? weekly?.[WEEKDAYS[new Date(day).getUTCDay()]] ?? null;
+function hoursOn({weekly, dates, periods}, day) {
+  const table = periods?.find(period => standsOn(day, period))?.weekly ?? weekly;
+  return dates?.[day] ?? dates?.[day.slice(5)] ?? table?.[WEEKDAYS[new Date(day).getUTCDay()]] ?? null;
+}
 
 // The first instant at which the clock has reached a local time; 24:00 is the midnight that ends the day.
 function wallInstant(day, time, formatter) {
@@ -69,17 +73,36 @@ const isInterval = row => Array.isArray(row) && row.length === 2 && isTime(row[0
 const isMoment = value => typeof value === 'string' && validDate(value.slice(0, 10)) && value[10] === 'T' && isTime(value.slice(11));
 const isEdge = value => validDate(value) || typeof value === 'string' && validDate('2028-' + value);   // a leap year: 02-29 is a day
 
+const isStatus = value => value === undefined || typeof value === 'string';
+
 function checkRule(rule, where) {
   const need = (valid, field) => { if (!valid) throw new Error(`City calendar: ${where} has no valid ${field}`); };
-  const needHours = () => {
-    need(isObject(rule.hours), 'hours');
-    for (const part of ['weekly', 'dates']) {
-      const days = rule.hours[part];
-      if (days === undefined) continue;
-      need(isObject(days), 'hours.' + part);
-      for (const [day, rows] of Object.entries(days)) need(Array.isArray(rows) && rows.every(isInterval), `hours.${part}.${day}`);
+  // `of` names the show that the hours belong to.
+  const needHours = (hours, of = '') => {
+    need(isObject(hours), 'hours' + of);
+    const needDays = (days, name) => {
+      need(isObject(days), name + of);
+      for (const [day, rows] of Object.entries(days)) need(Array.isArray(rows) && rows.every(isInterval), `${name}.${day}${of}`);
+    };
+    const {weekly, dates, periods} = hours;
+    if (weekly !== undefined) needDays(weekly, 'hours.weekly');
+    if (dates !== undefined) {
+      needDays(dates, 'hours.dates');
+      for (const day of Object.keys(dates)) need(isEdge(day), `hours.dates.${day}${of}`);
     }
+    if (periods === undefined) return;
+    need(Array.isArray(periods), 'hours.periods' + of);
+    periods.forEach((period, i) => {
+      const name = `hours.periods.${i}`;
+      need(isObject(period), name + of);
+      const {from, to} = period;
+      need(isEdge(from), `${name}.from${of}`);
+      // Only days of every year may cross New Year.
+      need(isEdge(to) && to.length === from.length && (to.length === 5 || from <= to), `${name}.to${of}`);
+      needDays(period.weekly, name + '.weekly');
+    });
   };
+  need(isStatus(rule.status), 'status');
   switch (rule.kind) {
     case 'stands':
       need(isEdge(rule.from), 'from');
@@ -87,16 +110,19 @@ function checkRule(rule, where) {
       break;
     case 'lit':
       need(rule.level === undefined || typeof rule.level === 'number' && rule.level >= 0 && rule.level <= 1, 'level');
-      if (rule.hours !== undefined) needHours();
+      if (rule.hours !== undefined) needHours(rule.hours);
       else need(rule.follows === 'lamps', 'follows or hours');
       need(rule.until === undefined || rule.hours === undefined && isTime(rule.until), 'until');
       break;
-    case 'open': needHours(); break;
+    case 'open': needHours(rule.hours); break;
     default:
       need(Array.isArray(rule.shows), 'shows');
       for (const show of rule.shows) {
         need(isObject(show), 'shows');
-        for (const edge of ['start', 'end']) need(isMoment(show[edge]), `${edge} of show ${show.id}`);
+        if (show.hours !== undefined) {
+          need(show.start === undefined && show.end === undefined, `start and end or hours of show ${show.id}`);
+          needHours(show.hours, ` of show ${show.id}`);
+        } else for (const edge of ['start', 'end']) need(isMoment(show[edge]), `${edge} of show ${show.id}`);
       }
   }
 }
@@ -109,7 +135,7 @@ export const lightPower = (lighting, lamps) => lighting ? lighting.level * (ligh
 // calendar cannot be evaluated, so that nothing does later. `formatter`: the clock's (clockFormatter), which carries the time zone.
 export function createCityCalendar({calendar = null, decorations = [], formatter}) {
   if (calendar && calendar.version !== 1) throw new Error('Unknown version of the city calendar');
-  const entries = new Map(), byDecoration = new Map(), shows = new Map();
+  const entries = new Map(), byDecoration = new Map(), bySite = new Map(), dated = new Map();
   const windows = new Map(), groups = new Map(decorations.map(group => [group.id, group])), checked = new Set();
   const windowOf = ({from, to}) => {
     const key = from + '/' + to;
@@ -118,7 +144,8 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
   };
 
   for (const row of calendar?.entries ?? []) {
-    const rules = {};
+    const rules = {}, statuses = {};
+    if (!isStatus(row.status)) throw new Error(`City calendar: ${row.id} has no valid status`);
     for (const field of FIELDS) {
       if (row[field] === undefined) continue;
       const rule = calendar.rules[row[field]];
@@ -126,31 +153,36 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
       if (!checked.has(rule)) checkRule(rule, `${row.id}.${field} (rule ${row[field]})`);
       checked.add(rule);
       rules[field] = rule;
+      if (rule.status !== undefined) statuses[field] = rule.status;
     }
     if (!rules.stands && groups.has(row.decoration)) rules.stands = windowOf(groups.get(row.decoration));
-    const entry = {id: row.id, site: row.site ?? null, decoration: row.decoration ?? null, rules};
+    const entry = {id: row.id, site: row.site ?? null, decoration: row.decoration ?? null, status: row.status ?? null, statuses, rules};
     entries.set(entry.id, entry);
     if (entry.decoration !== null) byDecoration.set(entry.decoration, entry);
   }
   for (const group of decorations) {
     if (byDecoration.has(group.id)) continue;
-    const entry = {id: group.id, site: null, decoration: group.id, rules: {stands: windowOf(group)}};
+    const entry = {id: group.id, site: null, decoration: group.id, status: null, statuses: {}, rules: {stands: windowOf(group)}};
     byDecoration.set(group.id, entry);
     if (!entries.has(entry.id)) entries.set(entry.id, entry);
   }
-  // Dated shows are few and fixed: their instants are worked out once.
-  for (const {rules: {performs}} of entries.values()) {
-    if (!performs || shows.has(performs)) continue;
-    const at = wall => wallInstant(wall.slice(0, 10), wall.slice(11), formatter);
-    shows.set(performs, performs.shows.map(show => ({id: show.id, span: [at(show.start), at(show.end)]})));
+  for (const entry of entries.values()) {
+    if (entry.site === null) continue;
+    if (!bySite.has(entry.site)) bySite.set(entry.site, []);
+    bySite.get(entry.site).push(entry);
   }
 
   const instantOf = (day, time) => wallInstant(day, time, formatter);
 
-  // When a rule is on, as [start, end) instants, for the local day shown and the day before, which may run past midnight. Nothing
-  // of the day after begins before that day does, and the rules are worked out anew then.
+  // Dated shows are few and fixed: their instants are worked out once.
+  for (const {rules: {performs}} of entries.values()) for (const show of performs?.shows ?? []) {
+    if (show.hours || dated.has(show)) continue;
+    dated.set(show, [[show.start, show.end].map(wall => instantOf(wall.slice(0, 10), wall.slice(11)))]);
+  }
+
+  // When a rule or a recurring show is on, as [start, end) instants, for the local day shown and the day before, which may run past
+  // midnight. Nothing of the day after begins before that day does, and the rules are worked out anew then.
   function spansOf(rule, today) {
-    if (rule.shows) return shows.get(rule).map(show => show.span);
     const days = [addDays(today, -1), today];
     if (rule.hours) return days.flatMap(day => (hoursOn(rule.hours, day) ?? []).map(([start, end]) =>
       [instantOf(day, start), instantOf(end > start ? day : addDays(day, 1), end)]));
@@ -159,13 +191,19 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
     return [];
   }
 
+  // The shows that run, each with the start of its interval. After a night that runs into the hours of a day with hours of its
+  // own, both intervals hold: the later one counts, so that a show is listed once.
+  const running = (shows, instant) => shows.flatMap(({id, spans}) => {
+    const starts = spans.filter(([start, end]) => instant >= start && instant < end).map(([start]) => start);
+    return starts.length ? [{id, start: Math.max(...starts)}] : [];
+  });
+
   function stateOf(rule, today, instant, spans) {
     const on = spans.some(([start, end]) => instant >= start && instant < end);
     switch (rule.kind) {
       case 'stands': return standsOn(today, rule);
       case 'lit': return {level: on || !(rule.hours || rule.until) ? rule.level ?? 1 : 0, followsLamps: rule.follows === 'lamps'};
-      case 'open': return on ? 'open' : hoursOn(rule.hours, today) ? 'closed' : 'unknown';
-      default: return shows.get(rule).filter(({span: [start, end]}) => instant >= start && instant < end);
+      default: return on ? 'open' : hoursOn(rule.hours, today) ? 'closed' : 'unknown';
     }
   }
 
@@ -182,7 +220,9 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
     from = instant;
     const evaluate = rule => {
       if (states.has(rule)) return states.get(rule);
-      const spans = spansOf(rule, today), state = stateOf(rule, today, instant, spans);
+      const shows = rule.shows?.map(show => ({id: show.id, spans: dated.get(show) ?? spansOf(show, today)}));
+      const spans = shows ? shows.flatMap(show => show.spans) : spansOf(rule, today);
+      const state = shows ? running(shows, instant) : stateOf(rule, today, instant, spans);
       states.set(rule, state);
       for (const span of spans) for (const edge of span) if (edge > instant && edge < until) until = edge;
       return state;
@@ -207,7 +247,7 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
         ? {level: !present ? 0 : lit ? lit.level : 1, followsLamps: rules.lit ? rules.lit.follows === 'lamps' : true} : null,
       opening: present && rules.open ? states.get(rules.open) : null,
       performances: present && rules.performs
-        ? states.get(rules.performs).map(show => ({id: show.id, elapsed: (instant - show.span[0]) / 1000})) : [],
+        ? states.get(rules.performs).map(show => ({id: show.id, elapsed: (instant - show.start) / 1000})) : [],
     };
   }
 
@@ -216,7 +256,11 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
     // opening: 'open' | 'closed' | 'unknown' | null, performances: [{id, elapsed}]}, elapsed in seconds. Opening is null without a
     // rule for it and while the entry is away. Null for an unknown id.
     at: (id, instant) => entries.has(id) ? read(entries.get(id), instant) : null,
-    // The same for a group of decorations, by the group's id.
+    // The states of all entries at a site, in the order of the calendar. Empty for an unknown site.
+    atSite: (site, instant) => (bySite.get(site) ?? []).map(entry => read(entry, instant)),
+    // The names of the sites.
+    sites: () => [...bySite.keys()],
+    // As `at`, for a group of decorations by the group's id.
     ofDecoration: (id, instant) => byDecoration.has(id) ? read(byDecoration.get(id), instant) : null,
     // The lighting rule of a group, the same object for all groups that share it. Null when its light is just that of the street lamps.
     ownLight(id) {
@@ -228,10 +272,12 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
       settle(instant);
       return until;
     },
-    // Every entry at an instant, for the diagnostics. `light` is its power while the street lamps burn at `lamps`.
+    // Every entry at an instant, for the diagnostics. `status` and `statuses` tell how well the entry and each of its rules are
+    // known, where the calendar says so; nothing here depends on them. `light` is its power while the street lamps burn at `lamps`.
     snapshot: (instant, lamps = 0) => [...entries.values()].map(entry => {
       const state = read(entry, instant);
-      return {...state, site: entry.site, decoration: entry.decoration, light: lightPower(state.lighting, lamps)};
+      return {...state, site: entry.site, decoration: entry.decoration, status: entry.status, statuses: entry.statuses,
+        light: lightPower(state.lighting, lamps)};
     }),
   };
 }
