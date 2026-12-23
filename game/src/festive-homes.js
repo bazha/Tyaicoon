@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Strings of lights on ordinary homes and things in their windows (harness/festive_homes.py). The build has decided what goes
+// Strings of lights on ordinary homes and things in their windows and at their doors (harness/festive_homes.py). The build has decided what goes
 // where: one small file for each square kilometre, nine numbers a row. A square near the camera is one draw for its strings and one
-// for its windows. A string is one flat strip that turns to the camera whatever its length, because the shader paints the bulbs. It
+// for its windows and doors. A string is one flat strip that turns to the camera whatever its length, because the shader paints the bulbs. It
 // knows how wide a pixel is there, so far away they run together into a line of light instead of flickering. A little tree, a star
-// or an arch of candles is painted the same way on one rectangle in front of the pane, so it shows in a lit and in a dark window.
+// or an arch of candles is painted the same way on one rectangle in front of the pane, so it shows in a lit and in a dark window,
+// and so is a wreath on a door or a garland around its frame.
 //
 // The squares do not belong to the tiles of the city, so a tile that reloads or gets coarser changes nothing on its homes.
 import * as THREE from 'three';
@@ -11,7 +12,7 @@ import * as THREE from 'three';
 // A point in centimetres, the way to the other end or corner, palette, gap between bulbs or number of the thing, a random number.
 const COLUMNS = 9;
 const DAY_M = 400;           // by day a wire is too thin to see from farther away
-const WINDOW_M = 340;        // from here a thing in a window is two or three pixels
+const THING_M = 340;         // from here a thing in a window is two or three pixels
 
 const vertexShader = `
   uniform float viewportHeight, reach;
@@ -119,7 +120,7 @@ const windowFragment = `
       cover = max(inside, .4 * edge(d - .03) * power);      // a dark rim, so that it shows in a lit window too
       body = mix(vec3(.93, .88, .78), paper, .35) * fold * inside;
       light = paper * (inside * fold * (1.05 - .45 * r) + .25 * exp(-16. * max(0., d) / size.y));
-    } else {                                      // seven candles on a wooden arch
+    } else if (vLook.y < 2.5) {                   // seven candles on a wooden arch
       float high = size.y - .1, wide = .47 * size.x;
       float ring = abs(length(vec2(at.x / wide, max(0., at.y - .04) / high)) - 1.) * high;
       float wood = max(edge(max(abs(at.y - .025) - .025, abs(at.x) - size.x * .5)), edge(ring - .014) * step(.04, at.y));
@@ -133,6 +134,31 @@ const windowFragment = `
         light += vec3(1., .72, .36) * bulb(distance(at, vec2(x, y + .06)), .022);
       }
       light += body * cover * vec3(.3, .2, .1);
+    } else if (vLook.y < 3.5) {                   // a wreath of twigs with a red bow and nine little lights
+      vec2 p = at - vec2(0., size.y * .5);
+      float r = length(p), ring = .34 * size.y, turn = atan(p.y, p.x) / 6.28318 + .5;
+      cover = edge(abs(r - ring) - size.y * (.08 + .07 * noise(floor(turn * 40.) + 41. * floor(r * 60.))));
+      body = mix(vec3(.06, .2, .09), vec3(.17, .4, .19), noise(floor(turn * 48.) + 49. * floor(r * 50.)));
+      vec2 q = vec2(abs(p.x), p.y + ring);
+      float bow = edge(min(max(q.x - .1, abs(q.y) - .012 - .4 * q.x), max(abs(q.x + .4 * q.y) - .02, max(q.y, -q.y - .13))));
+      cover = max(cover, bow);
+      body = mix(body, vec3(.72, .08, .08), bow);
+      light = body * cover * (.35 + .5 * mean);
+      for (float k = 0.; k < 9.; k++) light += tint(k) * bulb(distance(p, ring * vec2(cos(k * .698), sin(k * .698))), .011);
+    } else {                                      // a garland of twigs or a bare string on the frame of a door, both sides alike
+      vec2 p = vec2(abs(at.x), at.y), way = vec2(.5 * size.x, size.y) - .08;
+      bool upright = way.x - p.x < way.y - p.y;
+      float off = upright ? abs(p.x - way.x) : abs(p.y - way.y), along = upright ? p.y : way.y + way.x - p.x;
+      float gap = (way.x + way.y) / floor((way.x + way.y) / .16), i = floor(along / gap), beside = along - (i + .5) * gap;
+      bool twigs = vLook.y < 4.5;
+      float thick = twigs ? .045 + .035 * noise(floor(at.x * 50.) + 151. * floor(at.y * 50.)) : .007, stands = step(0., at.y);
+      cover = edge(off - thick) * min(1., 2. * thick / pixel) * stands;
+      body = twigs ? mix(vec3(.07, .2, .09), vec3(.16, .35, .17), noise(floor(at.x * 45.) + 137. * floor(at.y * 45.))) : vec3(.13);
+      // As along the roof: single bulbs close by, and farther away the same light as an even line.
+      float core = max(.02, pixel * .7), halo = max(.08, pixel * 1.1);
+      float even = 1.77 * .02 / gap * (1.5 * exp(-off * off / (core * core)) + 1.4 * exp(-off * off / (halo * halo)));
+      light = stands * mix(tint(i) * bulb(length(vec2(beside, off)), .02) * (.75 + .5 * noise(i)), mean * even, smoothstep(.25, .6, pixel / gap));
+      light += body * cover * mean * (twigs ? .5 : 0.);
     }
     float most = max(light.r, max(light.g, light.b));
     if (most > 1.) light = mix(light / most, vec3(1.), .45 * (1. - 1. / most));
@@ -167,11 +193,11 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
   if (homes.version !== 1) throw new Error('Unknown version of the lights on homes');
   // The shader writes display values, as the bulbs of decorations.js do.
   const colors = homes.palettes.flat().map(tint => new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace));
-  const layer = (name, order, far, shaders) => ({name, order, far, material: new THREE.ShaderMaterial({...shaders,
+  const layer = (names, order, far, shaders) => ({names, order, far, material: new THREE.ShaderMaterial({...shaders,
     defines: {COLORS: colors.length}, uniforms: {...uniforms, colors: {value: colors}, reach: {value: far}},
     transparent: true, depthWrite: false, toneMapped: false, premultipliedAlpha: true})});
-  const layers = [layer('strings', 5, reach, {vertexShader, fragmentShader, side: THREE.DoubleSide}),
-    layer('windows', 4, Math.min(reach, WINDOW_M), {vertexShader: windowVertex, fragmentShader: windowFragment})];
+  const layers = [layer(['strings'], 5, reach, {vertexShader, fragmentShader, side: THREE.DoubleSide}),
+    layer(['windows', 'doors'], 4, Math.min(reach, THING_M), {vertexShader: windowVertex, fragmentShader: windowFragment})];
   const half = homes.cell_m / 2 + 30;           // a home on the border reaches over it
   const cells = parts.map(({file, at: [lon, lat, y]}) => ({file, y, spot: project([lon, lat]), meshes: [], state: 'away', away: Infinity}));
 
@@ -183,10 +209,10 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
     try {
       const content = await read(cell.file);
       if (!content || disposed || cell.away > reach) return;
-      const present = layers.filter(({name}) => content[name]);
+      const present = layers.map(({names, ...layer}) => ({...layer, rows: names.flatMap(name => content[name] ?? [])})).filter(({rows}) => rows.length);
       if (content.version !== 1 || !present.length) throw new Error('Not a file of lights on homes');
-      cell.meshes = present.map(({name, order, far, material}) => {
-        const mesh = new THREE.Mesh(rowGeometry(content[name]), material);
+      cell.meshes = present.map(({rows, order, far, material}) => {
+        const mesh = new THREE.Mesh(rowGeometry(rows), material);
         mesh.position.set(cell.spot[0], 0, cell.spot[1]);
         mesh.renderOrder = order;
         mesh.raycast = () => {};
