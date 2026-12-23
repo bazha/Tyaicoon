@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import itertools
 import json
 import math
 import unittest
@@ -31,6 +32,10 @@ def windows(spec, features, **more):
 
 def doors(spec, features, **more):
     return strings(dict(share=0, doors=spec), features, "doors", **more)
+
+
+def icicles(spec, features, **more):
+    return strings(dict(share=0, icicles=spec), features, "icicles", **more)
 
 
 ROW = [house(k, -390 + 19 * k, 12) for k in range(40)]
@@ -178,6 +183,52 @@ class FestiveHomesTests(unittest.TestCase):
         square = Polygon([(0, 0), (4, 0), (4, 4), (0, 4)])
         self.assertIsNone(homes.door_of(square, house(1, 0, 0)["properties"], 0, lambda x, z: 0))
 
+    def test_icicles_are_chosen_apart_and_leave_the_rest_as_it_was(self):
+        spec = dict(seed="a", share=0.5, windows=dict(share=0.5), doors=dict(share=0.5))
+        self.assertEqual(strings(spec, ROW, "icicles"), set())
+        for layer in ("strings", "windows", "doors"):
+            self.assertEqual(strings(spec, ROW, layer), strings(dict(spec, icicles=dict(share=1)), ROW, layer))
+        few, many, every = (icicles(dict(share=share), ROW) for share in (0.3, 0.7, 1))
+        self.assertTrue(set() < few < many < every)
+        self.assertEqual((icicles(dict(share=0), ROW), len(every)), (set(), 40))
+        self.assertEqual(many, icicles(dict(share=0.7), ROW[::-1]))
+        zone = [[x * METRE, y * METRE] for x, y in ((-450, -99), (0, -99), (0, 99), (-450, 99))]
+        west = strings(dict(share=0, neighbourhoods=[dict(polygon=zone, icicles=dict(share=1))]), ROW, "icicles")
+        self.assertEqual(west, {r for r in every if r[0] < 0})
+        # Along the same line as a string on that eave.
+        self.assertEqual({r[:6] for r in every}, {r[:6] for r in strings(dict(share=1, things=dict(eaves=1)), ROW)})
+
+    def test_icicles_end_above_the_door_and_the_windows(self):
+        seen = 0
+        for family, roof, tall, floors in itertools.product([*homes.PANES, "hall"], ["gabled", "shed", "hipped", "mansard", "round"], (2.6, 3.4, 4.2, 6.4, 11), (None, 1, 3)):
+            props = dict(height_m=tall, floors=floors, fabric=dict(family=family, roof=roof))
+            for k in range(3):
+                town = homes.Town(scene([house(k, 0, 12, **props)]))
+                door = homes.door_of(town.polygons[0], props, 0, lambda x, z: 0)
+                tops = [a[1] + high * (72 / 56 if family == "rendered" else 1) for a, _, high, _ in homes.panes(town.polygons[0], props)] if family != "hall" else []
+                for _, y, _, _, rise, _, _, drop, _ in icicles(dict(share=1), [house(k, 0, 12, **props)]):
+                    self.assertEqual(rise, 0)
+                    self.assertTrue(30 <= -drop <= 80)
+                    self.assertGreater(y + drop, 100 * max(*tops, door[2] if door else 0) - 1.1, (props, k))
+                    seen += 1
+        self.assertGreater(seen, 200)
+
+    def test_homes_without_room_for_icicles(self):
+        one = lambda *more, **changes: icicles(dict(share=1), [house(1, 0, 12, **changes), *more])  # noqa: E731
+        fabric = lambda family, roof="gabled", **more: dict(fabric=dict(family=family, roof=roof, **more))  # noqa: E731
+        yard = [[(4, 4), (4, 11), (11, 11), (11, 4), (4, 4)]]
+        for changes in ({}, dict(floors=None), fabric("shopfront"), dict(w=5.1, d=5), dict(w=35, d=20), dict(w=15, d=15, hole=yard) | fabric("brick", "hipped")):
+            with self.subTest(changes=changes):
+                self.assertEqual(len(one(**changes)), 1)
+        for changes in (fabric("plaster", "flat"), fabric("plaster", "dome"), fabric("hall"), fabric("shopfront") | dict(floors=1), dict(fabric=dict(roof="gabled")),
+                        fabric("brick", apartment_entrances=[1]), dict(w=8, d=11), dict(height_m=2.6, floors=1), dict(height_m=4, floors=1), dict(height_m=14)):
+            with self.subTest(changes=changes):
+                self.assertEqual(one(**changes), set())
+        # An annex under the eave: a low one, one that reaches the icicles at one end only, and a neighbour beside the house.
+        for annex, count in ((dict(height_m=3), 1), (dict(height_m=4.1, x=8), 0), (dict(height_m=4.1, x=11, w=6), 1)):
+            with self.subTest(annex=annex):
+                self.assertEqual(len(one(house(2, **{**dict(x=0, y=9, w=3, d=3, use="public"), **annex}))), count)
+
     def test_the_first_neighbourhood_that_holds_a_home_counts(self):
         square = lambda x0, x1: [[x * METRE, y * METRE] for x, y in ((x0, -99), (x1, -99), (x1, 99), (x0, 99))]  # noqa: E731
         spec = dict(share=1, neighbourhoods=[dict(polygon=square(-450, 0), share=0), dict(polygon=square(-450, 200), palettes=dict(cool=1))])
@@ -200,7 +251,8 @@ class FestiveHomesTests(unittest.TestCase):
                               (dict(palettes=dict(warm=0)), "weight above 0"), (dict(palettes=dict(warm=1, cool=-1)), "at least 0"), (dict(seed=7), "text"),
                               (dict(windows=dict(shares=1)), "windows of .* unknown keys: shares"), (dict(windows=dict(share=2)), "windows of .* from 0 to 1"),
                               (dict(windows=dict(things=dict(eaves=1))), "unknown keys: eaves"), (dict(windows=None), "object"), (dict(doors=dict(things=dict(star=1))), "doors of .* unknown keys: star"),
-                              (dict(doors=dict(share=-1)), "doors of .* at least 0"), (dict(without=["house-x"]), "No building has the id house-x"),
+                              (dict(doors=dict(share=-1)), "doors of .* at least 0"), (dict(icicles=dict(things={})), "icicles of .* unknown keys: things"),
+                              (dict(icicles=dict(share=2)), "icicles of .* from 0 to 1"), (dict(without=["house-x"]), "No building has the id house-x"),
                               (dict(neighbourhoods=[dict(share=1)]), "needs polygon"), (dict(neighbourhoods=[dict(polygon=bow)]), "crosses itself")):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 homes.compile_homes(spec, scene(ROW), "homes")

@@ -668,7 +668,7 @@ For a city that is already released, [put a new season on it](DEPLOY.md#change-t
 
 ### Lights on homes
 
-A group may have `homes`: strings of lights along the roofs of ordinary homes, small things in their windows and an ornament at their door, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
+A group may have `homes`: strings of lights along the roofs of ordinary homes, icicles of light under their eaves, small things in their windows and an ornament at their door, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
 
 ```json
 {
@@ -679,6 +679,7 @@ A group may have `homes`: strings of lights along the roofs of ordinary homes, s
     "palettes": {"warm": 9, "amber": 3, "mixed": 3},
     "windows": {"share": 0.3, "things": {"tree": 3, "star": 5, "candles": 4}},
     "doors": {"share": 0.3, "things": {"wreath": 4, "garland": 2, "lights": 2}},
+    "icicles": {"share": 0.2},
     "neighbourhoods": [{"polygon": [[25.0, 54.0], [25.01, 54.0], [25.01, 54.01], [25.0, 54.01]], "share": 0.7, "palettes": {"mixed": 1}}],
     "without": ["building-osm-way-12"]
   }
@@ -689,11 +690,12 @@ A group may have `homes`: strings of lights along the roofs of ordinary homes, s
 - `things` and `palettes` are weights, and a name left out is not used. `eaves` and `gable` are on the side of the nearest road, and `outline` goes around the roof. A home whose roof has no room for one takes the next. Palettes: `warm`, `amber`, `cool` and `mixed`.
 - `windows` puts a little tree, a paper star or an arch of candles in one to three windows of a home, on the side of the nearest road and exactly inside the panes of the game. It has a `share` and `things` of its own, so a home may have strings, windows or both. Leave it out for no windows. An empty `{}` takes the values above, with a share of 0.4. Adding it changes no strings.
 - `doors` works the same way: a wreath on the door, a garland of twigs around its frame or a bare string of `lights` there. An empty `{}` takes the values above. The ornament is on the door that the game draws, in the middle of the longest outer wall (the first of those equally long within 1 cm), whether or not it faces the road. A home gets none if another building stands within 6 m of the door, if its longest wall is 4 m or less or its door is lower than 1.9 m. Adding `doors` changes no strings and no windows.
-- `neighbourhoods` change `share`, `things`, `palettes`, `windows` or `doors` inside a `polygon`. Where two overlap, the first one counts.
+- `icicles` hangs a curtain of light of uneven length under the level eaves on the side of the nearest road. It has only a `share`, 0.2 in an empty `{}`. Adding it changes nothing else, and a home may have a string on the same eave. The longest icicle of a home is 0.35 to 0.8 m. It ends above the door and the glass of the highest windows, and where that leaves less than 0.3 m, or a lower building such as an annex is in the way, the eave stays free. A home with a gable to the road has none.
+- `neighbourhoods` change `share`, `things`, `palettes`, `windows`, `doors` or `icicles` inside a `polygon`. Where two overlap, the first one counts.
 - `without` lists the ids of buildings to leave out. The build stops if one is no longer there, so that a changed id does not bring the lights back. A building with a new id gets a new choice.
-- Only buildings with the use `residential` take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone. Strings need a pitched roof. Things in windows need a wall of the family `plaster`, `brick`, `timber`, `panel`, `rendered` or `shopfront` (above the shop only), and never stand in a flat `panel` or `rendered` building over 7 m. Doors need one of these families too, except `shopfront`, and any roof will do. Neither is used where `apartment_entrances` are set.
+- Only buildings with the use `residential` take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone. Strings and icicles need a pitched roof. Things in windows need a wall of the family `plaster`, `brick`, `timber`, `panel`, `rendered` or `shopfront` (above the shop only), and never stand in a flat `panel` or `rendered` building over 7 m. Doors need one of these families too, except `shopfront`, and any roof will do. Icicles need one of them as well, and a `shopfront` a floor above the shop. None of the three is used where `apartment_entrances` are set.
 
-The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws all strings of a file at once and, close by, all things in its windows and at its doors at once. How near is `festiveHomeMetres` of the device profile (`device-profile.js`): 2,000 m on `high`, 900 m on `low` and 600 m on `minimal`. A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) does not carry them yet, and its build stops at a group with `homes`.
+The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws all strings and icicles of a file at once and, close by, all things in its windows and at its doors at once. How near is `festiveHomeMetres` of the device profile (`device-profile.js`): 2,000 m on `high`, 900 m on `low` and 600 m on `minimal`. A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) does not carry them yet, and its build stops at a group with `homes`.
 
 To give the lights on homes a schedule of their own, name the group as the `decoration` of an entry in the [city calendar](#city-calendar). With `"lit": "evening"` from the example there they go out at 23:00 while the street lamps stay on, and what is in a window or on a door stays there unlit. All of it stands in the days of the group, as every decoration does.
 
