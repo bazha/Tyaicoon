@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Strings of lights on ordinary homes (harness/festive_homes.py). The build has decided what hangs where: one small file for
-// each square kilometre, nine numbers a string. A square near the camera is one draw, and a string is one flat strip that turns
-// to the camera whatever its length, because the shader paints the bulbs. It knows how wide a pixel is there, so far away they
-// run together into a line of light instead of flickering.
+// Strings of lights on ordinary homes and things in their windows (harness/festive_homes.py). The build has decided what goes
+// where: one small file for each square kilometre, nine numbers a row. A square near the camera is one draw for its strings and one
+// for its windows. A string is one flat strip that turns to the camera whatever its length, because the shader paints the bulbs. It
+// knows how wide a pixel is there, so far away they run together into a line of light instead of flickering. A little tree, a star
+// or an arch of candles is painted the same way on one rectangle in front of the pane, so it shows in a lit and in a dark window.
 //
 // The squares do not belong to the tiles of the city, so a tile that reloads or gets coarser changes nothing on its homes.
 import * as THREE from 'three';
 
-const COLUMNS = 9;           // a point in centimetres, the way to the other end, palette, gap between bulbs, a random number
+// A point in centimetres, the way to the other end or corner, palette, gap between bulbs or number of the thing, a random number.
+const COLUMNS = 9;
 const DAY_M = 400;           // by day a wire is too thin to see from farther away
+const WINDOW_M = 340;        // from here a thing in a window is two or three pixels
 
 const vertexShader = `
   uniform float viewportHeight, reach;
@@ -57,19 +60,98 @@ const fragmentShader = `
     gl_FragColor = vec4(body * max(wire, glass) + light * power, max(wire, glass)) * fade;
   }`;
 
+const windowVertex = `
+  uniform float viewportHeight, reach;
+  attribute vec3 from, span, look;
+  flat varying vec3 vLook;
+  flat varying vec2 size;
+  varying vec2 at;           // metres from the middle of the foot
+  varying float pixel, fade;
+  void main() {
+    vec3 start = from * .01, across = vec3(span.x, 0., span.z) * .01, eye = cameraPosition - modelMatrix[3].xyz;
+    size = vec2(length(across), span.y * .01);
+    float away = distance(eye, start + across * .5);
+    pixel = 2. * away / (projectionMatrix[1][1] * viewportHeight);
+    fade = 1. - smoothstep(reach * .55, reach, away);
+    float glow = .12 + min(1.5 * pixel, .3);      // room for the light around the thing
+    at = vec2((position.x - .5) * (size.x + 2. * glow), mix(-glow, size.y + glow, position.y * .5 + .5));
+    vLook = look;
+    vec4 view = modelViewMatrix * vec4(start + across * (.5 + at.x / size.x) + vec3(0., at.y, 0.), 1.);
+    gl_Position = fade > 0. ? projectionMatrix * vec4(view.xyz * (1. - .0012), 1.) : vec4(2., 2., 2., 1.);
+  }`;
+const windowFragment = `
+  uniform vec3 colors[COLORS];
+  uniform float power, lamps;
+  flat varying vec3 vLook;
+  flat varying vec2 size;
+  varying vec2 at;
+  varying float pixel, fade;
+  vec3 tint(float i) { return colors[int(vLook.x) * 4 + int(mod(i, 4.))]; }
+  float edge(float d) { return clamp(.5 - d / max(pixel, .004), 0., 1.); }
+  float noise(float n) { return fract(sin(n * 12.9898 + vLook.z) * 43758.5453); }
+  // The light of a bulb of this radius. A pixel wider than the bulb spreads it.
+  float bulb(float d, float radius) {
+    float core = max(radius, pixel * .7), halo = max(radius * 4., pixel * 1.1);
+    return 1.5 * exp(-d * d / (core * core)) * radius / core + .35 * exp(-d * d / (halo * halo)) * radius * 4. / halo;
+  }
+  void main() {
+    vec3 mean = .25 * (tint(0.) + tint(1.) + tint(2.) + tint(3.)), body = vec3(0.), light = vec3(0.);
+    float cover = 0., h = at.y / size.y;
+    if (vLook.y < .5) {                           // a little tree: three tiers on a short trunk
+      float tier = fract(h * 3.2), side = (1. - h) * .5 * size.x * (1. - .26 * tier);
+      cover = edge(max(h > .1 ? abs(at.x) - side : max(abs(at.x) - .04, -at.y), at.y - size.y));
+      body = h > .1 ? vec3(.08, .24, .12) * (.8 + .4 * noise(floor(at.x * 50.) + 9. * floor(at.y * 50.))) : vec3(.25, .16, .1);
+      light = body * cover * (.7 + .8 * mean);
+      for (float k = 0.; k < 16.; k++) {          // left, middle and right in turn, so that the lights spread over the whole tree
+        float y = .14 + .048 * k, x = (mod(k, 3.) - 1. + .5 * (noise(k) - .5)) * .36 * size.x * (1. - y);
+        light += tint(k) * bulb(distance(at, vec2(x, y * size.y)), .013);
+      }
+      light += vec3(1., .82, .4) * 1.6 * bulb(distance(at, vec2(0., size.y * .96)), .016);
+    } else if (vLook.y < 1.5) {                   // a paper star with five, six or eight rays, lit from inside
+      vec2 p = at - vec2(0., size.y * .5);
+      float r = length(p) / (.5 * size.y), rays = vLook.z < 86. ? 5. : vLook.z < 171. ? 6. : 8.;
+      float turn = 6.28318 / rays, angle = atan(p.x, p.y), a = abs(mod(angle + turn * .5, turn) - turn * .5);
+      // The side of a ray runs from its tip at (1, 0) to the notch between two rays.
+      vec2 notch = .45 * vec2(cos(turn * .5), sin(turn * .5)), n = normalize(vec2(notch.y, 1. - notch.x));
+      float d = dot(r * vec2(cos(a), sin(a)) - vec2(1., 0.), n) * .5 * size.y, inside = edge(d);
+      float fold = mod(angle + turn * 8., turn) < turn * .5 ? 1. : .72;
+      vec3 paper = mix(vec3(1., .78, .42), mean, .55);
+      cover = max(inside, .4 * edge(d - .03) * power);      // a dark rim, so that it shows in a lit window too
+      body = mix(vec3(.93, .88, .78), paper, .35) * fold * inside;
+      light = paper * (inside * fold * (1.05 - .45 * r) + .25 * exp(-16. * max(0., d) / size.y));
+    } else {                                      // seven candles on a wooden arch
+      float high = size.y - .1, wide = .47 * size.x;
+      float ring = abs(length(vec2(at.x / wide, max(0., at.y - .04) / high)) - 1.) * high;
+      float wood = max(edge(max(abs(at.y - .025) - .025, abs(at.x) - size.x * .5)), edge(ring - .014) * step(.04, at.y));
+      cover = wood;
+      body = vec3(.52, .36, .2);
+      for (float k = -3.; k < 4.; k++) {
+        float x = k * .145 * size.x, y = .04 + high * sqrt(1. - x * x / (wide * wide));
+        float wax = edge(max(abs(at.x - x) - .011, abs(at.y - y - .02) - .025));
+        cover = max(cover, wax);
+        body = mix(body, vec3(.95, .92, .84), wax);
+        light += vec3(1., .72, .36) * bulb(distance(at, vec2(x, y + .06)), .022);
+      }
+      light += body * cover * vec3(.3, .2, .1);
+    }
+    float most = max(light.r, max(light.g, light.b));
+    if (most > 1.) light = mix(light / most, vec3(1.), .45 * (1. - 1. / most));
+    gl_FragColor = vec4(body * mix(1., .1, lamps) * cover + light * power, cover) * fade;
+  }`;
+
 const strip = new THREE.BufferGeometry()
   .setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)).setIndex([0, 1, 2, 0, 2, 3]);
 
-export function stringGeometry({version, strings}) {
-  if (version !== 1 || !strings.length || strings.length % COLUMNS) throw new Error('Not a file of lights on homes');
+export function rowGeometry(numbers) {
+  if (!numbers.length || numbers.length % COLUMNS) throw new Error('Not a file of lights on homes');
   const geometry = new THREE.InstancedBufferGeometry(), box = new THREE.Box3(), p = new THREE.Vector3(), way = new THREE.Vector3();
   geometry.setAttribute('position', strip.getAttribute('position'));
   geometry.setIndex(strip.getIndex());
-  const rows = new THREE.InstancedInterleavedBuffer(new Float32Array(strings), COLUMNS);
+  const rows = new THREE.InstancedInterleavedBuffer(new Float32Array(numbers), COLUMNS);
   ['from', 'span', 'look'].forEach((name, k) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(rows, 3, 3 * k)));
   geometry.instanceCount = rows.count;
-  for (let i = 0; i < strings.length; i += COLUMNS) {
-    box.expandByPoint(p.fromArray(strings, i)).expandByPoint(p.add(way.fromArray(strings, i + 3)));
+  for (let i = 0; i < numbers.length; i += COLUMNS) {
+    box.expandByPoint(p.fromArray(numbers, i)).expandByPoint(p.add(way.fromArray(numbers, i + 3)));
   }
   box.min.multiplyScalar(.01);
   box.max.multiplyScalar(.01);
@@ -79,17 +161,19 @@ export function stringGeometry({version, strings}) {
 }
 
 // `homes`: what the group's file says of them. `parts`: the manifest's files, each {file, at}. `read(file)` gives its content, or
-// null once the season is over. `uniforms`: the `power` of these lights and that of the street `lamps`, which tells the wires night
-// from day. The squares are drawn as children of `parent`.
+// null once the season is over. `uniforms`: the `power` of these lights and that of the street `lamps`, which tells wires
+// and the things in windows night from day. The squares are drawn as children of `parent`.
 export function createFestiveHomes({homes, parts = [], parent, project, read, uniforms, measure, drawn, reach}) {
   if (homes.version !== 1) throw new Error('Unknown version of the lights on homes');
   // The shader writes display values, as the bulbs of decorations.js do.
   const colors = homes.palettes.flat().map(tint => new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace));
-  const material = new THREE.ShaderMaterial({vertexShader, fragmentShader, defines: {COLORS: colors.length},
-    uniforms: {...uniforms, colors: {value: colors}, reach: {value: reach}},
-    transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, premultipliedAlpha: true});
+  const layer = (name, order, far, shaders) => ({name, order, far, material: new THREE.ShaderMaterial({...shaders,
+    defines: {COLORS: colors.length}, uniforms: {...uniforms, colors: {value: colors}, reach: {value: far}},
+    transparent: true, depthWrite: false, toneMapped: false, premultipliedAlpha: true})});
+  const layers = [layer('strings', 5, reach, {vertexShader, fragmentShader, side: THREE.DoubleSide}),
+    layer('windows', 4, Math.min(reach, WINDOW_M), {vertexShader: windowVertex, fragmentShader: windowFragment})];
   const half = homes.cell_m / 2 + 30;           // a home on the border reaches over it
-  const cells = parts.map(({file, at: [lon, lat, y]}) => ({file, y, spot: project([lon, lat]), mesh: null, state: 'away', away: Infinity}));
+  const cells = parts.map(({file, at: [lon, lat, y]}) => ({file, y, spot: project([lon, lat]), meshes: [], state: 'away', away: Infinity}));
 
   let disposed = false;
 
@@ -99,12 +183,18 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
     try {
       const content = await read(cell.file);
       if (!content || disposed || cell.away > reach) return;
-      const mesh = cell.mesh = new THREE.Mesh(stringGeometry(content), material);
-      mesh.position.set(cell.spot[0], 0, cell.spot[1]);
-      mesh.renderOrder = 5;
-      mesh.raycast = () => {};
-      mesh.onBeforeRender = measure;
-      parent.add(mesh);
+      const present = layers.filter(({name}) => content[name]);
+      if (content.version !== 1 || !present.length) throw new Error('Not a file of lights on homes');
+      cell.meshes = present.map(({name, order, far, material}) => {
+        const mesh = new THREE.Mesh(rowGeometry(content[name]), material);
+        mesh.position.set(cell.spot[0], 0, cell.spot[1]);
+        mesh.renderOrder = order;
+        mesh.raycast = () => {};
+        mesh.onBeforeRender = measure;
+        mesh.userData.far = far;
+        return mesh;
+      });
+      parent.add(...cell.meshes);
       state = 'ready';
       drawn();                                  // no shadow changes: the lights cast none
     } catch (error) {
@@ -116,23 +206,24 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
   }
 
   return {
+    materials: layers.length,
     // After the squares themselves have gone with `parent`.
     dispose() {
       disposed = true;
-      material.dispose();
+      for (const {material} of layers) material.dispose();
     },
     retry() { for (const cell of cells) if (cell.state === 'failed') cell.state = 'away'; },
     follow(eye) {
       const far = uniforms.power.value > 0 ? reach : Math.min(reach, DAY_M);
       for (const cell of cells) {
-        const [x, z] = cell.spot, {mesh} = cell;
+        const [x, z] = cell.spot;
         cell.away = Math.hypot(Math.max(0, Math.abs(eye.x - x) - half), eye.y - cell.y, Math.max(0, Math.abs(eye.z - z) - half));
-        if (mesh) mesh.visible = cell.away < far;
-        else if (cell.away < far && cell.state === 'away') load(cell);
-        if (mesh && cell.away > 1.3 * reach) {
-          parent.remove(mesh);
-          mesh.geometry.dispose();
-          Object.assign(cell, {mesh: null, state: 'away'});
+        for (const mesh of cell.meshes) mesh.visible = cell.away < Math.min(far, mesh.userData.far);
+        if (cell.away < far && cell.state === 'away') load(cell);
+        if (cell.away > 1.3 * reach && cell.meshes.length) {
+          parent.remove(...cell.meshes);
+          for (const mesh of cell.meshes) mesh.geometry.dispose();
+          Object.assign(cell, {meshes: [], state: 'away'});
         }
       }
     },
