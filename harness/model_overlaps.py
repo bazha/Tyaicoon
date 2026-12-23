@@ -29,8 +29,6 @@ from shapely import constrained_delaunay_triangles, get_parts
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.geometry.polygon import orient
 
-from .build_cache import fingerprint, load, save
-
 REACH_M = 0.0105  # faces farther apart than this are told apart at any ordinary distance (a recipe's centimetre is included)
 # Nearer than this they lie in the same plane: coordinates are rounded to a tenth of a millimetre.
 LEVEL_M = 0.0003
@@ -673,16 +671,3 @@ def settle(parts):
         return parts
     behind = _Behind(meshes, facets, finishes)
     return [_rebuild(part, meshes[k], cut[k], behind) if k in cut else part for k, part in enumerate(parts)]
-
-
-def settle_model(model, cache=None):
-    """Settle a compiled model in place. `cache`: the build's receipts (build_cache.py), so a model that is as it was in the last
-    build is not looked at again."""
-    if not cache:
-        model["parts"] = settle(model["parts"])
-        return
-    path, key = cache / "settled" / fingerprint(model["target"]), fingerprint(model["parts"])
-    if (parts := load(path, key)) is None:
-        parts = settle(model["parts"])
-        save(path, key, parts)
-    model["parts"] = parts

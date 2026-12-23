@@ -1,17 +1,33 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Local district build receipts. Published JSON files are their own content store."""
+"""Local district build receipts. Published JSON files are their own content store.
 
+    .stages/.build/<area>/models/<key>           models, shared by every checkout and every version of the engine
+                         /<engine>/tiles, facts  receipts of one engine version and one profile folder
+
+A model is keyed by all that can decide it: the recipe's inputs, the content of every module within reach of its imports
+and the runtime. A missing or damaged receipt is a miss, which only costs time.
+"""
+
+import ast
+import contextlib
+import functools
 import hashlib
 import json
 import os
+import platform
+import re
 import sys
+import types
 import zlib
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from stat import S_ISREG
 
+import numpy
 import shapely
 
-from .context import ROOT, digest, write_bytes
+from .context import HARNESS, STARTED, digest, engine_edited, write_bytes
 
 
 def write_scene(path, scene):
@@ -39,17 +55,96 @@ def fingerprint(value):
     return hashlib.sha256(raw).hexdigest()
 
 
-def source_key(folder=ROOT / "harness"):
-    """Include lazy imports, data tables, and the runtime that writes geometry and gzip sizes."""
+def runtime():
+    """The versions that decide geometry, rounding and gzip sizes."""
+    return [
+        sys.version,
+        platform.platform(),
+        numpy.__version__,
+        shapely.__version__,
+        shapely.geos_version,
+        zlib.ZLIB_RUNTIME_VERSION,
+    ]
+
+
+def source_key(folder=HARNESS):
+    """The whole engine: lazy imports, data tables and the runtime."""
     # Only the top level: every module and table lives there today. Walk subfolders here if data moves into them.
     files = [(p.name, digest(p)) for p in sorted(folder.iterdir()) if p.suffix in {".py", ".json"}]
-    return fingerprint(
-        [files, sys.version, shapely.__version__, shapely.geos_version, zlib.ZLIB_RUNTIME_VERSION]
-    )
+    return fingerprint([files, runtime()])
+
+
+# What a module may import and name if its functions are to depend on their arguments alone.
+PURE_IMPORTS = {"collections", "functools", "itertools", "math", "numpy", "re", "shapely"}
+IMPURE_BUILTINS = {"__builtins__", "__import__", "compile", "eval", "exec", "input", "open"}
+IMPURE_NUMPY = {"DataSource", "fromfile", "genfromtxt", "load", "loadtxt", "memmap", "random"}
+
+
+@functools.cache
+def _module(path):
+    """(digest, harness modules it imports anywhere, whether it is free of files, chance and hidden imports)."""
+    source = path.read_bytes()
+    near, far, names, members = set(), set(), set(), set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom):
+            imported = [alias.name for alias in node.names]
+            members.update(imported)
+            if node.level == 1:
+                near.update([node.module.split(".")[0]] if node.module else imported)
+            else:
+                far.add("." if node.level else node.module.split(".")[0])
+        elif isinstance(node, ast.Import):
+            far.update(alias.name.split(".")[0] for alias in node.names)
+            members.update(alias.name.split(".")[-1] for alias in node.names)
+        elif isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            members.add(node.attr)
+    pure = far <= PURE_IMPORTS and not names & IMPURE_BUILTINS and not members & IMPURE_NUMPY
+    return hashlib.sha256(source).hexdigest(), near, pure
+
+
+def reach_key(names, folder=HARNESS):
+    """Key of the code within reach of these modules. None if it could depend on more than its text and arguments."""
+    seen, queue = {}, ["__init__", *names]
+    while queue:
+        name = queue.pop()
+        if name in seen:
+            continue
+        path = folder / f"{name}.py"
+        if not path.is_file():
+            return None
+        seen[name], near, pure = _module(path)
+        if not pure:
+            return None
+        queue.extend(near)
+    return fingerprint([sorted(seen.items()), runtime()])
+
+
+@functools.cache
+def function_key(function, engine):
+    """Key of a function by the code within its reach. If that is not certain, or the function comes from outside the
+    harness, by the whole `engine` (the folder of its receipts) and the folder of its source."""
+    module, name = getattr(function, "__module__", None) or "", getattr(function, "__qualname__", None)
+    package, _, stem = module.rpartition(".")
+    if (
+        isinstance(function, types.FunctionType)
+        and package == __package__
+        and function.__closure__ is None
+        and getattr(sys.modules[module], name, None) is function
+        and (key := reach_key((stem, "landmark_model")))
+    ):
+        return fingerprint([name, key])
+    source = getattr(function, "__code__", None)
+    around = source and Path(source.co_filename).parent
+    return fingerprint([module, name, engine, source_key(around) if around and around.is_dir() else None])
 
 
 def save(path, key, value):
+    if engine_edited():
+        return
     data = json.dumps([key, value], ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    data = zlib.compress(data, 1)
     write_bytes(path, hashlib.sha256(data).digest() + data)
 
 
@@ -61,7 +156,9 @@ def load(path, key):
     data = raw[32:]
     if hashlib.sha256(data).digest() != raw[:32]:
         return None
-    recorded, value = json.loads(data)
+    recorded, value = json.loads(zlib.decompress(data))
+    with contextlib.suppress(OSError):
+        os.utime(path)  # prune drops what was used longest ago
     return value if recorded == key else None
 
 
@@ -69,14 +166,42 @@ def matches(path, checksum):
     return not path.is_symlink() and path.is_file() and digest(path) == checksum
 
 
-def recipe(root, spec, feature, frame, compile_model):
-    """Cache only the pure recipe. Path/deck edits run in catalogue order even on hits."""
-    path = root / "models" / fingerprint(spec["target"])
-    key = fingerprint([spec, feature, frame])
+def cached(root, function, inputs, compute):
+    """`compute()`, or what an earlier build made with the same function from the same inputs. `root` is None without a
+    cache."""
+    if not root:
+        return compute()
+    key = fingerprint([function_key(function, root.name), inputs])
+    path = root.parent / "models" / key
     if (result := load(path, key)) is None:
-        result = compile_model()
+        result = compute()
         save(path, key, result)
     return result
+
+
+def prune(root, cap, dry_run=False):
+    """Drop the receipts used longest ago while all of them exceed the cap, but none that this process used.
+
+    Safe beside other builds: they publish whole files, and a receipt that is gone is a miss.
+    """
+    files = []
+    for path in root.glob("*/*/**/*"):
+        # Only what this module writes: <area>/models/<key> and <area>/<engine>/...
+        if any(re.fullmatch("[0-9a-f]{64}", part) for part in path.relative_to(root).parts[1:]):
+            with contextlib.suppress(FileNotFoundError):
+                stat = path.lstat()
+                if S_ISREG(stat.st_mode):
+                    files.append((stat.st_mtime_ns, stat.st_size, path))
+    total = sum(size for _, size, _ in files)
+    removed = freed = 0
+    for used, size, path in sorted(files):
+        if total - freed <= cap or used >= STARTED:
+            break
+        if not dry_run:
+            path.unlink(missing_ok=True)
+        removed += 1
+        freed += size
+    return dict(removed=removed, bytes=freed, total=total - freed)
 
 
 class TileWriter:

@@ -53,6 +53,10 @@ A repeated `--tiles` build checks the contents of the existing render, propertie
 
 Stage-cache entries written before entry ids covered the stored contents are not read: the first build of every district after that update runs cold once.
 
+Compiled landmark models and settled overlaps survive engine edits. Each is keyed by its inputs, the runtime and the code within reach of its recipe: the recipe's module and everything that module imports, at any depth and inside functions too. An edit elsewhere in `harness/` keeps them, and checkouts that use one cache share them. Stages, tiles and facts still depend on the whole engine. To keep a recipe's reach short, take `Model` from [landmark_model.py](../harness/landmark_model.py), not from `architecture.py`. A recipe depends on the whole engine if a module within its reach imports anything beyond `collections`, `functools`, `itertools`, `math`, `numpy`, `re` and `shapely`, opens a file or uses `random`, or if the recipe comes from outside `harness/`.
+
+If a file of the engine changes while a build runs, that build finishes but caches nothing from then on. After a successful build the model, tile and fact receipts used longest ago are removed while all of them exceed 2 GB. Those the build has used always stay. `./city municipal stages prune --dry-run` shows what would go, and `--cap BYTES` sets another limit.
+
 Use `--no-stage-cache` to recompute stages, models, tiles and facts without reading or updating build receipts. Use `--cache` or `CITY_CACHE` to select an external directory you own. The defaults are `~/Library/Application Support/Tyaicoon/sources` on macOS and `$XDG_DATA_HOME/tyaicoon/sources` on Linux, falling back to `~/.local/share/tyaicoon/sources`. Intermediate data lives under `.stages/`. Keep the cache local and separate from any files you publish.
 
 ### Smaller tiles

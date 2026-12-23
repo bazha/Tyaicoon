@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Incremental district builds on fictional, local inputs."""
 
+import functools
 import json
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -12,10 +17,12 @@ from unittest.mock import patch
 
 from test_cli import CityCommands
 
-from harness import build_cache
+from harness import build_cache, context, landmark_generic, model_overlaps
 from harness.architecture import compile_architecture
 from harness.context import ROOT, digest
 from harness.landmark_generic import GENERIC
+from harness.landmark_model import draw
+from harness.stages import RECEIPTS, StageStore
 
 
 class RecipeCacheTests(unittest.TestCase):
@@ -86,9 +93,136 @@ class RecipeCacheTests(unittest.TestCase):
 
     def test_truncated_record_is_a_miss(self):
         self.build()
-        next(self.folder.glob("*/models/*")).write_bytes(b"partial")
+        next(self.folder.glob("models/*")).write_bytes(b"partial")
         self.build()
         self.assertEqual(len(self.calls), 1)
+
+
+    def test_a_recipe_of_the_engine_is_shared_by_its_versions_and_checkouts(self):
+        tower = dict(tiers=[dict(plan="square", width_m=4, height_m=9, color="#eed8a6")], cap=dict(kind="spire", height_m=5, color="#306360"))
+        for entry in self.entries:
+            entry.update(recipe="tiered_tower", params=dict(towers=[tower]))
+        with patch("harness.architecture.draw", wraps=draw) as drawn:
+            first = self.build()
+            self.assertEqual(drawn.call_count, 2)
+            (self.source / "recipe.py").write_text("# modified\n")
+            self.assertEqual(self.build(), first)
+            self.assertEqual(drawn.call_count, 2)
+
+    def test_nothing_is_stored_after_an_engine_edit_in_the_middle_of_a_build(self):
+        with patch.object(build_cache, "engine_edited", return_value=True):
+            self.build()
+        self.assertFalse((self.folder / "models").exists())
+        self.build()
+        self.assertEqual(self.calls, ["a", "b"])
+
+
+class CodeKeyTests(unittest.TestCase):
+    """Which edits a cached result survives, on an engine of three modules."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.addCleanup(build_cache._module.cache_clear)
+        self.folder = Path(temporary.name)
+        self.write(__init__="", recipe="def fixture():\n    from . import shapes\n", shapes="WIDTH = 1\n", signs="A = 1\n")
+
+    def write(self, **modules):
+        for name, text in modules.items():
+            (self.folder / f"{name}.py").write_text(text)
+        build_cache._module.cache_clear()
+
+    def key(self):
+        return build_cache.reach_key(["recipe"], self.folder)
+
+    def test_only_an_edit_within_reach_changes_the_key(self):
+        first = self.key()
+        self.write(signs="A = 2\n")
+        self.assertEqual(self.key(), first)
+        self.write(shapes="WIDTH = 2\n")  # imported inside a function
+        second = self.key()
+        self.assertNotEqual(second, first)
+        with patch.object(build_cache.shapely, "geos_version", (0, 0, 0)):
+            self.assertNotEqual(self.key(), second)
+
+    def test_code_that_could_depend_on_something_else_has_no_key(self):
+        for text in (
+            "from pathlib import Path",
+            "import os",
+            "from . import missing",
+            "from .. import other",
+            "import harness.signs",
+            "A = open('a')",
+            "A = __import__('signs')",
+            "import numpy as np\nA = np.random.rand()",
+            "from numpy import loadtxt",
+        ):
+            self.write(shapes=text + "\n")
+            self.assertIsNone(self.key(), text)
+
+    def test_the_shipped_recipes_and_the_overlap_step_do_not_depend_on_the_whole_engine(self):
+        # If this fails, look for a new import in a recipe module. Drawing needs landmark_model.py, not architecture.py.
+        for function in (*GENERIC.values(), model_overlaps.settle):
+            keys = {build_cache.function_key(function, engine) for engine in ("one", "two")}
+            self.assertEqual(len(keys), 1, function.__qualname__)
+        for function in (functools.partial(landmark_generic.tiered_tower), lambda: None, build_cache.cached):
+            keys = {build_cache.function_key(function, engine) for engine in ("one", "two")}
+            self.assertEqual(len(keys), 2)
+
+    def test_an_edit_is_noticed_even_if_the_modification_time_is_kept(self):
+        started = max(p.stat().st_ctime_ns for p in self.folder.iterdir())
+        self.assertFalse(context.engine_edited(self.folder, started))
+        path = self.folder / "signs.py"
+        stat = path.stat()
+        while time.time_ns() <= started + 10**7:
+            pass
+        path.write_text("A = 3\n")
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertTrue(context.engine_edited(self.folder, started))
+
+
+class PruneTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.store = StageStore(Path(temporary.name) / "stages")
+        self.root = self.store.root / RECEIPTS
+
+    def put(self, name, age):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * 100)
+        os.utime(path, (time.time() - age,) * 2)
+        return path
+
+    def test_the_receipts_used_longest_ago_go_first_and_nothing_else_does(self):
+        old = self.put("town/models/" + "a" * 64, 300)
+        engine = self.put(f"town/{'b' * 64}/tiles", 200)
+        recent = self.put("port/models/" + "c" * 64, 100)
+        used = self.put("port/models/" + "d" * 64, -60)
+        others = [self.put(name, 900) for name in ("town/models/notes.txt", "town/plan/tiles", "readme")]
+        self.assertEqual(build_cache.prune(self.root, 400), dict(removed=0, bytes=0, total=400))
+        self.assertEqual(build_cache.prune(self.root, 200, dry_run=True), dict(removed=2, bytes=200, total=200))
+        self.assertTrue(old.exists())
+        build_cache.prune(self.root, 200)
+        self.assertEqual([p.exists() for p in (old, engine, recent, used)], [False, False, True, True])
+        build_cache.prune(self.root, 0)
+        self.assertEqual([p.exists() for p in (recent, used, *others)], [False, True, True, True, True])
+
+    def test_receipts_do_not_push_out_stage_entries(self):
+        self.put("town/models/" + "a" * 64, 0)
+        self.assertEqual(self.store.size(), 0)
+        self.assertEqual(self.store.prune(0)["total"], 0)
+
+    def test_an_empty_store_is_fine(self):
+        self.assertEqual(build_cache.prune(self.root, 0)["removed"], 0)
+
+    def test_reading_a_receipt_counts_as_use(self):
+        path = self.put("town/models/" + "a" * 64, 0)
+        build_cache.save(path, "key", [1])
+        os.utime(path, (1, 1))
+        self.assertEqual(build_cache.load(path, "key"), [1])
+        self.assertGreater(path.stat().st_mtime, 1)
 
 
 class TileCacheTests(unittest.TestCase):
@@ -171,6 +305,38 @@ class FactCacheTests(unittest.TestCase):
                 edited = build("red", "Second")
                 self.assertEqual(write.call_count, 2)
                 self.assertNotEqual(changed["tiles"], edited["tiles"])
+
+
+class CheckoutTests(unittest.TestCase):
+    def test_an_edited_checkout_finds_the_models_of_another(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+
+            def build(checkout, **edits):
+                folder = root / checkout
+                if not folder.exists():
+                    ignore = shutil.ignore_patterns("__pycache__")
+                    for name in ("harness", "deploy", "examples"):
+                        shutil.copytree(ROOT / name, folder / name, ignore=ignore)
+                for name, text in edits.items():
+                    with (folder / "harness" / f"{name}.py").open("a") as stream:
+                        stream.write(text)
+                command = [sys.executable, "-m", "harness.cli", "build", "harbor", "--tiles"]
+                env = dict(os.environ, CITY_CACHE=str(root / "sources"), CITY_SOURCE_ROOTS="")
+                command += ["--output", str(root / "build" / checkout)]
+                subprocess.run(command, cwd=folder, env=env, capture_output=True, check=True)
+                models = {p.name for p in (root / "sources" / ".stages" / RECEIPTS).glob("harbor/models/*")}
+                files = (root / "build" / checkout).rglob("*.json")
+                return models, {
+                    p.relative_to(root / "build" / checkout): digest(p) for p in files if p.name != "stages.json"
+                }
+
+            models, files = build("one")
+            self.assertTrue(models)
+            self.assertEqual(build("two", retail="# An edit out of reach of every recipe\n"), (models, files))
+            again, same = build("two", gabled_hall="# An edit within reach\n")
+            self.assertTrue(again > models)
+            self.assertEqual(same, files)
 
 
 class DistrictCacheTests(CityCommands):

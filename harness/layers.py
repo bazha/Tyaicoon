@@ -2,6 +2,7 @@
 """Optional city layers attached to the local district build."""
 
 import json
+from functools import partial
 
 
 def trolley_wires(context, s, args):
@@ -310,11 +311,13 @@ def architecture(context, scene, args, *, signs_first=False):
     if not signs_first:
         signs(context, scene, models)
     if "settle_overlaps" in config:
-        from .model_overlaps import settings, settle_model
+        from .build_cache import cached
+        from .model_overlaps import settings, settle
 
         if settings(config["settle_overlaps"]):
+            root = getattr(context, "build_cache", None)
             for model in models:
-                settle_model(model, getattr(context, "build_cache", None))
+                model["parts"] = cached(root, settle, model["parts"], partial(settle, model["parts"]))
     if models:
         scene["architecture"] = models
         if len({model["target"] for model in models}) != len(models):
