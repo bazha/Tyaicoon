@@ -27,6 +27,7 @@ export function reserveTransferFront(parts, gap) {
 // Unprocessed vehicles remain at their previous position. Accepted movements
 // are sampled at the same fractions of the tick, so a following vehicle can
 // advance with its leader without reserving the leader's entire swept area.
+// passes(other) is true for a vehicle that cannot be in this one's way.
 export function limitTransitAdvances(records) {
   const cells=new Map(), size=64, key=(x,z)=>x+','+z;
   const initialOf=r=>r.sweep??(r.sweep=[r.footprints(r.from)]);
@@ -46,12 +47,13 @@ export function limitTransitAdvances(records) {
   const limits=new Map();
   for(const r of [...records].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)){
     if(!r.origin){limits.set(r.id,r.from);continue;}
-    const p=r.origin, neighbours=new Set();
+    const p=r.origin, near=new Set();
     for(let x=Math.floor((p.x-r.radius)/size);x<=Math.floor((p.x+r.radius)/size);x++)
       for(let z=Math.floor((p.z-r.radius)/size);z<=Math.floor((p.z+r.radius)/size);z++)
         for(const n of cells.get(key(x,z))??[])
-          if(n.owner!==r.id && Math.hypot(n.origin.x-p.x,n.origin.z-p.z)<=r.radius+n.radius)neighbours.add(n);
-    neighbours.delete(r);
+          if(n.owner!==r.id && Math.hypot(n.origin.x-p.x,n.origin.z-p.z)<=r.radius+n.radius)near.add(n);
+    near.delete(r);
+    const neighbours=new Set([...near].filter(n=>!r.passes?.(n)));
     if(!neighbours.size){r.final=r.to;limits.set(r.id,r.to);continue;}
     initialOf(r);
     // At a replay's first tick a moving service may start inside a parked
