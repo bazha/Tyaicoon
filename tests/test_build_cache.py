@@ -117,6 +117,65 @@ class RecipeCacheTests(unittest.TestCase):
         self.assertEqual(self.calls, ["a", "b"])
 
 
+class EditedEngineTests(unittest.TestCase):
+    """An edit after the process started, before a recipe is first looked up. Each case is a process on a small engine of
+    its own: the real modules of the cache, and one recipe."""
+
+    SCRIPT = """
+import sys, time
+from pathlib import Path
+from harness import build_cache, context
+sys.path.insert(0, {outside!r})
+from {module} import draw
+recipe, root = Path(sys.modules[draw.__module__].__file__), Path({cache!r}) / "town" / ("e" * 64)
+if {edit!r} is not None:
+    while time.time_ns() <= context.STARTED + 10**7:
+        pass
+    if {known!r}:
+        print(build_cache.cached(root, draw, ["test"], draw))
+    recipe.write_text({edit!r})
+print(build_cache.cached(root, draw, ["test"], draw))
+"""
+    BLUE, RED = ('def draw():\n    return "%s"\n' % color for color in ("#0000ff", "#ff0000"))
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name).resolve()
+        for name in ("harness", "outside"):
+            (self.folder / name).mkdir()
+        for name in ("__init__", "build_cache", "context", "city_defaults", "landmark_model"):
+            shutil.copy(ROOT / "harness" / f"{name}.py", self.folder / "harness")
+
+    def run_with(self, module, source, edit=None, known=False):
+        path = self.folder / ("harness" if "." in module else "outside") / f"{module.rpartition('.')[2]}.py"
+        path.write_text(source)
+        script = self.SCRIPT.format(
+            module=module, edit=edit, known=known, outside=str(self.folder / "outside"), cache=str(self.folder / "cache")
+        )
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", script], cwd=self.folder, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.split()
+
+    def test_the_build_keeps_to_the_code_it_loaded(self):
+        for module in ("harness.sample_recipe", "sample_outside"):
+            with self.subTest(module):
+                self.assertEqual(self.run_with(module, self.BLUE), ["#0000ff"])
+                stored = sorted((self.folder / "cache").rglob("*"))
+                self.assertEqual(self.run_with(module, self.RED, edit=self.BLUE), ["#ff0000"])
+                self.assertEqual(self.run_with(module, self.RED, edit="def draw("), ["#ff0000"])
+                self.assertEqual(sorted((self.folder / "cache").rglob("*")), stored)
+
+    def test_a_key_known_before_the_edit_still_names_the_code_that_runs(self):
+        self.run_with("harness.sample_recipe", self.BLUE)
+        self.assertEqual(
+            self.run_with("harness.sample_recipe", self.RED, edit=self.BLUE, known=True), ["#ff0000", "#ff0000"]
+        )
+        self.assertEqual(self.run_with("harness.sample_recipe", self.BLUE), ["#0000ff"])
+
+
 class CodeKeyTests(unittest.TestCase):
     """Which edits a cached result survives, on an engine of three modules."""
 
@@ -209,6 +268,48 @@ class PruneTests(unittest.TestCase):
         build_cache.prune(self.root, 0)
         self.assertEqual([p.exists() for p in (recent, used, *others)], [False, True, True, True, True])
 
+    def test_only_the_exact_paths_of_receipts_are_removed(self):
+        engine, key = "b" * 64, "a" * 64
+        ours = [
+            self.put(name, 500)
+            for name in (
+                f"town/models/{key}",
+                f"town/{engine}/tiles",
+                f"town/{engine}/facts",
+                f"town/{engine}/models/{key}",  # as earlier versions kept them
+                f"town/{engine}/settled/{key}",
+            )
+        ]
+        others = [
+            self.put(name, 900)
+            for name in (
+                f"town/{engine}/notes.txt",
+                f"town/{engine}/debug/map.json",
+                f"town/{engine}/debug/{key}",
+                f"town/{engine}/models/notes.txt",
+                f"town/{engine}/tiles.bak",
+                f"town/notes/{key}",
+                f"town/{key}",
+                f"town/models/{key}.tmp",
+                f"town/models/{key[1:]}",
+                f"models/{key}",
+                key,
+            )
+        ]
+        elsewhere = self.root.parent / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / key).write_bytes(b"x" * 100)
+        os.utime(elsewhere / key, (1, 1))
+        (self.root / "port").mkdir()
+        (self.root / "port/models").symlink_to(elsewhere, target_is_directory=True)
+        expected = dict(removed=len(ours), bytes=100 * len(ours), total=0)
+        dry = build_cache.prune(self.root, 0, dry_run=True)
+        self.assertEqual((dry["removed"], dry["bytes"]), (expected["removed"], expected["bytes"]))
+        self.assertTrue(all(p.exists() for p in (*ours, *others)))
+        self.assertEqual(build_cache.prune(self.root, 0), expected)
+        self.assertFalse(any(p.exists() for p in ours))
+        self.assertTrue(all(p.exists() for p in (*others, elsewhere / key)))
+
     def test_receipts_do_not_push_out_stage_entries(self):
         self.put("town/models/" + "a" * 64, 0)
         self.assertEqual(self.store.size(), 0)
@@ -248,6 +349,12 @@ class TileCacheTests(unittest.TestCase):
         self.assertEqual(self.build(), 0)
         self.assertEqual(self.build(), 2)
         self.assertEqual(self.build(elevation=3), 1)
+
+    def test_tiles_of_an_edited_engine_are_neither_read_nor_stored(self):
+        self.build()
+        with patch.object(build_cache, "engine_edited", return_value=True):
+            self.assertEqual(self.build(), 0)
+        self.assertEqual(self.build(), 2)
 
     def test_frame_and_shared_features_are_dependencies(self):
         self.build()

@@ -121,10 +121,37 @@ def reach_key(names, folder=HARNESS):
     return fingerprint([sorted(seen.items()), runtime()])
 
 
+class EngineEdited(Exception):
+    """The files no longer hold the code that this process runs, so they cannot name it."""
+
+
+def _beside(function):
+    """The folder of a function that comes from outside the harness, None for one of the engine."""
+    source = getattr(function, "__code__", None)
+    folder = source and Path(source.co_filename).parent
+    return folder if folder and folder != HARNESS and folder.is_dir() else None
+
+
 @functools.cache
 def function_key(function, engine):
     """Key of a function by the code within its reach. If that is not certain, or the function comes from outside the
-    harness, by the whole `engine` (the folder of its receipts) and the folder of its source."""
+    harness, by the whole `engine` (the folder of its receipts) and the folder of its source.
+
+    EngineEdited if a file changed since the process started. The check comes after the files were read, so a key that
+    is returned, and kept, always names the code that runs."""
+    around = _beside(function)
+    try:
+        key = _function_key(function, engine, around)
+    except (OSError, SyntaxError, ValueError):  # perhaps a file that is half written
+        if not engine_edited() and not (around and engine_edited(around)):
+            raise
+        raise EngineEdited from None
+    if engine_edited() or (around and engine_edited(around)):
+        raise EngineEdited
+    return key
+
+
+def _function_key(function, engine, around):
     module, name = getattr(function, "__module__", None) or "", getattr(function, "__qualname__", None)
     package, _, stem = module.rpartition(".")
     if (
@@ -135,9 +162,7 @@ def function_key(function, engine):
         and (key := reach_key((stem, "landmark_model")))
     ):
         return fingerprint([name, key])
-    source = getattr(function, "__code__", None)
-    around = source and Path(source.co_filename).parent
-    return fingerprint([module, name, engine, source_key(around) if around and around.is_dir() else None])
+    return fingerprint([module, name, engine, source_key(around) if around else None])
 
 
 def save(path, key, value):
@@ -168,15 +193,25 @@ def matches(path, checksum):
 
 def cached(root, function, inputs, compute):
     """`compute()`, or what an earlier build made with the same function from the same inputs. `root` is None without a
-    cache."""
+    cache. A function whose files changed before its key was known is neither looked up nor stored."""
     if not root:
         return compute()
-    key = fingerprint([function_key(function, root.name), inputs])
+    try:
+        key = fingerprint([function_key(function, root.name), inputs])
+    except EngineEdited:
+        return compute()
     path = root.parent / "models" / key
     if (result := load(path, key)) is None:
         result = compute()
-        save(path, key, result)
+        if not ((around := _beside(function)) and engine_edited(around)):
+            save(path, key, result)
     return result
+
+
+# The paths this module writes below the folder of the receipts, and those of the versions that kept the models of each
+# engine apart. Anything else there is not ours to delete.
+_KEY = "[0-9a-f]{64}"
+RECEIPT = re.compile(rf"[^/]+/(models/{_KEY}|{_KEY}/(tiles|facts|(models|settled)/{_KEY}))")
 
 
 def prune(root, cap, dry_run=False):
@@ -185,9 +220,10 @@ def prune(root, cap, dry_run=False):
     Safe beside other builds: they publish whole files, and a receipt that is gone is a miss.
     """
     files = []
-    for path in root.glob("*/*/**/*"):
-        # Only what this module writes: <area>/models/<key> and <area>/<engine>/...
-        if any(re.fullmatch("[0-9a-f]{64}", part) for part in path.relative_to(root).parts[1:]):
+    root = root.resolve()
+    for path in (*root.glob("*/*/*"), *root.glob("*/*/*/*")):
+        # A linked folder may lead anywhere, so its files are left alone too.
+        if RECEIPT.fullmatch(path.relative_to(root).as_posix()) and path.parent.resolve() == path.parent:
             with contextlib.suppress(FileNotFoundError):
                 stat = path.lstat()
                 if S_ISREG(stat.st_mode):
@@ -227,6 +263,8 @@ class TileWriter:
         if self.root:
             self.key = fingerprint([origin, size, self.shared, trim, binary])
             self.previous = load(self.root / "tiles", self.key) or {}
+            if engine_edited():  # the folder of the receipts may then name other code than this process runs
+                self.previous = {}
 
     def reuse(self, cell, tile, terrain):
         if not self.root:

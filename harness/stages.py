@@ -572,6 +572,8 @@ class Pipeline:
             attributes=stage.attributes,
         )
         hit = store.lookup(area, stage.name, static, context, args) if store and stage.cache else None
+        if hit is not None and engine_edited():  # the files that named this entry no longer hold the code that runs
+            hit = None
         if hit is not None:
             entry, deps, entry_id = hit
             for key in entry["removed"]:
