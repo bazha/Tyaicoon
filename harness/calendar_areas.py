@@ -30,6 +30,14 @@ def refuse_profile(config):
                          f"Put it in the profile of each district that it names in details: {', '.join(config['details'])}")
 
 
+def refuse_homes(key, groups):
+    """`groups`: those of a district, as its file or its scene has them. Its lights on homes hang on roofs in the plane and on the
+    ground of the district, and the city may draw a home as another district has it, so they cannot be carried as they are."""
+    if found := [group["id"] for group in groups if isinstance(group, dict) and ("homes" in group or "parts" in group) and "id" in group]:
+        raise ValueError(f"District {key!r} has lights on homes in decoration group {found[0]!r}, which a joined city cannot carry yet. "
+                         "Take `homes` out of the decorations_file that the city uses for this district (docs/MUNICIPAL.md)")
+
+
 def extent(model, degrees):
     """[west, south, east, north] of a model in metres from its site, turned clockwise as the game turns it."""
     turn = math.radians(degrees)
@@ -93,6 +101,7 @@ def compile_areas(sources, directory, manifest, ground=None):
         if own and own != zone:
             raise ValueError(f"District {source.key!r} has the time zone {own!r} and the city has {zone!r}, from its first district. "
                              "Give each district with decorations or a calendar the clock of the first one")
+        refuse_homes(source.key, scene.get("decorations", ()))
         before = drawn_ground(scene) if ground else None
         rows = []
         for row in decoration_references(scene):

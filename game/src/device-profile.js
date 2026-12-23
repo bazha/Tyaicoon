@@ -50,6 +50,7 @@ export const PROFILES = Object.freeze({
     // camera every road tick (40 ms). main.js.
     idleFrames: Object.freeze({afterMs: 1500, nearMetres: 300, nearMs: 50, farMs: 100}),
     leanTiles: false,                 // drop CPU copies only Survey reads (height-mode colours)
+    festiveHomeMetres: 2000,          // lights on homes nearer than this are loaded and drawn, in season (festive-homes.js)
     airfieldLights: 12000,            // airfield lights drawn at most, one draw call whatever the airfield (airfield-lights.js)
     airfieldObjects: 3000,            // airfield object instances drawn at most: tower, masts, bridges, fence, then ground vehicles last (airfield-objects.js)
     airfieldMastPools: 24,            // floodlight masts that also light the ground at night (airfield-objects.js)
@@ -106,6 +107,7 @@ export const PROFILES = Object.freeze({
     vehicleFarCapacity: 256,
     transitNearCapacity: 10,
     leanTiles: true,
+    festiveHomeMetres: 900,
     airfieldLights: 4000,
     airfieldObjects: 1200,
     airfieldMastPools: 8,
@@ -155,6 +157,7 @@ export const PROFILES = Object.freeze({
     vehicleFarCapacity: 128,
     transitNearCapacity: 6,
     leanTiles: true,
+    festiveHomeMetres: 600,
     airfieldLights: 1500,
     airfieldObjects: 400,
     airfieldMastPools: 4,

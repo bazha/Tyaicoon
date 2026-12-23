@@ -209,8 +209,8 @@ def compile_group(group, ground, where):
             raise ValueError(f"{where} may not call a model {name!r}")
         models[name] = compile_model(dict(tubes=tubes, bulbs=[dict(color=string["color"], size_m=string["size_m"], at=bulbs)]), named)
         sites.append([name, round(lon0, 8), round(lat0, 8), round(y0, 3), 0])
-    if not sites:
-        raise ValueError(f"{where} has no sites and no strings")
+    if not sites and "homes" not in group:
+        raise ValueError(f"{where} has no sites, no strings and no homes")
     return {"version": 1, "models": models, "sites": sites}
 
 
@@ -223,7 +223,7 @@ def compile_decorations(document, scene):
     out, seen = [], set()
     for group in document["groups"]:
         where = f"Decoration group {group.get('id')!r}" if isinstance(group, dict) else "A decoration group"
-        fields(group, where, ("id", "from", "to"), ("models", "sites", "strings", "source"))
+        fields(group, where, ("id", "from", "to"), ("models", "sites", "strings", "homes", "source"))
         if not isinstance(group["id"], str) or not _ID.fullmatch(group["id"]) or group["id"] in seen:
             raise ValueError(f"{where} needs an id of its own in small letters, digits and hyphens")
         seen.add(group["id"])
@@ -236,7 +236,13 @@ def decorate(context, scene, directory):
     """Write the files of the groups and name them in the scene, with their days and their sources."""
     document = json.loads(context.reference(context.config["decorations_file"]).read_text(encoding="utf-8"))
     rows = []
-    for entry, content, source in compile_decorations(document, scene):
+    for (entry, content, source), group in zip(compile_decorations(document, scene), document["groups"]):
+        if "homes" in group:
+            from .festive_homes import compile_homes
+
+            content["homes"], cells, lit = compile_homes(group["homes"], scene, group["id"])
+            entry["parts"] = [dict(at=at, **store(directory, "decorations", cell)) for at, cell in cells]
+            print(f"Festive decorations {group['id']}: lights on {lit} homes in {len(cells)} files")
         rows.append({**entry, **store(directory, "decorations", content)})
         credit(scene, source)
     if rows:

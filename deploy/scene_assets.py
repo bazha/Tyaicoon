@@ -171,14 +171,18 @@ def names_content(ref, prefix):
 
 
 def decoration_references(scene):
-    """The files of the decoration groups (harness/decorations.py), whose names hold their content."""
+    """The files of the decoration groups and of their parts (harness/decorations.py), whose names hold their content."""
+    def check(ref, sound):
+        if not names_content(ref, "decorations") or not sound(ref):
+            raise ValueError("Invalid decoration reference")
+        return ref
+
     groups = scene.get("decorations", [])
     if not isinstance(groups, list):
         raise ValueError("Invalid decorations")
-    for ref in groups:
-        if not names_content(ref, "decorations") or not all(isinstance(ref.get(key), str) for key in ("id", "from", "to")):
-            raise ValueError("Invalid decoration reference")
-    return groups
+    groups = [check(ref, lambda ref: isinstance(ref.get("parts", []), list)
+                    and all(isinstance(ref.get(key), str) for key in ("id", "from", "to"))) for ref in groups]
+    return groups + [check(part, lambda part: isinstance(part.get("at"), list)) for ref in groups for part in ref.get("parts", [])]
 
 
 def read_named(folder, ref):
@@ -224,7 +228,7 @@ def read_calendar_areas(folder, scene):
 
 def calendar_area_files(folder, scene):
     """The names of all files that the calendar areas of a scene need."""
-    return {row["file"] for ref, area in read_calendar_areas(folder, scene) for row in (ref, *area["decorations"])}
+    return {row["file"] for ref, area in read_calendar_areas(folder, scene) for row in (ref, *decoration_references(area))}
 
 
 def flight_day_reference(scene):

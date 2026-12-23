@@ -508,11 +508,17 @@ def build_atlas(context, args):
 
 
 def _build_atlas(context, args):
-    from .calendar_areas import refuse_profile
+    from .calendar_areas import refuse_homes, refuse_profile
+    from .context import BuildContext
     from .municipal import build
 
     config = context.config
     refuse_profile(config)
+    for key in config["details"]:      # before the districts are built, which takes long
+        district = area(str(context.reference(f"{key}.json")))
+        if name := district.get("decorations_file"):
+            document = json.loads(BuildContext(district, args.cache, True).reference(name).read_text(encoding="utf-8"))
+            refuse_homes(key, document.get("groups", ()))
     inventory = json.loads(context.reference(config["inventory"]).read_text())
     sources = inventory["sources"]
     paths = {k: context.fetch(v["key"], v["url"]) for k, v in sources.items()}

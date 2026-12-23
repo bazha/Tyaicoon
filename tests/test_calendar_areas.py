@@ -389,6 +389,24 @@ class JoinedCity(unittest.TestCase):
         del stale["details"][1]["calendar_sources"]
         self.refused("does not carry the decorations or the calendar of 'east'", self.export, stale)
 
+    def test_lights_on_homes_are_refused_by_the_atlas_and_the_export(self):
+        message = "District 'east' has lights on homes in decoration group 'homes', which a joined city cannot carry yet"
+        path = self.root / "east-decorations.json"
+        saved = path.read_text()
+        self.addCleanup(path.write_text, saved)
+        document = json.loads(saved)
+        document["groups"].append({"id": "homes", "from": "12-06", "to": "01-06", "homes": {}})
+        write_json(path, document)
+        with mock.patch("sys.stderr", new=io.StringIO()) as errors, self.assertRaises(SystemExit):
+            build(self.root, self.city, self.temp / "refused")
+        self.assertIn(message, errors.getvalue())
+        self.assertEqual(list((self.temp / "refused").rglob("scene.json")), [])      # before any district was built
+        # An atlas that already has them, also where no home has got any.
+        atlas = read(self.atlas / "scene.json")
+        self.change(atlas, atlas["details"][1], lambda scene: scene["decorations"].append(
+            dict(scene["decorations"][1], id="homes", parts=[])))
+        self.refused(message, self.export, atlas)
+
     def test_a_district_with_nothing_to_carry_may_have_another_time_zone(self):
         atlas = read(self.atlas / "scene.json")
 

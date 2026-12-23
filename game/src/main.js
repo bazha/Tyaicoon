@@ -1170,8 +1170,8 @@ async function loadViewer(data, baseUrl) {
     onChange: () => { decorations?.setGroups(calendar.groups()); areaCredits?.show(calendar.sources()); clock?.refresh(); }}) : null;
   // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
   const decorations = dressed ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
-    project: streaming.sceneFrame.project, calendar, reach: profile.decorationMetres, limit: profile.decorationGroups,
-    changed: () => { cascades.invalidate('all'); render(); }}) : null;
+    project: streaming.sceneFrame.project, calendar, groupReach: profile.decorationMetres, limit: profile.decorationGroups,
+    changed: () => { cascades.invalidate('all'); render(); }, drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
   const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
   const followCalendar = () => {
     decorations?.update(camera.position);   // first: the groups of a district that comes into reach are measured from here
@@ -1386,6 +1386,7 @@ async function loadViewer(data, baseUrl) {
     const openingShot=window.__postcard?.player;
     try {
       openingShot?.before(camera,massing);
+      decorations?.follow(camera);
       if (perf && !yard) perf.render(scene,camera);
       else renderer.render(yard ?? scene,camera);
     } finally { openingShot?.after(camera); }

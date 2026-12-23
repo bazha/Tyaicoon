@@ -664,6 +664,33 @@ The build refuses unknown keys, days that are not in the calendar and places out
 
 A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the decorations of all of them. Name the file in the profile of each district, not in that of the city. There the game loads only the groups near the camera, within a distance that depends on the device, so decorations farther away are not drawn. In a district opened on its own they are drawn at any distance.
 
+### Lights on homes
+
+A group may have `homes`: strings of lights along the roofs of ordinary homes, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
+
+```json
+{
+  "id": "homes", "from": "12-06", "to": "01-06",
+  "homes": {
+    "seed": "alder", "share": 0.4,
+    "things": {"eaves": 5, "gable": 3, "outline": 1},
+    "palettes": {"warm": 9, "amber": 3, "mixed": 3},
+    "neighbourhoods": [{"polygon": [[25.0, 54.0], [25.01, 54.0], [25.01, 54.01], [25.0, 54.01]], "share": 0.7, "palettes": {"mixed": 1}}],
+    "without": ["building-osm-way-12"]
+  }
+}
+```
+
+- `share` of the homes have lights, from 0 to 1. A larger share adds homes and keeps the others.
+- `things` and `palettes` are weights, and a name left out is not used. `eaves` and `gable` are on the side of the nearest road, and `outline` goes around the roof. A home whose roof has no room for one takes the next. Palettes: `warm`, `amber`, `cool` and `mixed`.
+- `neighbourhoods` change `share`, `things` or `palettes` inside a `polygon`. Where two overlap, the first one counts.
+- `without` lists the ids of buildings to leave out. The build stops if one is no longer there, so that a changed id does not bring the lights back. A building with a new id gets a new choice.
+- Only buildings with the use `residential` and a pitched roof take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone.
+
+The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws each at once. How near is `festiveHomeMetres` of the device profile (`device-profile.js`): 2,000 m on `high`, 900 m on `low` and 600 m on `minimal`. A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) does not carry them yet, and its build stops at a group with `homes`.
+
+To give the strings a light of their own, name the group as the `decoration` of an entry in the [city calendar](#city-calendar). With `"lit": "evening"` from the example there they go out at 23:00 while the street lamps stay on. The strings stand in the days of the group, as every decoration does.
+
 ### City calendar
 
 A market can close while its garland still glows, and a projection can start after both. Four schedules say so, each on its own: `stands` (is it there), `lit` (are its lights on), `open` (can visitors use it) and `performs` (which shows run). Write them into a file and name it as `calendar_file` in the area, beside `decorations_file`. The area needs a `clock` with a `timeZone` that exists, and all times are local to it.
