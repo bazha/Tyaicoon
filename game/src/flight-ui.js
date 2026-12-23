@@ -21,7 +21,7 @@ export function skipTarget(at,lead,date) {
 }
 
 // source(): {service, block, date}; reference: the schedule the scene came with; live(): the applied board ({mode, updatedAt, rows}) or null; status(m, seconds): the stand's work;
-// details(m, seconds): provenance lines. view: {controls, follow, inside(x, z), parent}, absent where the camera is not ours.
+// details(m, seconds, phase): provenance lines. view: {controls, follow, inside(x, z), parent}, absent where the camera is not ours.
 export function createFlightUI({source,reference,live=()=>null,status=()=>null,details,clock=null,view=null,elevation=null,liveryOf=null,
   boardSource='Airport',activity=flightActivity,onSkip=()=>{},redraw=()=>{}}) {
   const parent=view?.parent ?? globalThis.document?.body, point=new Vector3(), pose={};
@@ -84,7 +84,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
       details() {
         const m=leg(selected), p=m.resident ? {} : placeOf(m,cities);
         const airport=[p.airport,p.country].filter(Boolean).join(', ');
-        return [...(airport ? [airport+(p.code?' · '+p.code:'')] : []),...details(m,now())];
+        return [...(airport ? [airport+(p.code?' · '+p.code:'')] : []),...details(m,now(),activityOf(selected,now(),activity).phase)];
       }});
     listen();
   }

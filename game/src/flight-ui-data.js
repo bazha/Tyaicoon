@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the airport interface knows about a movement. Every view reads flights through this file. It prefers the fields and
-// functions of the flight-activity contract (`other_city`, `other_country`, `other_name`, `nextMovements`, `flight-activity.js`)
+// functions of the flight-activity contract (`other_city`, `other_label`, `other_country`, `other_name`, `nextMovements`, `flight-activity.js`)
 // and derives what it can from the plan when they are absent. Pure functions, no DOM.
 const DAY=86400;
 // A movement stays "now" this long after its runway time.
@@ -44,7 +44,7 @@ export function cityIndex(schedule) {
   for(const f of schedule?.flights ?? []) {
     const city=text(f?.other_city);
     if(!city) continue;
-    const place={city,country:text(f.other_country),name:text(f.other_name)};
+    const place={city:text(f.other_label) ?? city,country:text(f.other_country),name:text(f.other_name)};
     for(const code of [f.other_iata,f.other_airport,f.direction==='arrival'?f.origin:f.destination])
       if(text(code) && !places.has(code)) places.set(code,place);
   }
@@ -53,7 +53,7 @@ export function cityIndex(schedule) {
 // {name: what to call it, code: the secondary code or null, country, airport}. `name` is the code only when no city is known.
 export function placeOf(m,cities=null) {
   const code=codeOf(m);
-  const known=text(m?.other_city) ? {city:text(m.other_city),country:text(m.other_country),name:text(m.other_name)}
+  const known=text(m?.other_city) ? {city:text(m.other_label) ?? text(m.other_city),country:text(m.other_country),name:text(m.other_name)}
     : cities?.get(m?.other_iata) ?? cities?.get(m?.other_airport) ?? cities?.get(code) ?? null;
   if(known) return {name:known.city,code,country:known.country,airport:known.name};
   return {name:text(m?.other_name) ?? code,code:text(m?.other_name)?code:null,country:text(m?.other_country),airport:text(m?.other_name)};
@@ -90,6 +90,10 @@ export function aircraftOf(trip,offset=0) {
 export const legTime=(a,m)=>m.time+a.offset+(a.trip?.overnight && m===a.departure ? DAY : 0);
 // The aircraft that flies a movement, if it is in the scene at this clock time.
 export function aircraftFor(service,m,seconds) {
+  if(typeof service?.aircraftOf==='function') {
+    const found=service.aircraftOf(m,seconds);
+    return found && aircraftOf(found.trip,found.offset);
+  }
   const bucket=service?.buckets?.[Math.floor(seconds/60)] ?? [];
   for(const c of bucket) {
     if(seconds<c.start || seconds>=c.end) continue;

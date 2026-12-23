@@ -150,6 +150,18 @@ test('a night on the stand leaves the next morning, and a resident flies nothing
   assert.equal(aircraftFor({buckets:[[{target:{trip:a.trip,offset:0},start:0,end:60}]]},departure,5),null);
 });
 
+test('the stand equipment says nothing about an aircraft that sleeps, and the board name wins over the city',()=>{
+  const night={arrival,departure:{...departure,time:6*H},trip:{overnight:true},offset:0};
+  assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6*H}},{step:'Servicing'})[1],'Arrived from London STN at 14:00 · parked overnight');
+  assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6.5*H}})[2],'Departs to Milan BGY at 06:30 tomorrow');
+  const labelled={...arrival,other_label:'London Stansted'};
+  assert.equal(placeOf(labelled).name,'London Stansted');
+  assert.equal(placeOf({other_airport:'EGSS'},cityIndex({flights:[labelled]})).name,'London Stansted');
+  const trip={start:0,end:86400,m:arrival,sample() { return arrival; }};
+  assert.equal(aircraftFor({aircraftOf:(m,t)=>m===arrival && t===5 ? {trip,offset:0} : null},arrival,5).arrival,arrival);
+  assert.equal(aircraftFor({aircraftOf:()=>null},arrival,5),null);
+});
+
 test('tomorrow comes from the service when it lists the next day',()=>{
   const early={...departure,time:5*H,flight_number:'QA13'};
   const service={plan:source.service.plan,nextMovements:(t,n)=>[{at:86400+5*H,kind:'takeoff',direction:'departure',movement:early}]};

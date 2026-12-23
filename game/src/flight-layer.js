@@ -85,7 +85,8 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     source:()=>({service,block:activeBlock,date:service.plan.date}),reference:block.schedule,
     live:()=>board && {...board,rows:boardRows},
     status:(m,seconds)=>turnaround?.status(m,seconds)??null,
-    details:(m,seconds)=>flightDetails(m,turnaround?.status(m,seconds)??null),
+    // Nobody works on an aircraft that stays the night.
+    details:(m,seconds,phase)=>flightDetails(m,phase==='overnight' ? null : turnaround?.status(m,seconds)??null),
     liveryOf:code=>liveries[code]??null,
     onSkip:to=>{ if(board && to.days===0) skipped=to; }});
   const enabled=boardUrl && clock && block.schedule.airport===boardAirport && !block.schedule.date;
