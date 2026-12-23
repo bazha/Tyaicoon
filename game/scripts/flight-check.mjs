@@ -104,7 +104,7 @@ try {
         const [x,y]=result.projected[result.stats.aircraft.findIndex(a=>a.number==='QJ116')];
         await page.mouse.click(x,y);
         assert.match(await page.locator('.flight-card').innerText({timeout:2000}),/QJ116/);
-        await page.locator('.flight-card button').click();
+        await page.locator('.flight-card .flight-close').click();
       }
       assert.equal(result.added,2);
     }
