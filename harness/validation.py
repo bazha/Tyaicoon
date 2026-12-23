@@ -8,6 +8,8 @@ from pathlib import Path
 
 from shapely.geometry import shape
 
+from deploy.scene_assets import decoration_references
+
 from .scene_tiles import FEATURE_SECTIONS, ROW_LAYERS, merge_tile
 from .tile_binary import quantise_feature, quantise_spec, valid_area
 from .tile_files import SUFFIXES, loads
@@ -103,6 +105,8 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
     for key in ("trafficNetwork", "liveTransit", "transitJunctions", "transitSetbacks"):
         if ref := data.get(key):
             checked_file(directory, ref["file"], ref.get("sha256"))
+    for ref in decoration_references(data):
+        checked_file(directory, ref["file"], ref["sha256"])
     if data["version"] == 1:
         if original is not None:
             raise ValueError("--against requires a tiled bundle")

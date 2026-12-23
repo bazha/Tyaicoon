@@ -23,6 +23,7 @@
   "intro_file": "intro.json",
   "credits_file": "credits.json",
   "stories_file": "stories.json",
+  "decorations_file": "decorations.json",
   "clock": {
     "date": "2026-06-21",
     "timeZone": "UTC"

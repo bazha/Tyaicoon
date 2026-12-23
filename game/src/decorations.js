@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Decorations that a place puts up for some days of the year (manifest `decorations`, harness/decorations.py).
+// Each group has its own days and its own small file, which is asked for on the first day shown that is one of them. After
+// that the group is only shown and hidden, so moving the date back and forth never loads or adds it twice. The date and the
+// lamps come from the city clock (city-clock.js): by day the objects stand unlit, at dusk they light up with the street lamps.
+// All sites of a group are merged: one draw by day, at most three with the lights on.
+import * as THREE from 'three';
+import {fetchNamed, WAITS_S} from './named-fetch.js';
+
+// `day` is YYYY-MM-DD. Both `from` and `to` belong to the group: MM-DD comes back every year and may cross New Year, a full
+// date is one edition. A group from or to 02-29 begins on March 1 or ends on February 28 in a year without that day.
+export function standsOn(day, {from, to}) {
+  if (!day) return false;
+  const shown = from.length === 5 ? day.slice(5) : day;
+  return from <= to ? shown >= from && shown <= to : shown >= from || shown <= to;
+}
+
+// A tube of four sides along its path; a model's east, north, up become the viewer's x, y, z.
+function tubeMesh({path, radius}) {
+  const sides = 4, position = [], index = [], points = [];
+  for (let i = 0; i < path.length; i += 3) points.push(new THREE.Vector3(path[i], path[i + 2], -path[i + 1]));
+  const along = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
+  points.forEach((p, i) => {
+    along.subVectors(points[Math.min(i + 1, points.length - 1)], points[Math.max(i - 1, 0)]).normalize();
+    u.set(0, 1, 0);
+    if (Math.abs(along.y) > 0.9) u.set(1, 0, 0);
+    v.crossVectors(along, u).normalize();
+    u.crossVectors(v, along);
+    for (let k = 0; k < sides; k++) {
+      const a = 2 * Math.PI * k / sides, c = radius * Math.cos(a), s = radius * Math.sin(a);
+      position.push(p.x + u.x * c + v.x * s, p.y + u.y * c + v.y * s, p.z + u.z * c + v.z * s);
+      if (!i) continue;
+      const b = i * sides, n = (k + 1) % sides;
+      index.push(b + k, b - sides + k, b + n, b + n, b - sides + k, b - sides + n);
+    }
+  });
+  return {position, index};
+}
+
+function solidMesh({vertices, faces}) {
+  const position = [];
+  for (let i = 0; i < vertices.length; i += 3) position.push(vertices[i], vertices[i + 2], -vertices[i + 1]);
+  return {position, index: faces};
+}
+
+function geometryOf({index, ...attributes}, sizes) {
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, values] of Object.entries(attributes)) {
+    geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, sizes[name] ?? 3));
+  }
+  if (index) geometry.setIndex(index);
+  return geometry;
+}
+
+// The file of one group as up to three geometries, null where it has nothing of the kind. `project` turns longitude and
+// latitude into the scene's x and z.
+export function decorationGeometry({version, models, sites}, project) {
+  if (version !== 1) throw new Error('Unknown version of the decorations');
+  const body = {position: [], color: [], glow: [], index: []}, bulbs = {position: [], color: [], size: []},
+    pools = {position: [], color: [], place: [], index: []};
+  const color = new THREE.Color(), p = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  const up = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+  const parts = new Map(Object.entries(models).map(([name, {solids = [], tubes = []}]) =>
+    [name, [...solids.map(s => [s, solidMesh(s)]), ...tubes.map(t => [t, tubeMesh(t)])]]));
+  for (const [name, lon, lat, y, degrees] of sites) {
+    const [x, z] = project([lon, lat]), model = models[name];
+    matrix.compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(up, -degrees * Math.PI / 180), one);
+    for (const [part, mesh] of parts.get(name)) {
+      const first = body.position.length / 3;
+      color.set(part.color);
+      for (let i = 0; i < mesh.position.length; i += 3) {
+        body.position.push(...p.fromArray(mesh.position, i).applyMatrix4(matrix));
+        body.color.push(color.r, color.g, color.b);
+        body.glow.push(part.glow);
+      }
+      for (const i of mesh.index) body.index.push(first + i);
+    }
+    for (const {at, size, color: tint} of model.bulbs ?? []) {
+      color.set(tint);
+      for (let i = 0; i < at.length; i += 3) {
+        bulbs.position.push(...p.set(at[i], at[i + 2], -at[i + 1]).applyMatrix4(matrix));
+        bulbs.color.push(color.r, color.g, color.b);
+        bulbs.size.push(size);
+      }
+    }
+    for (const {at, radius, strength, color: tint} of model.pools ?? []) {
+      const first = pools.position.length / 3;
+      color.set(tint).multiplyScalar(strength);
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        pools.position.push(...p.set(at[0] + u * radius, at[2], -at[1] + v * radius).applyMatrix4(matrix));
+        pools.color.push(color.r, color.g, color.b);
+        pools.place.push(u, v);
+      }
+      pools.index.push(first, first + 2, first + 1, first, first + 3, first + 2);
+    }
+  }
+  let solid = null;
+  if (body.index.length) {
+    // Flat faces: a shared vertex would round the edges.
+    solid = geometryOf(body, {glow: 1}).toNonIndexed();
+    solid.computeVertexNormals();
+  }
+  return {body: solid, bulbs: bulbs.size.length ? geometryOf(bulbs, {size: 1}) : null,
+    pools: pools.index.length ? geometryOf(pools, {place: 2}) : null};
+}
+
+function bodyMaterial(power) {
+  const material = new THREE.MeshStandardMaterial({roughness: 0.7, vertexColors: true, side: THREE.DoubleSide});
+  material.onBeforeCompile = shader => {
+    shader.uniforms.lampPower = power;
+    shader.vertexShader = 'attribute float glow; varying float vGlow;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGlow = glow;');
+    shader.fragmentShader = 'uniform float lampPower; varying float vGlow;\n' + shader.fragmentShader
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vGlow * lampPower;');
+  };
+  return material;
+}
+
+const LIGHT = {transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false};
+const bulbMaterial = uniforms => new THREE.ShaderMaterial({
+  ...LIGHT, uniforms,
+  vertexShader: `
+    attribute vec3 color;
+    attribute float size;
+    uniform float viewportHeight, power;
+    varying vec3 lit;
+    void main() {
+      vec4 view = modelViewMatrix * vec4(position, 1.);
+      float width = size * projectionMatrix[1][1] * viewportHeight * .5 / max(.5, -view.z);
+      gl_Position = projectionMatrix * view;
+      gl_PointSize = clamp(width, 2., 42.);
+      // A point cannot get smaller than two pixels, so it gets fainter instead.
+      lit = color * power * clamp(width / 2., .3, 1.);
+    }`,
+  fragmentShader: `
+    varying vec3 lit;
+    void main() {
+      vec2 uv = gl_PointCoord * 2. - 1.;
+      float r = dot(uv, uv);
+      gl_FragColor = vec4(lit * (1.5 * exp(-24. * r) + .42 * exp(-5. * r) * max(0., 1. - r)), 1.);
+    }`,
+});
+const poolMaterial = uniforms => new THREE.ShaderMaterial({
+  ...LIGHT, uniforms,
+  vertexShader: `
+    attribute vec3 color;
+    attribute vec2 place;
+    varying vec3 lit;
+    varying vec2 at;
+    void main() {
+      lit = color;
+      at = place;
+      vec4 view = modelViewMatrix * vec4(position, 1.);
+      // A little toward the camera, so that it does not flicker with the ground from far away.
+      gl_Position = projectionMatrix * vec4(view.xyz * (1. - .0015), 1.);
+    }`,
+  fragmentShader: `
+    uniform float power;
+    varying vec3 lit;
+    varying vec2 at;
+    void main() {
+      float r = dot(at, at);
+      gl_FragColor = vec4(lit * power * exp(-3.5 * r) * max(0., 1. - r), 1.);
+    }`,
+});
+
+// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group that appears or goes: a frame and the shadows
+// have to be drawn again.
+export function createDecorations({groups, baseUrl, parent, project, changed = () => {}, load = fetchNamed,
+  wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
+  const uniforms = {viewportHeight: {value: 1000}, power: {value: 0}}, size = new THREE.Vector2();
+  const rows = groups.map(entry => ({entry, object: null, lights: [], loading: false}));
+  let day = null, materials = null;
+
+  // Just after a release a file can be missing for a moment, and a phone can be offline for one: ask again, ever later, as
+  // long as the day shown still needs it.
+  async function read(entry) {
+    const url = new URL(entry.file, new URL(baseUrl, globalThis.location?.href));
+    for (let tries = 0; ; tries++) {
+      try {
+        const response = await load(url, {priority: 'low'});
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return await response.json();
+      } catch (error) {
+        if (tries === WAITS_S.length) throw error;
+        await wait(WAITS_S[tries]);
+        if (!standsOn(day, entry)) return null;
+      }
+    }
+  }
+
+  function build(row, content) {
+    const {body, bulbs, pools} = decorationGeometry(content, project);
+    materials ??= {body: bodyMaterial(uniforms.power), pools: poolMaterial(uniforms), bulbs: bulbMaterial(uniforms)};
+    const object = new THREE.Group();
+    object.name = 'Decorations: ' + row.entry.id;
+    const add = mesh => {
+      mesh.raycast = () => {};
+      object.add(mesh);
+      return mesh;
+    };
+    if (body) {
+      const mesh = add(new THREE.Mesh(body, materials.body));
+      mesh.castShadow = mesh.receiveShadow = true;
+    }
+    if (pools) row.lights.push(add(new THREE.Mesh(pools, materials.pools)));
+    if (bulbs) {
+      const mesh = add(new THREE.Points(bulbs, materials.bulbs));
+      mesh.onBeforeRender = renderer => {
+        uniforms.viewportHeight.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y;
+      };
+      row.lights.push(mesh);
+    }
+    row.lights.forEach((mesh, i) => { mesh.renderOrder = 3 + i; });
+    return object;
+  }
+
+  async function fetchGroup(row) {
+    row.loading = true;
+    try {
+      const content = await read(row.entry);
+      if (!content) return;
+      row.object = build(row, content);
+      row.object.visible = false;
+      parent.add(row.object);
+      show();
+    } catch (error) {
+      console.warn(`Decorations ${row.entry.id} unavailable`, error);   // asked for again on the next date shown
+    } finally {
+      row.loading = false;
+    }
+  }
+
+  function show() {
+    let turned = false;
+    for (const {entry, object, lights} of rows) {
+      if (!object) continue;
+      const stands = standsOn(day, entry);
+      turned ||= object.visible !== stands;
+      object.visible = stands;
+      for (const mesh of lights) mesh.visible = uniforms.power.value > 0;
+    }
+    if (turned) changed();
+  }
+
+  return {
+    // The local date shown, YYYY-MM-DD. Resolves when the files asked for now are in or given up.
+    setDate(date) {
+      day = date;
+      show();
+      return Promise.all(rows.filter(row => !row.object && !row.loading && standsOn(day, row.entry)).map(fetchGroup));
+    },
+    // The power of the street lamps: 0 by day or switched off, 1 at night.
+    setLamps(power) {
+      uniforms.power.value = power;
+      show();
+    },
+    stats: () => rows.map(({entry, object, loading, lights}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
+      drawCalls: object?.visible ? object.children.filter(mesh => mesh.visible).length : 0, lit: Boolean(object?.visible) && lights.some(mesh => mesh.visible)})),
+  };
+}

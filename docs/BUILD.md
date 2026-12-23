@@ -633,6 +633,35 @@ Use feeds with routes, trips, stops, explicit arrival and departure times, and c
 
 Where the OpenStreetMap stops carry the feed's `stop_id` in a tag, name that tag in the area's `transit` object, for example `"platform_ref_tag": "ref"`. The [lane sequences](MUNICIPAL.md) then link each call to its mapped platform. Shapes that only trams or trains use get no lane sequence: they stay on the timetable's shape.
 
+### Festive decorations
+
+Trees, garlands and other things that a place puts up for some days of the year go into a file of their own. Name it as `decorations_file` in the area. [Alder Harbor](../examples/harbor/decorations.json) has a small tree that stays until 6 January and a garland that comes down after 27 December. Build it with `./city build harbor --tiles` and open the game with `?date=2026-12-24&time=20:00`, then with `?date=2027-01-03&time=20:00`.
+
+```json
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "spring-fair", "from": "2026-03-06", "to": "2026-03-08",
+      "source": {"name": "Programme of the fair", "url": "https://example.org/fair", "date": "2026-02-10"},
+      "models": {"post": {"tubes": [{"color": "#46505a", "radius_m": 0.05, "path": [[0, 0, 0], [0, 0, 4]]}]}},
+      "sites": [{"model": "post", "at": [25.001, 54.001]}, {"model": "post", "at": [25.0012, 54.001]}],
+      "strings": [{"path": [[25.001, 54.001], [25.0012, 54.001]], "height_m": 4, "sag_m": 0.5, "every_m": 0.8, "color": "#ffd68f", "size_m": 0.4}]
+    }
+  ]
+}
+```
+
+- Each group has its own days, also beside another group in the same square. `from` and `to` are both included and use the city's local date. `MM-DD` comes back every year and may cross New Year. `YYYY-MM-DD` is one edition. Use the same form for both.
+- A model is in metres, `[east, north, up]`. It has `solids` (`color`, `vertices`, triangular `faces`), `tubes` (`color`, `radius_m`, `path`), `bulbs` (`color`, `size_m`, `at` with a list of points) and `pools` of light on the ground (`color`, `radius_m`, `strength`, `at` with one point). `glow` makes a solid or a tube shine at night. A pool is a flat disc, so leave it out on a slope or beside a wall.
+- A site puts a `model` `at` a longitude and latitude inside the area, turned clockwise by `turn_deg`. It stands on the measured ground, or on the paving where the point lies in a mapped square. `standing_m` raises it. The pavement of a street is drawn about 0.6 m above the ground.
+- A string hangs along its `path` of posts at `height_m`, with `sag_m` between two posts and a bulb `every_m`. Draw the posts as sites.
+- `source` is optional and joins the credits of the scene.
+
+The build refuses unknown keys, days that are not in the calendar and places outside the area. It writes one small `decorations-*.json` per group. The game asks for that file on the first day shown that belongs to the group, and never outside its days. By day the objects stand unlit. They light up with the street lamps, and the lamp switch turns them off too. The date of the city clock decides, so `season=` changes the leaves and the snow and leaves the decorations alone. A visible group costs one draw by day and at most three at night.
+
+This works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read the setting yet.
+
 ## Check open water
 
 The `water` stage follows terrain corrections. It uses mapped surfaces and channels. Add [water checks and a seasonal service](WATER.md) for a waterfront. Use `./city water harbor-tiles --expect-surface harbour` to check the packaged geometry. Ornamental fountains have their own builder.

@@ -21,6 +21,8 @@ from pathlib import Path
 from shapely import STRtree, get_parts, union_all
 from shapely.geometry import LineString, Point, box, mapping, shape
 
+from deploy.scene_assets import decoration_references
+
 from . import tile_binary, tile_trim
 from .atlas_io import read_detail
 from .buildings import _as_polygon
@@ -1910,6 +1912,7 @@ GLOBAL_REASONS = {
     "liveTransit": "reference to a separate file copied next to the manifest",
     "trafficNetwork": "reference to an offline lane network copied next to the manifest",
     "transitSetbacks": "reference to derived transit hold setbacks copied next to the manifest",
+    "decorations": "references to the decorations of some days of the year, with their first and last day, copied next to the manifest",
     "sources": "attribution and terms",
     "metrics": "build reports; the viewer does not read them",
     "details": "merged district scenes and their checksums (provenance)",
@@ -2228,8 +2231,9 @@ def export_path(scene_path, out, city=DEFAULT_CITY, origin_kind=None, cache=None
         origin = [(w + e) / 2, (s + n) / 2]
     elif origin_kind != "city":
         raise ValueError(f"Unknown origin: {origin_kind}")
-    for key in ("liveTransit", "trafficNetwork", "transitSetbacks"):
-        if reference := primary.get(key):
+    companions = [(key, primary.get(key)) for key in ("liveTransit", "trafficNetwork", "transitSetbacks")]
+    for key, reference in companions + [(None, group) for group in decoration_references(primary)]:
+        if reference:
             from shutil import copyfile
 
             name = reference["file"]
@@ -2244,7 +2248,8 @@ def export_path(scene_path, out, city=DEFAULT_CITY, origin_kind=None, cache=None
                 raise ValueError(f"Checksum mismatch: {name}")
             if source_file.resolve() != (out / name).resolve():
                 copyfile(source_file, out / name)
-            sources[0].scene[key] = reference
+            if key:
+                sources[0].scene[key] = reference
     if defaults.CITY:
         from .experience import config_overrides
         overrides, used = config_overrides(Path(scene_path).parent.name, city if len(sources) > 1 else None)

@@ -163,6 +163,20 @@ def pack_folder(folder, archive):
     return archive
 
 
+def decoration_references(scene):
+    """The files of the decoration groups (harness/decorations.py), whose names hold their content."""
+    groups = scene.get("decorations", [])
+    if not isinstance(groups, list):
+        raise ValueError("Invalid decorations")
+    for ref in groups:
+        digest = ref.get("sha256") if isinstance(ref, dict) else None
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or ref.get("file") != f"decorations-{digest[:16]}.json"
+                or not all(isinstance(ref.get(key), str) for key in ("id", "from", "to"))):
+            raise ValueError("Invalid decoration reference")
+    return groups
+
+
 def flight_day_reference(scene):
     """Return a validated offline schedule reference, or None for an embedded schedule."""
     block = scene.get("flight_day")
