@@ -17,7 +17,7 @@ const SHARE_DEBOUNCE_MS = 450;
 const SHARE_MAX_WAIT_MS = 2000;
 
 export function createHud({data, params, element, controls, camera, canvas, model, streaming, clock, goTo, sceneUrl,
-  graphics, motion, requestRender = () => {}, reducedMotion = false}) {
+  graphics, motion, areaSources = () => [], requestRender = () => {}, reducedMotion = false}) {
   let namesOn = false;
   const places = buildPlaces(data);
   const byId = new Map(places.map(place => [place.id, place]));
@@ -34,7 +34,8 @@ export function createHud({data, params, element, controls, camera, canvas, mode
       const {openCredits} = await import('./credits.js');
       credits.disabled = false;
       credits.focus({preventScroll:true});
-      openCredits({profile,data,scene,reducedMotion,title:citySettings.title});
+      const more = areaSources();   // of the districts in reach (map-credits.js)
+      openCredits({profile,data:more.length ? {...data,sources:[...(data.sources ?? []),...more]} : data,scene,reducedMotion,title:citySettings.title});
     } catch (error) {
       console.error(error);
       say('Could not open credits. Please try again.');

@@ -91,12 +91,14 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
   const half = homes.cell_m / 2 + 30;           // a home on the border reaches over it
   const cells = parts.map(({file, at: [lon, lat, y]}) => ({file, y, spot: project([lon, lat]), mesh: null, state: 'away', away: Infinity}));
 
+  let disposed = false;
+
   async function load(cell) {
     cell.state = 'loading';
     let state = 'away';
     try {
       const content = await read(cell.file);
-      if (!content || cell.away > reach) return;
+      if (!content || disposed || cell.away > reach) return;
       const mesh = cell.mesh = new THREE.Mesh(stringGeometry(content), material);
       mesh.position.set(cell.spot[0], 0, cell.spot[1]);
       mesh.renderOrder = 5;
@@ -114,6 +116,11 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
   }
 
   return {
+    // After the squares themselves have gone with `parent`.
+    dispose() {
+      disposed = true;
+      material.dispose();
+    },
     retry() { for (const cell of cells) if (cell.state === 'failed') cell.state = 'away'; },
     follow(eye) {
       const far = uniforms.power.value > 0 ? reach : Math.min(reach, DAY_M);

@@ -8,11 +8,12 @@ days, so the game asks for a file only while its group stands."""
 import json
 import math
 import re
+from calendar import isleap
 from datetime import date
 
 from .bundle_io import store
 from .geo import METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LON_EQUATOR
-from .scene_tiles import elevation
+from .scene_tiles import elevation, terrain_weld_sampler
 
 SQUARE_M = 0.46           # a square is drawn this much above the measured ground (game/src/geometry.js, landStyles)
 WIRE = dict(color="#202022", radius_m=0.012)
@@ -74,6 +75,26 @@ def window(group, where):
     return {"from": first, "to": last}
 
 
+def spans(group, years):
+    """The days on which a group stands, as the first and the last of each time: once, or in each of the years."""
+    first, last = group["from"], group["to"]
+    if len(first) == 10:
+        return [(first, last)]
+
+    def day(year, value, leap):
+        return f"{year:04d}-{leap if value == '02-29' and not isleap(year) else value}"
+
+    return [(day(y, first, "03-01"), day(y + (first > last), last, "02-28")) for y in years]
+
+
+def stand_together(a, b):
+    """Whether two groups stand on a common day."""
+    once = [int(day[:4]) for group in (a, b) for day in (group["from"], group["to"]) if len(day) == 10]
+    # Groups of every year are compared around a leap year, which has all days.
+    years = range(min(once, default=2000) - 1, max(once, default=2000) + 2)
+    return any(max(s, t) <= min(e, u) for s, e in spans(a, years) for t, u in spans(b, years))
+
+
 def source_of(record, where):
     """The source that a group, or a rule or entry of the calendar, names for itself. Empty without one."""
     source = fields(record.get("source", {}), f"The source of {where}", (), ("name", "url", "license", "date", "status"))
@@ -122,14 +143,28 @@ def hang(a, b, sag_m, every_m):
     ]
 
 
-def ground_of(scene):
-    """The height in the scene of a place in its area: the measured ground, or the paving of a square."""
-    from shapely.geometry import Point, shape
-
-    west, south, east, north = scene["bbox"]
+def drawn_ground(scene):
+    """The height at which the game draws the ground of a district, above its own datum: the lattice of its terrain and the
+    finer patch some have on it. Flat without a terrain."""
     terrain = scene.get("terrain") or {}
     heights = terrain.get("elevations") or []
     datum = next((z for z in heights if z is not None and math.isfinite(z)), 0)
+    if not heights:
+        return lambda lon, lat: 0
+    detail = scene.get("terrain_detail_height")
+    if not detail:
+        return lambda lon, lat: elevation(terrain, datum, lon, lat)
+    # A sample without a height is drawn at the datum, so the patch counts as its difference from the lattice.
+    plain, refined = terrain_weld_sampler(terrain, None, None), terrain_weld_sampler(terrain, detail, None)
+    return lambda lon, lat: elevation(terrain, datum, lon, lat) + refined(lon, lat) - plain(lon, lat)
+
+
+def ground_of(scene):
+    """The height in the scene of a place in its area: the ground as drawn, or the paving of a square on it."""
+    from shapely.geometry import Point, shape
+
+    west, south, east, north = scene["bbox"]
+    drawn = drawn_ground(scene)
     squares = [shape(f["geometry"]) for f in scene["geography"]["features"] if f["properties"].get("kind") == "plaza" and f.get("geometry")]
 
     def ground(at, where):
@@ -137,7 +172,7 @@ def ground_of(scene):
         if not (west <= lon <= east and south <= lat <= north):
             raise ValueError(f"{where} is outside the area: {lon}, {lat}")
         paved = any(s.covers(Point(lon, lat)) for s in squares)
-        return lon, lat, (elevation(terrain, datum, lon, lat) if heights else 0) + (SQUARE_M if paved else 0)
+        return lon, lat, drawn(lon, lat) + (SQUARE_M if paved else 0)
 
     return ground
 

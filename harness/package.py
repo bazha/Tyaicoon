@@ -9,16 +9,23 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from deploy.scene_assets import decoration_references, flight_day_reference, read_flight_day
+from deploy.scene_assets import (
+    calendar_area_files,
+    decoration_references,
+    flight_day_reference,
+    read_calendar_areas,
+    read_flight_day,
+)
 
 from .geography_osm import OSM_SOURCE
 from .preview import draw
-from .scene_tiles import TILE_NAME, reassemble
+from .scene_tiles import TILE_NAME, reassemble, record_key
 from .tile_packs import pack_names
 from .validation import validate_scene, verify
 
 
-def runtime_files(manifest):
+def runtime_files(manifest, folder=None):
+    """The names of the files that a tiled scene needs at runtime. Those of calendar areas are named in files of `folder`."""
     # A packed leaf (harness/tile_packs.py) travels inside its pack, not as its own files.
     names = {tile[key] for tile in manifest["tiles"] if not tile.get("pack") for key in ("file", "props")}
     names |= pack_names(manifest)
@@ -33,6 +40,7 @@ def runtime_files(manifest):
                 raise ValueError(f"Unexpected companion filename: {name}")
             names.add(name)
     names |= {ref["file"] for ref in decoration_references(manifest)}
+    names |= calendar_area_files(folder, manifest)
     if ref := flight_day_reference(manifest):
         names.add(ref["file"])
     return names
@@ -50,9 +58,16 @@ def credit(source):
     return "<li>" + " · ".join(fields) + "</li>"
 
 
-def page(manifest, folder):
+def page(manifest, folder, areas=()):
+    """The page of a package. It credits all sources, also those that a joined city keeps in its calendar `areas`."""
     title = escape(manifest["title"])
-    credits = "".join(credit(row) for row in manifest["sources"])
+    sources = list(manifest["sources"])
+    known = {record_key(row, "url") for row in sources}
+    for row in (row for area in areas for row in area.get("sources", ())):
+        if (key := record_key(row, "url")) not in known:
+            known.add(key)
+            sources.append(row)
+    credits = "".join(credit(row) for row in sources)
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -103,7 +118,7 @@ def package(path, out, *, engine=False, facts=None):
         from .validation import verify_manifest
 
         verify_manifest(path.parent, manifest, check_facts=False)
-    names = runtime_files(manifest)
+    names = runtime_files(manifest, path.parent)
     read_flight_day(path.parent, manifest)
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as temp:
@@ -137,7 +152,8 @@ def package(path, out, *, engine=False, facts=None):
             from .engine import compile_engine
 
             compile_engine(site, folder)
-        (site / ("map.html" if engine else "index.html")).write_text(page(staged, folder), encoding="utf-8")
+        (site / ("map.html" if engine else "index.html")).write_text(
+            page(staged, folder, [area for _, area in read_calendar_areas(bundle, staged)]), encoding="utf-8")
         site.rename(out)
     print(f"Open {out / 'index.html'}")
     print(f"Viewer manifest: /generated/{folder}/scene.json")

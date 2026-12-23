@@ -143,6 +143,27 @@ test('a calendar entry decides when the strings stand and how brightly they are 
   assert.deepEqual([seen(), drawn(), asked.length], [[[false, false, 0], [false, false, 0]], [0, 0], 4]);
 });
 
+test('squares keep their places beside the sites of the group, and everything goes with the scene', async () => {
+  const star = {star: {tubes: [{color: '#ffffff', radius: .1, glow: 0, path: [0, 0, 0, 0, 0, 2]}]}}, waiting = [];
+  const {parent, decorations, go} = town({answer: (file, answer) => file.includes('decorations-1')
+    ? {ok: true, json: async () => ({version: 1, models: star, sites: [['star', 900, 40, 0, 0]], homes})}
+    : file.includes('far') ? new Promise(resolve => waiting.push(() => resolve(answer(file)))) : answer(file)});
+  decorations.setLamps(1);
+  await decorations.setDate('2026-12-24');
+  await go(0);
+  const object = parent.children[0], [body, square] = object.children, freed = [];
+  assert.deepEqual(square.getWorldPosition(new THREE.Vector3()).toArray(), [0, 0, 0]);
+  assert.ok(new THREE.Box3().setFromObject(body).distanceToPoint(new THREE.Vector3(900, 1, 40)) < .1);
+  assert.equal(decorations.totals().materials, 4);
+  for (const part of [square.geometry, square.material]) part.addEventListener('dispose', () => freed.push(part));
+  await go(2700);                               // the far square is on its way, the near one still there
+  assert.equal(waiting.length, 1);
+  decorations.dispose();
+  for (const arrive of waiting) arrive();
+  await settled();
+  assert.deepEqual([freed.length, parent.children.length, object.children.length, decorations.totals().materials], [2, 0, 2, 0]);
+});
+
 // The build finds the edges from the footprint alone (harness/festive_homes.py). Here they meet the roofs the game draws, with a
 // wing and with a courtyard too. The same file is compared with the build in tests/test_festive_homes.py.
 test('the roof edges taken by the build are where the game draws them', () => {

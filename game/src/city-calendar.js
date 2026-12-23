@@ -252,6 +252,8 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
   }
 
   return {
+    // How many entries there are.
+    size: entries.size,
     // The state of an entry at an instant: {id, present, lighting: {level, followsLamps} | null,
     // opening: 'open' | 'closed' | 'unknown' | null, performances: [{id, elapsed}]}, elapsed in seconds. Opening is null without a
     // rule for it and while the entry is away. Null for an unknown id.
