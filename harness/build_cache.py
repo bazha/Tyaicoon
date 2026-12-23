@@ -173,9 +173,19 @@ def _own_key(function):
     return None
 
 
-@functools.cache
+def named(function):
+    """Whether the code of this recipe can be told from its name. A callable object also has a state and a class, which may
+    come from anywhere, so it is drawn each time, in this process."""
+    return isinstance(function, types.FunctionType)
+
+
 def portable(function):
     """Whether another process finds this function by its name and makes the same of the same arguments."""
+    return named(function) and _portable(function)
+
+
+@functools.cache
+def _portable(function):
     try:
         return _own_key(function) is not None
     except (OSError, SyntaxError, ValueError):  # perhaps a file that is half written
@@ -221,7 +231,7 @@ def cached(root, function, inputs, compute):
 
 def find(root, function, inputs):
     """(path, key) of the receipt for a result, None if it is not to be cached."""
-    if not root:
+    if not root or not named(function):
         return None
     try:
         key = fingerprint([function_key(function, root.name), inputs])

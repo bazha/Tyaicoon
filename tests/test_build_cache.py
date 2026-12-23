@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Incremental district builds on fictional, local inputs."""
 
-import functools
 import json
 import os
 import shutil
@@ -17,7 +16,7 @@ from unittest.mock import patch
 
 from test_cli import CityCommands
 
-from harness import build_cache, context, landmark_generic, model_overlaps
+from harness import build_cache, context, model_overlaps
 from harness.architecture import compile_architecture
 from harness.context import ROOT, digest
 from harness.landmark_generic import GENERIC
@@ -259,7 +258,7 @@ class CodeKeyTests(unittest.TestCase):
         for function in (*GENERIC.values(), model_overlaps.settle):
             keys = {build_cache.function_key(function, engine) for engine in ("one", "two")}
             self.assertEqual(len(keys), 1, function.__qualname__)
-        for function in (functools.partial(landmark_generic.tiered_tower), lambda: None, build_cache.cached):
+        for function in (lambda: None, build_cache.cached):
             keys = {build_cache.function_key(function, engine) for engine in ("one", "two")}
             self.assertEqual(len(keys), 2)
 

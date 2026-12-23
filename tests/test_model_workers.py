@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -25,6 +26,7 @@ from harness import build_cache, landmark_generic, model_workers
 from harness.architecture import compile_architecture
 from harness.context import ROOT
 from harness.landmark_generic import GENERIC
+from harness.landmark_model import draw
 from harness.model_overlaps import settle
 
 
@@ -34,6 +36,16 @@ def half_a_result(pipe, started):
     pipe.recv_bytes()
     os.write(pipe.fileno(), struct.pack("!i", 1000) + b"partial")
     os._exit(1)
+
+
+@dataclass
+class Block:
+    """A recipe with a state of its own. A dataclass that can be compared has no hash."""
+
+    color: str
+
+    def __call__(self, model, frame):
+        model.box([0, 0, 0], [1, 1, 1], self.color)
 
 
 class ModelWorkerTests(unittest.TestCase):
@@ -71,6 +83,20 @@ class ModelWorkerTests(unittest.TestCase):
 
     def receipts(self, cache):
         return {p.name: p.read_bytes() for p in (self.folder / cache / "area" / "models").glob("*")}
+
+    def test_a_callable_object_is_drawn_each_time_in_this_process(self):
+        for recipe in (Block("#123456"), functools.partial(landmark_generic.tiered_tower)):
+            self.assertFalse(build_cache.portable(recipe))
+        for cache in (None, "cache"):
+            for workers in (1, 2):
+                for color in ("#123456", "#654321"):  # the state is part of the recipe, but in no key
+                    recipe, model = Block(color), {}
+                    with model_workers.ModelWorkers(self.context(workers, cache)) as pool:
+                        pool.spent = 1
+                        pool.put(model, recipe, [], draw, recipe, {})
+                    self.assertEqual([p["color"] for p in model["parts"]], [color])
+        self.assertEqual(self.receipts("cache"), {})
+        self.assertEqual(self.log.getvalue(), "")
 
     def made_here(self):
         return patch.object(model_workers.ModelWorkers, "_make", autospec=True, side_effect=model_workers.ModelWorkers._make)
