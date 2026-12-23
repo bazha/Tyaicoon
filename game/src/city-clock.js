@@ -70,8 +70,8 @@ export function startLight(data, {search = globalThis.location?.search ?? '', st
 }
 
 // `cascades` is the sun from cascades.js (setSun / setLight); `sky` the hemisphere light; `calendar` the city calendar
-// (city-calendar.js), whose boundaries are painted when they are reached; `gates` what it decides for water, facades and
-// advertising (calendar-gates.js).
+// (city-calendar.js), whose boundaries are painted when they are reached; `gates` what it decides for
+// fountains and boats (calendar-gates.js).
 export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate, decorations, calendar, gates) {
   const {latitude, longitude, bundled, profile, spec} = clockSite(data);
   if (!spec) return null;

@@ -80,9 +80,6 @@ export function setNightLook({window_profiles:profiles = null, facades = {}, lit
   nightLook.facades = new Map([...(lit ?? new Map()),
     ...Object.entries(facades).filter(([,f]) => f.wash).map(([id,f]) => [id,f.wash])]);
 }
-// The gate of a facade's light in the city calendar (calendar-gates.js), by footprint ID. Null for a facade that burns all night.
-export let facadeGate = () => null;
-export function bindFacades(find = () => null) { facadeGate = find; }
 function tableShare(table, weekday, h) {
   const list = table[weekday ? 'weekday' : 'weekend'] ?? table.weekday;
   const i = Math.floor(h) % 24, t = h - Math.floor(h);
@@ -162,14 +159,12 @@ function writeEntry(i) {
   data[4*i] = Math.round(fraction*255);
   data[4*i+1] = Math.round(ground*255);
   // B: facade wash strength; A: tint (bits 0-1), falloff (bits 2-3), windows lit by floor (bit 7). Zero unless ?night=2.
-  const wash = entries[i].wash, level = entries[i].gate?.level ?? 1;
-  data[4*i+2] = wash ? Math.round(Math.min(1, wash.strength ?? .7)*level*255) : 0;
+  const wash = entries[i].wash;
+  data[4*i+2] = wash ? Math.round(Math.min(1, wash.strength ?? .7)*255) : 0;
   data[4*i+3] = (wash ? (TINTS[wash.tint] ?? 0) | (FALLOFFS[wash.falloff] ?? 0) << 2 : 0) | (byFloor ? 128 : 0);
   // Second row, R: the wall's storeys, for the crown and signage bands (fabric-materials.js).
   const width = activityMap.value.image.width;
   data[4*(width+i)] = Math.min(255, entries[i].levels ?? 0);
-  // G: what the city calendar leaves of the light on an authored facade (architecture.js); full without an entry.
-  data[4*(width+i)+1] = Math.round(level*255);
 }
 // Storeys of an ordinary wall: the wall's own storey count when the geometry gives it (`storeys`, the top of its
 // window grid, addWindowAttributes), else as building-fabric.js counts them. A tile feature may carry neither floors
@@ -181,8 +176,8 @@ function wallLevels(feature, storeys = 0) {
   return Math.max(1, floors || Math.round((height ?? storey) / storey));
 }
 // `feature` (optional): with ?night=2 its height and its facade wash join the profile. `storeys` (optional): the
-// wall's storeys measured on its geometry. `gate`: of the facade's light.
-export function activityIndex(spec = {}, feature = null, storeys = 0, gate = feature && facadeGate(feature.id)) {
+// wall's storeys measured on its geometry.
+export function activityIndex(spec = {}, feature = null, storeys = 0) {
   if (nightLook.profiles && feature) {
     const wash = nightLook.facades.get(feature.id) ?? spec.facadeWash ?? null;
     const tall = (feature.properties?.height_m ?? 0) >= (nightLook.profiles.tall_building?.from_m ?? Infinity);
@@ -192,8 +187,7 @@ export function activityIndex(spec = {}, feature = null, storeys = 0, gate = fea
     if (wash || tall || housing) spec = {...spec, ...(wash && {wash}), ...(tall && {tall}), ...(levels && {levels}),
       ...(housing && {profile:'residential'})};
   }
-  if (gate) spec = {...spec, gate};
-  const key = JSON.stringify([spec.gate?.key,spec.profile,spec.hours,spec.groundHours,spec.wash,spec.tall,spec.levels]);
+  const key = JSON.stringify([spec.profile,spec.hours,spec.groundHours,spec.wash,spec.tall,spec.levels]);
   if (indices.has(key)) return indices.get(key);
   const i = entries.length;
   indices.set(key,i); entries.push(spec);

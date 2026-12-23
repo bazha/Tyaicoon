@@ -704,26 +704,20 @@ An entry is one installation or activity. Only its `id` is required. Several ent
 - **Which hours count.** For each local day the first of these that exists: its full date, its yearly date, the first period that contains it, `weekly`. `hours` needs at least one of `weekly`, `dates` and `periods`, wherever it is used: for lights, opening hours and shows.
 - **Intervals.** The start is included and the end is not. A day may have several, up to `24:00`. An end earlier than the start runs past midnight and belongs to the day it starts on. Above, Friday stays open until 01:00 on Saturday 7 March, although that Saturday has hours of its own.
 - **Performs.** Each show has an `id` of its own in the calendar, and either a local `start` and `end` or `hours`. A show with `hours` runs in every interval of them, and its elapsed time begins again with each one. Shows may overlap. A time in the hour that the clocks skip in spring means the moment of the change, so the build refuses a dated show that lies wholly inside that hour.
-- **Followers.** An entry can govern things that the scene already draws. Name them by ID in a list, or write `"all"` for every one of the kind in the district. An entry that names a thing comes before one for `"all"`.
+- **Water.** An entry can govern fountains and boats that the scene already draws. Name them by ID in a list, or write `"all"` for every one in the district. An entry that names one comes before an entry for `"all"`.
+  - `fountains` takes the `id` of the [fountains file](#choose-the-builders-for-your-place).
+  - `boats` takes the `hydroId` of a route: `water-route-<id>` for a drawn [water service](WATER.md#4-add-a-seasonal-passenger-route-when-supported), the `route_id` for a GTFS one.
 
-  | Key | IDs | Follows |
-  | --- | --- | --- |
-  | `fountains` | `id` of the [fountains file](#choose-the-builders-for-your-place) | `stands`, `performs` |
-  | `boats` | `hydroId` of a route, `water-route-<id>` for a drawn [water service](WATER.md#4-add-a-seasonal-passenger-route-when-supported) and the `route_id` of a GTFS one | `stands`, `performs` |
-  | `facades` | `id` of a building | `stands`, `lit` |
-  | `advertising` | `id` of an advertisement | `stands`, `lit` |
-
-  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A facade or an advertisement keeps `level` of its own light until its cutoff; it still brightens with the dark by itself, so `"follows": "lamps"` adds no other dimming and the street light switch does not reach it. Windows keep the hours of the building. What no entry names works as before: water only in the summer preview, light all night.
+  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A fountain or boat that no entry names appears only in the summer preview, as before.
 - **Sources.** A rule or an entry may have a `source`, as a decoration group does: `name` and, if known, `url`, `license`, `date` and `status`. It joins the credits of the scene once, also when several rules repeat it. The calendar in the scene keeps only the `status`, so that the game can tell hours somebody published from hours you guessed. Use the [usual four words](SCENES.md#district-features): `Observed`, `Derived`, `Estimated` or `Synthetic`. Without a source, `status` may stand alone.
 
-A district whose fountains run from May to September, 09:00 to 22:00, and whose advertisements go out at 23:00:
+Fountains that run from May to September, 09:00 to 22:00, with `warm-months` a `stands` rule and `jets` a `performs` rule whose show has those `hours`:
 
 ```json
-{"id": "fountains", "stands": "warm-months", "performs": "jets", "fountains": "all"},
-{"id": "signs", "lit": "evening", "advertising": "all"}
+{"id": "fountains", "stands": "warm-months", "performs": "jets", "fountains": "all"}
 ```
 
-The build also stops when a follower is not in the scene, when two entries name the same one, or when its water does not stand on the `scenario_date` or `scenarioDate` of the summer preview. It cannot tell whether a facade has a light at all, since the viewer may bring that itself.
+The build also stops when a fountain or boat is not in the scene, when two entries name the same one, or when its entry does not stand on the `scenario_date` or `scenarioDate` of the summer preview.
 
 The build stops at an unknown key, a rule that is missing, unused or of the wrong kind, an impossible date or time, an empty interval and hours of one week that overlap. The message names the entry or the rule and the field. A dated day may overlap hours that run over from the day before, and so may the first day of a period or the first day after it. The place is then open for both.
 

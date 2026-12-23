@@ -112,8 +112,7 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
 
         if compile_calendar(data["calendar"], data) != data["calendar"]:
             raise ValueError("The calendar of the scene is not in its compiled form")
-        if data["version"] == 1:
-            check_bindings(data["calendar"], data)
+        check_bindings(data["calendar"], data)
     if data["version"] == 1:
         if original is not None:
             raise ValueError("--against requires a tiled bundle")

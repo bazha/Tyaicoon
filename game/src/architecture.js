@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {fasciaLetters} from './station-lettering.js';
-import {activityIndex, activityMap, darkness, facadeGate, footprintSeed, nightLook, toneAtNight, windowSpec, workplaceLight} from './building-light.js';
+import {activityIndex, activityMap, darkness, footprintSeed, nightLook, toneAtNight, windowSpec, workplaceLight} from './building-light.js';
 import {surface, streetTexture} from './terrain-palette.js';
 import {entryIndexAt, entryTriangles} from './feature-ranges.js';
 import {LANDMARK_BASE_SHARE, LANDMARK_TIER_SIZES, tierOfSize, tieredEntryIndexAt, tieredEntryRange} from './landmark-tiers.js';
@@ -315,18 +315,16 @@ if (role > 9.5) {
   else if (role < 3.5) glow = diffuseColor.rgb * vec3(1.,.79,.55)*wash;
   else glow = vec3(.94,.49,.15);
 }
-// The city calendar can dim or switch off the light on a facade (building-light.js writeEntry). Windows keep their own hours.
-if (role > 9.5 || (role > 1.5 && role < 7.5)) glow *= texelFetch(windowProfiles,ivec2(int(vBuildingKey.x),1),0).g;
 totalEmissiveRadiance += windowNight*glow;`);
     toneAtNight(shader, !base.map);
   };
-  mat.customProgramCacheKey = () => 'authored-building-light-7';
+  mat.customProgramCacheKey = () => 'authored-building-light-6';
   nightMaterials.set(base,mat);
   return mat;
 }
 // Writes the feature's light profile and seed to vertices [start, end) of `keys` (buildingKey, 2 per vertex).
 function writeBuildingKey(keys, feature, start, end) {
-  const profile = activityIndex(windowSpec(feature.properties.buildingLight,feature.id), null, 0, facadeGate(feature.id)), seed = footprintSeed(feature.id);
+  const profile = activityIndex(windowSpec(feature.properties.buildingLight,feature.id)), seed = footprintSeed(feature.id);
   for (let i = start; i < end; i++) { keys[2*i] = profile; keys[2*i+1] = seed; }
 }
 // A reviewed glass finish gets a curtain grid (8) or panes along an

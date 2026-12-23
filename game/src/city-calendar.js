@@ -24,8 +24,8 @@
 import {civilParts, validDate} from './start-time.js';
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-// The keys of an entry that name things of the scene which follow it: "all" or a list of ids (calendar-gates.js).
-export const FOLLOWERS = ['fountains', 'boats', 'facades', 'advertising'];
+// The keys of an entry that name the water of the scene which follows it: "all" or a list of ids (calendar-gates.js).
+export const FOLLOWERS = ['fountains', 'boats'];
 const FIELDS = ['stands', 'lit', 'open', 'performs'];   // of an entry, each naming a rule of the same kind
 const MINUTE = 60000, DAY = 86400000, NOON = '12:00';
 

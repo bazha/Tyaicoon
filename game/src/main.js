@@ -14,7 +14,7 @@ import {surveyRequested} from './start-page.js';
 import {takeSceneRequest} from './scene-request.js';
 import {applyNightLook, nightStructures} from './night-look.js';
 import {skyLook, sunDirection} from './sun.js';
-import {bindFacades, setBuildingTime} from './building-light.js';
+import {setBuildingTime} from './building-light.js';
 import {createNightStructures} from './night-structures.js';
 import {createHemisphere, setupSkyLight} from './sky-light.js';
 import {platformPicker} from './transport-stops.js';
@@ -417,7 +417,7 @@ function creditsFor(data) {
     }
   }
 }
-// What the city calendar decides for water, facades and advertising (calendar-gates.js), for the inspector.
+// What the city calendar decides for fountains and boats (calendar-gates.js), for the inspector.
 let calendarGates = null;
 function updateInspection(feature, sources, modeledRoof, architecture, partial = false) {
   const inspection = element('inspection');
@@ -458,7 +458,7 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
   let summary = null;
   let evidence;
   if (building) {
-    evidence = buildingSummary(properties,row,sourceNode,architecture,feature.id);
+    evidence = buildingSummary(properties,row,sourceNode,architecture);
     summary = document.createElement('dl');
     summary.append(...fields.children);
   }
@@ -752,11 +752,10 @@ async function loadViewer(data, baseUrl) {
       calendar = calendarWith(null);
     }
   }
-  // Water, facades and advertising that follow an entry of it. The facades and the signs of a tile ask when it is built.
+  // The fountains and boats that follow an entry of it.
   const gates = calendar ? createCalendarGates(calendar) : null;
   gates?.update(firstLight.instant);
   calendarGates = gates;
-  bindFacades(id => gates?.of('facades', id) ?? null);
   const showDate = followSeasons(params, data.experience?.seasons ?? citySettings.seasons);
   showDate(firstLight?.date);
   const opening = surveyMode ? null : firstLight;
@@ -956,7 +955,6 @@ async function loadViewer(data, baseUrl) {
     return {target, position: [target[0] + offset.x, offset.y, target[2] + offset.z], radius: viewRadius(home.distance),
       viewportHeight: drawingHeight(profile, innerHeight, devicePixelRatio)};
   }, streaming => {
-    streaming.advertising?.follow(gates);
     // ?night=2: lit bridges and monuments join each tile as it arrives (night-structures.js).
     if (nightStructures.ready) globalThis.__nightStructures = createNightStructures(nightStructures, streaming);
     startEarly(streaming);
