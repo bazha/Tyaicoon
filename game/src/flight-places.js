@@ -2,7 +2,10 @@
 // Readable names for a timetable. `schedule.places` (docs/FLIGHT-DAY.md) lists only the airports the timetable refers to:
 // {columns: [iata, icao, city, country, name, label], rows}. An unknown code or an empty cell is null, never a guess.
 const columns = ['iata', 'icao', 'city', 'country', 'name', 'label'];
-const text = v => typeof v === 'string' && v.length > 0 && v.length <= 120 && !/[\x00-\x1f\x7f]/.test(v);
+// Text that can be shown on a page: no control or format characters (bidirectional overrides among them) and no line or
+// paragraph separators. harness/flight_places.py `printable` is the same rule.
+export const plainText = (v, max = 120) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(v);
+const text = v => plainText(v);
 const patterns = {iata: /^[A-Z]{3}$/, icao: /^[A-Z0-9]{4}$/, country: /^[A-Z]{2}$/};
 
 let regions;

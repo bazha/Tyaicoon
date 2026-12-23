@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {placeLookup} from './flight-places.js';
+import {placeLookup, plainText} from './flight-places.js';
 
 // A board is a dated snapshot. Wall times are kept as published, without
 // converting them through the host's time zone (including at DST changes).
@@ -43,8 +43,7 @@ function validateRow(r) {
     || r.minute<0 || r.minute>=1440 || typeof r.flight_number!=='string'
     || !/^[A-Z0-9]{2,3}[0-9]{1,4}[A-Z]?$/.test(r.flight_number)
     || (r.other_iata!=null && (typeof r.other_iata!=='string' || !/^[A-Z]{3}$/.test(r.other_iata)))
-    || (r.airline_name!=null && (typeof r.airline_name!=='string' || !r.airline_name.length
-      || r.airline_name.length>100 || /[\x00-\x1f\x7f]/.test(r.airline_name)))) throw Error('Invalid board flight');
+    || (r.airline_name!=null && !plainText(r.airline_name,100))) throw Error('Invalid board flight');
   dateMs(r.date);
 }
 export function applyBoard(block,feed,date,nowMs) {

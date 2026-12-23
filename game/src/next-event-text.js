@@ -11,12 +11,16 @@ export function countdown(seconds) {
   return Math.floor(minutes/60)+' h'+(minutes%60 ? ' '+minutes%60+' min' : '');
 }
 
-// Within an hour a countdown; later the hour it happens; nothing beyond the horizon. event: {at, lead, later, tail}.
+// Within an hour a countdown; later the hour it is announced for, with "tomorrow" after midnight; nothing beyond the horizon.
+// event: {at, scheduled, lead, later, tail}: `scheduled` is the published time where it differs from `at`.
 export const SOON_S=3600, HORIZON_S=12*3600;
 export function nextEventText(event,seconds) {
   if(!event) return null;
   const wait=event.at-seconds;
   if(wait>HORIZON_S) return null;
-  if(wait>=SOON_S) return 'Next: '+clockTime(event.at)+' '+event.later;
+  if(wait>=SOON_S) {
+    const said=event.scheduled ?? event.at, day=Math.floor(said/86400)>Math.floor(seconds/86400);
+    return 'Next: '+clockTime(said)+(day ? ' tomorrow, ' : ' ')+event.later;
+  }
   return event.lead+(wait<=0 ? ' now' : ' in '+countdown(wait))+(event.tail ? ' · '+event.tail : '');
 }

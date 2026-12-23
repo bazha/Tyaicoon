@@ -61,5 +61,5 @@ export function flightCard({lines,details,follow=null,onClose=()=>{},parent=docu
   follows.onclick=()=>{ follow.active() ? follow.stop() : follow.start(); paintFollow(); };
   close.onclick=shut;
   refresh();
-  return {close:shut,refresh,contains:el=>card.contains(el)};
+  return {close:shut,remove() { closed=true; card.remove(); },refresh,contains:el=>card.contains(el)};
 }

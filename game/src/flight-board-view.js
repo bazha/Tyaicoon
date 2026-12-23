@@ -42,7 +42,7 @@ export function closeButton(parent,label) {
   return el;
 }
 
-// rows(): the board rows now ({time, place, code, airline, status, late, arrival, color, present}); choose(index): a row was pressed;
+// rows(): the board rows now ({time, tomorrow, place, code, airline, status, late, arrival, color, present}); choose(index): a row was pressed;
 // travel(): {label, open()} or null, asked again on every opening.
 export function boardView({name,rows,note,choose,travel=()=>null,onToggle=()=>{},parent=document.body}) {
   const panel=add(parent,'section',null,'flight-board');
@@ -57,18 +57,22 @@ export function boardView({name,rows,note,choose,travel=()=>null,onToggle=()=>{}
   fly.type='button';
   fly.hidden=true;
   const source=add(foot,'small');
-  let signature,back=null,offered=null;
+  let signature,back=null,offered=null,lines=[];
   function draw() {
     const now=rows(), next=JSON.stringify(now);
     if(source.textContent!==note()) source.textContent=note();
     if(next===signature) return;
     signature=next;
-    const top=list.scrollTop, focused=[...list.children].indexOf(document.activeElement);
+    const top=list.scrollTop, focused=lines.indexOf(document.activeElement);
     list.replaceChildren();
+    lines=[];
     if(!now.length) add(list,'p','No flights in the next hours');
+    let today=true;
     now.forEach((r,i)=>{
+      if(r.tomorrow && today) { today=false; add(list,'h3','Tomorrow','flight-day'); }
       // Only an aircraft that is in the scene can be opened.
       const row=add(list,r.present?'button':'div',null,'flight-row');
+      lines.push(row);
       if(r.present) { row.type='button'; row.onclick=()=>choose(i); }
       add(row,'time',r.time);
       const where=add(row,'span',null,'flight-place');
@@ -82,7 +86,7 @@ export function boardView({name,rows,note,choose,travel=()=>null,onToggle=()=>{}
       add(who,'span',r.status,'flight-status').toggleAttribute('data-late',Boolean(r.late));
     });
     list.scrollTop=top;
-    if(focused>=0) list.children[focused]?.focus({preventScroll:true});
+    if(focused>=0) lines[focused]?.focus({preventScroll:true});
   }
   function offer() {
     const t=travel(), label=t?.label ?? null;
@@ -111,7 +115,7 @@ export function boardView({name,rows,note,choose,travel=()=>null,onToggle=()=>{}
     onToggle(false);
   }
   close.onclick=shut;
-  return {open,close:shut,
+  return {open,close:shut,remove() { panel.hidden=true; },
     // Once a second while open.
     refresh() { if(!panel.hidden) { draw(); offer(); } },
     get isOpen() { return !panel.hidden; },

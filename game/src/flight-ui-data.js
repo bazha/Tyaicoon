@@ -2,6 +2,8 @@
 // What the airport interface knows about a movement. Every view reads flights through this file. It prefers the fields and
 // functions of the flight-activity contract (`other_city`, `other_label`, `other_country`, `other_name`, `nextMovements`, `flight-activity.js`)
 // and derives what it can from the plan when they are absent. Pure functions, no DOM.
+import {plainText} from './flight-places.js';
+
 const DAY=86400;
 // A movement stays "now" this long after its runway time.
 export const LINGER_S=20;
@@ -59,13 +61,26 @@ export function placeOf(m,cities=null) {
   return {name:text(m?.other_name) ?? code,code:text(m?.other_name)?code:null,country:text(m?.other_country),airport:text(m?.other_name)};
 }
 
+// Airlines reach us as a registry writes them ("NORWEGIAN AIR SHUTTLE AOC"). A label in capitals becomes ordinary words, short
+// ones that read as initials (LOT, KLM) stay, and a legal form at the end goes. A label with lower case keeps its spelling.
+const legal=/[\s,]+(?:AOC|A\/S|LTD|LIMITED|LLC|INC|GMBH|PLC|DAC|UAB|S\.?P\.?A|S\.?R\.?L|S\.A|SP\.? Z ?O\.? ?O)\.?$/i;
+const shortWords=new Set(['AIR','SKY','JET','SUN','FLY','SEA','RED','BLU','NEW','THE','AND','OF','DE','DU','LA','LE']);
+export function airlineLabel(label) {
+  let name=text(label);
+  if(!name || !plainText(name)) return null;
+  while(legal.test(name) && name.replace(legal,'')) name=name.replace(legal,'');
+  if(/\p{Ll}/u.test(name)) return name;
+  return name.replace(/[\p{Lu}\p{M}]+/gu,word=>word.length<4 && !shortWords.has(word) || !/[AEIOUY\u00c0-\u00dd]/.test(word) ? word
+    : word[0]+word.slice(1).toLowerCase());
+}
 const pale=hex=>typeof hex==='string' && /^#[a-f0-9]{6}$/i.test(hex)
   && [1,3,5].every(i=>parseInt(hex.slice(i,i+2),16)>215);
 // `liveryOf(code)` returns the paint the aircraft wears; the neutral paint names no airline.
 export function airlineOf(m,liveryOf=null) {
   const livery=m?.aircraftDescriptor?.livery ?? (m?.airline ? liveryOf?.(m.airline) : null);
   const own=livery && livery.code!=='DEFAULT' && livery.code===m?.airline ? livery : null;
-  const name=m?.unassigned_service ? null : text(m?.airline_name) ?? text(own?.name);
+  const said=text(m?.airline_name), readable=said && /\p{Ll}/u.test(said);
+  const name=m?.unassigned_service ? null : readable ? airlineLabel(said) : text(own?.name) ?? airlineLabel(said);
   return {name,color:own ? (pale(own.tail) ? own.accent : own.tail) ?? null : null};
 }
 
@@ -88,6 +103,13 @@ export function aircraftOf(trip,offset=0) {
 }
 // The runway time of a leg on the clock. A trip that stays the night starts on one day and leaves on the next (`overnight`).
 export const legTime=(a,m)=>m.time+a.offset+(a.trip?.overnight && m===a.departure ? DAY : 0);
+// The published time of a movement in seconds from the midnight its `time` counts from: what a timetable or a board shows.
+// The runway time `time` is the simulation's. A flight announced for before midnight and flown after it is negative here.
+export const publishedTime=m=>{
+  const minute=m.scheduledMinute ?? m.minute;
+  return Number.isFinite(minute) ? (minute-(m.boardInfo?.delayMinutes ?? 0))*60 : m.time;
+};
+export const publishedLeg=(a,m)=>legTime(a,m)-m.time+publishedTime(m);
 // The aircraft that flies a movement, if it is in the scene at this clock time.
 export function aircraftFor(service,m,seconds) {
   if(typeof service?.aircraftOf==='function') {
@@ -189,20 +211,18 @@ export function upcoming(source,seconds,n=1) {
 }
 
 export const BOARD_PAST_S=600, BOARD_AHEAD_S=12*3600;
-// Rows for the board: movements from ten minutes ago to twelve hours ahead, plus cancelled rows of a live board, by scheduled time.
+// Rows for the board: movements from ten minutes ago to twelve hours ahead, plus cancelled rows of a live board, by scheduled
+// time. `at` is the runway time, `scheduled` the published one; both count from this day's midnight, 86400 and above is tomorrow.
 export function boardRows(source,seconds,cancelled=[],limit=40) {
   const rows=[];
   for(const m of source.service.plan.movements) {
     if(m.time<seconds-BOARD_PAST_S || m.time>seconds+BOARD_AHEAD_S) continue;
-    rows.push({m,at:m.time,scheduled:(m.boardInfo ? minuteOf(m.boardInfo.scheduled) : m.scheduledMinute)*60});
+    rows.push({m,at:m.time,scheduled:publishedTime(m)});
   }
   for(const m of cancelled) {
     const at=m.minute*60;
     if(m.boardInfo?.kind==='cancelled' && at>=seconds-BOARD_PAST_S && at<=seconds+BOARD_AHEAD_S) rows.push({m,at,scheduled:at});
   }
-  for(const r of tomorrow(source,seconds+BOARD_AHEAD_S-DAY)) rows.push({...r,scheduled:r.at});
-  // A flight delayed past midnight keeps its place before today's rows.
-  for(const r of rows) if(r.scheduled-r.at>DAY/2) r.scheduled-=DAY;
+  for(const r of tomorrow(source,seconds+BOARD_AHEAD_S-DAY)) rows.push({...r,scheduled:DAY+publishedTime(r.m)});
   return rows.sort((a,b)=>a.scheduled-b.scheduled || a.at-b.at).slice(0,limit);
 }
-function minuteOf(stamp) { return Number(stamp.slice(11,13))*60+Number(stamp.slice(14,16)); }

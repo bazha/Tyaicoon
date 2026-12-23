@@ -38,7 +38,7 @@ test('the next-event line counts down, names an hour, or is silent',()=>{
   assert.equal(nextEventText(null,0),null);
   assert.equal(nextEventText(flightEvent({m:departure,at:15*H}),15*H-660),'Take-off to Milan in 11 min');
   // Across midnight: tomorrow's 05:40 seen at 23:50.
-  assert.equal(nextEventText(flightEvent({m:departure,at:86400+5*H+40*60}),23*H+50*60),'Next: 05:40 departure to Milan');
+  assert.equal(nextEventText(flightEvent({m:departure,at:86400+5*H+40*60}),23*H+50*60),'Next: 05:40 tomorrow, departure to Milan');
   assert.equal(nextEventText(flightEvent({m:departure,at:86400+300}),86400-300),'Take-off to Milan in 10 min');
   assert.equal(nextEventText(flightEvent({m:{direction:'departure'},at:600}),0),'Take-off in 10 min');
 });
@@ -47,14 +47,14 @@ test('the card has a line for who, now and next in every phase',()=>{
   const who='Test Air · Boeing 737-800';
   assert.deepEqual(card('approaching',14*H-120),[who,'Arriving from London STN','Lands in 2 min · runway 19']);
   assert.deepEqual(card('landing',14*H),[who,'Landing from London STN','Then taxis to stand 24']);
-  assert.deepEqual(card('taxi-in',14*H+120),[who,'Arrived from London STN at 14:00 · taxiing to stand 24','Departs to Milan BGY in 58 min']);
-  assert.deepEqual(card('stand',14*H+35*60,both,{step:'Unloading bags'}),[who,'Arrived from London STN at 14:00 · unloading bags','Departs to Milan BGY in 25 min']);
-  assert.deepEqual(card('stand',14*H+35*60),[who,'Arrived from London STN at 14:00 · at stand 24','Departs to Milan BGY in 25 min']);
+  assert.deepEqual(card('taxi-in',14*H+120),[who,'Landed from London STN at 14:00 · taxiing to stand 24','Departs to Milan BGY in 58 min']);
+  assert.deepEqual(card('stand',14*H+35*60,both,{step:'Unloading bags'}),[who,'Landed from London STN at 14:00 · unloading bags','Departs to Milan BGY in 25 min']);
+  assert.deepEqual(card('stand',14*H+35*60),[who,'Landed from London STN at 14:00 · at stand 24','Departs to Milan BGY in 25 min']);
   assert.deepEqual(card('pushback',15*H-400),[who,'Leaving for Milan BGY · pushing back from stand 24','Takes off in 7 min · runway 19']);
   assert.deepEqual(card('taxi-out',15*H-120),[who,'Leaving for Milan BGY · taxiing to the runway','Takes off in 2 min · runway 19']);
   assert.deepEqual(card('takeoff',15*H),[who,'Taking off for Milan BGY','Next stop: Milan, Italy']);
   assert.deepEqual(card('climb',15*H+60),[who,'Took off for Milan BGY at 15:00','Next stop: Milan, Italy']);
-  assert.deepEqual(card('overnight',2*H,{...both,offset:0}),[who,'Arrived from London STN at 14:00 · parked overnight','Departs to Milan BGY at 15:00']);
+  assert.deepEqual(card('overnight',2*H,{...both,offset:0}),[who,'Landed from London STN at 14:00 · parked overnight','Departs to Milan BGY at 15:00']);
   assert.deepEqual(card('resident',12*H,{arrival:null,departure:null,offset:0,...{arrival:{...arrival}}}),[who,'Based at this airport · stand 24','No flight planned today']);
   for(const phase of PHASES) assert.equal(card(phase,14*H).slice(0,2).every(Boolean),true,phase);
 });
@@ -62,7 +62,7 @@ test('the card has a line for who, now and next in every phase',()=>{
 test('the card keeps its sense with one leg, no names, a delay and midnight',()=>{
   const bare={direction:'arrival',time:14*H,type:'ZZZ9',other_airport:'EYRI',end};
   const only={arrival:bare,departure:null,offset:0};
-  assert.deepEqual(card('stand',15*H,only),['Airline not known','Arrived from EYRI at 14:00 · at the stand','Next flight not in this schedule']);
+  assert.deepEqual(card('stand',15*H,only),['Airline not known','Landed from EYRI at 14:00 · at the stand','Next flight not in this schedule']);
   assert.deepEqual(card('landing',14*H,{arrival:{direction:'arrival',time:14*H,end},departure:null,offset:0}),['Airline not known','Landing','Then taxis to parking']);
   for(const phase of PHASES) {
     assert.ok(card(phase,14*H,only)[1],phase+' without a departure');
@@ -113,7 +113,7 @@ test('upcoming rolls over midnight and prefers nextMovements',()=>{
   assert.deepEqual(upcoming(source,13*H,2).map(r=>r.at),[14*H,15*H]);
   const [next]=upcoming(source,23*H,1);
   assert.equal(next.at,86400+340*60);
-  assert.equal(nextEventText(flightEvent(next),23*H),'Next: 05:40 departure to Riga');
+  assert.equal(nextEventText(flightEvent(next),23*H),'Next: 05:40 tomorrow, departure to Riga');
   const seen=[];
   const plan={movements:[],nextMovements(t,n) { seen.push(t,n); return [departure]; }};
   assert.deepEqual(upcoming({...source,service:{plan}},14.5*H,1),[{m:departure,at:15*H}]);
@@ -140,7 +140,7 @@ test('board rows: order, midnight, late and cancelled',()=>{
 test('a night on the stand leaves the next morning, and a resident flies nothing',()=>{
   const morning={...departure,time:6*H};
   const night={arrival:{...arrival,time:23*H},departure:morning,trip:{overnight:true}};
-  assert.deepEqual(card('overnight',23.9*H,{...night,offset:0}).slice(1),['Arrived from London STN at 23:00 · parked overnight','Departs to Milan BGY at 06:00 tomorrow']);
+  assert.deepEqual(card('overnight',23.9*H,{...night,offset:0}).slice(1),['Landed from London STN at 23:00 · parked overnight','Departs to Milan BGY at 06:00 tomorrow']);
   assert.equal(card('stand',5.5*H,{...night,offset:-86400})[2],'Departs to Milan BGY in 30 min');
   assert.equal(card('taxi-out',6*H-120,{...night,offset:-86400})[2],'Takes off in 2 min · runway 19');
   const m={resident:true,title:'Business jet',type:'C25C',direction:null,residentStand:{id:'x',ref:'7'}};
@@ -152,8 +152,8 @@ test('a night on the stand leaves the next morning, and a resident flies nothing
 
 test('the stand equipment says nothing about an aircraft that sleeps, and the board name wins over the city',()=>{
   const night={arrival,departure:{...departure,time:6*H},trip:{overnight:true},offset:0};
-  assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6*H}},{step:'Servicing'})[1],'Arrived from London STN at 14:00 · parked overnight');
-  assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6.5*H}})[2],'Departs to Milan BGY at 06:30 tomorrow');
+  assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6*H}},{step:'Servicing'})[1],'Landed from London STN at 14:00 · parked overnight');
+  assert.equal(card('overnight',23*H,night,{next:{kind:'takeoff',at:86400+6*H+90}})[2],'Departs to Milan BGY at 06:00 tomorrow');
   const labelled={...arrival,other_label:'London Stansted'};
   assert.equal(placeOf(labelled).name,'London Stansted');
   assert.equal(placeOf({other_airport:'EGSS'},cityIndex({flights:[labelled]})).name,'London Stansted');

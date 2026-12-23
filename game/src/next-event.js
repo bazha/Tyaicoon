@@ -3,7 +3,7 @@
 // airports or stations. A place is a provider:
 //   {id,
 //    distance(camera, target, shown): metres to the place while it is in view, else null (the nearest place gets the line),
-//    next(seconds, date): the next event {id, at, lead, later, tail, fixed}, `at` in seconds from this day's midnight, or null;
+//    next(seconds, date): the next event {id, at, scheduled, lead, later, tail, fixed}, `at` in seconds from this day's midnight, or null;
 //      `fixed` when the clock cannot be moved to it,
 //    show(event): ease the camera to it,
 //    skip(event): move the clock to just before it and show it; absent when the time cannot be changed,

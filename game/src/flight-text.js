@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The words of the airport interface. A line is a list of parts: a string, or {code} for the small secondary airport code.
-import {airlineOf,legTime,placeOf,typeOf} from './flight-ui-data.js';
+import {airlineOf,legTime,placeOf,publishedLeg,publishedTime,typeOf} from './flight-ui-data.js';
 import {clockTime,countdown} from './next-event-text.js';
 
 export const plain=parts=>parts.map(p=>typeof p==='string' ? p : p.code).join('');
@@ -25,8 +25,9 @@ function lateText(m) {
 function departs(a,activity,seconds,cities) {
   if(!a.departure) return null;
   const at=activity.next?.kind==='takeoff' ? activity.next.at : legTime(a,a.departure);
-  const wait=at-seconds, day=at>=86400 && seconds<86400 ? ' tomorrow' : '';
-  const when=wait>=3*3600 ? ' at '+clockTime(at)+day : ' in '+countdown(wait);
+  // Hours ahead it is the timetable that is quoted; soon it is the aircraft that is watched.
+  const wait=at-seconds, published=publishedLeg(a,a.departure), day=published>=86400 && seconds<86400 ? ' tomorrow' : '';
+  const when=wait>=3*3600 ? ' at '+clockTime(published)+day : ' in '+countdown(wait);
   return ['Departs',...place('to',placeOf(a.departure,cities)),when+lateText(a.departure)];
 }
 
@@ -42,7 +43,7 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
   const owner=airlineOf(m,liveryOf);
   const from=arrival && placeOf(arrival,cities), to=departure && placeOf(departure,cities);
   const stand=standName(m) ?? standName(arrival) ?? standName(departure);
-  const arrived=(tail='')=>arrival ? ['Arrived',...place('from',from),' at '+clockTime(arrival.time)+tail] : null;
+  const arrived=(tail='')=>arrival ? ['Landed',...place('from',from),' at '+clockTime(arrival.time)+tail] : null;
   const takeoff=departure && legTime(a,departure)-seconds;
   const leaves=departure && ['Takes off in '+countdown(takeoff)+' · runway\u00a0'+departure.end.designator+lateText(departure)];
   const work=stepText(activity.step ?? step);
@@ -96,7 +97,7 @@ export function cardLines(a,activity,seconds,{cities=null,step=null,liveryOf=nul
 export function flightEvent({m,at},cities=null) {
   const landing=m.direction==='arrival', p=placeOf(m,cities);
   const where=p.name ? (landing?' from ':' to ')+p.name : '';
-  return {at,lead:(landing?'Landing':'Take-off')+where,later:(landing?'arrival':'departure')+where,
+  return {at,scheduled:at-m.time+publishedTime(m) || at,lead:(landing?'Landing':'Take-off')+where,later:(landing?'arrival':'departure')+where,
     tail:landing && m.end ? 'runway\u00a0'+m.end.designator : null};
 }
 
@@ -112,7 +113,7 @@ export function eventLabel(info) {
 }
 const doingNow={approaching:'On approach',landing:'Landing','taxi-in':'Landed · taxiing in',stand:'At the stand',overnight:'At the stand',resident:'At the stand',
   pushback:'Pushing back','taxi-out':'Taxiing out',takeoff:'Taking off',climb:'Departed'};
-// One row: {time, place, code, airline, color, status, late, arrival}. `activity` is that of the aircraft now in the scene, or null.
+// One row: {time, tomorrow, place, code, airline, color, status, late, arrival}. `activity` is that of the aircraft now in the scene, or null.
 export function boardRow({m,at,scheduled},activity,seconds,{cities=null,liveryOf=null}={}) {
   const p=placeOf(m,cities), owner=airlineOf(m,liveryOf), arrival=m.direction==='arrival', info=m.boardInfo;
   const landed=activity && ['taxi-in','stand','overnight','resident','pushback','taxi-out','takeoff','climb'].includes(activity.phase);
@@ -123,7 +124,7 @@ export function boardRow({m,at,scheduled},activity,seconds,{cities=null,liveryOf
   else status=null;
   // The published times of a live board stay beside what the scene shows.
   if(info?.event) status=[status,eventLabel(info)].filter(Boolean).join(' · ');
-  return {time:clockTime(scheduled),place:p.name ?? 'Not known',code:p.code && p.code!==p.name ? p.code : null,arrival,
+  return {time:clockTime(scheduled),tomorrow:scheduled>=86400,place:p.name ?? 'Not known',code:p.code && p.code!==p.name ? p.code : null,arrival,
     airline:owner.name,number:m.flight_number||null,color:owner.color,status:status ?? 'Scheduled',
     late:info?.kind==='cancelled' || info?.delayMinutes>0};
 }

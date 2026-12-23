@@ -26,6 +26,9 @@ export function flightDetails(m,standStatus=null) {
   if(m.status?.airline==='Estimated'||m.status?.airline==='Derived') estimates.push('carrier');
   if(m.visualType && m.visualType!==m.type) estimates.push(m.visualType+' stand-in');
   if(m.standReason) estimates.push(m.standReason);
+  if(m.typeAdopted) estimates.push('type taken from its partner flight');
+  if(m.partnerNumber) estimates.push('same aircraft as '+m.partnerNumber+(m.longStay?' (long stay)':m.overnight?' (night stop)':''));
+  else if(m.stay) estimates.push(arrival?'time on the stand, its next flight is not known':'time on the stand, its earlier flight is not known');
   if(m.unassigned_service) estimates.push('hourly sample without a service number');
   const title=m.flight_number||m.callsign||(arrival?'Arrival':'Departure');
   return [title,(labels||'Carrier unknown')+' · '+m.type,
@@ -110,6 +113,7 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     if(next && candidate.plan.dropped.length) throw Error('Incomplete board plan');
     bodies.prepare(candidate.descriptors);
     service=candidate;
+    keepAway();
     activeBlock=next?.block??block;
     boardRows=next?.rows??null;
     board=next && {mode:next.mode,updatedAt:next.updatedAt,expiresAt:next.expiresAt,
@@ -118,10 +122,30 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     redraw?.();
     return board;
   }}) : null;
+  // A lone arrival whose ground time is over leaves its stand while nobody looks at it, never in view (flight-stays.js,
+  // `trip.leaves`). Moving the clock back to before that brings it back. The keys outlive a new plan of the same days.
+  let away=new Set();
+  const stayKey=r=>Date.parse(service.plan.date)/1000+r.offset+'/'+(r.trip.m.flight_number??r.trip.m.sourceIndex);
+  function keepAway() {
+    const kept=new Set();
+    for(const r of service.aircraft) if(r.trip.leaves!=null && away.has(stayKey(r))) { r.gone=true; kept.add(stayKey(r)); }
+    away=kept;
+  }
+  // `seen`: whether the camera has it in view. True when it is not there.
+  function isAway(r,seconds,seen) {
+    if(r.trip.leaves==null) return false;
+    const over=seconds-r.offset>=r.trip.leaves;
+    if(r.gone ? !over : over && !seen && !ui.holds(r.trip)) {
+      r.gone=!r.gone;
+      away[r.gone?'add':'delete'](stayKey(r));
+    }
+    return Boolean(r.gone);
+  }
   function frame(camera,time,night,localDate) {
     refresh?.sync();
     if(localDate && !block.options?.date && !block.schedule.date && service.plan.date!==localDate) {
       service=compileService(block,airfields,network,localDate,elevation);
+      keepAway();
       prepare();
       ui.rebind();
     }
@@ -137,8 +161,8 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
     for(let i=0;i<candidates.length;i++) {
       const c=candidates[i];
       if(seconds<c.start||seconds>=c.end) continue;
-      if(!intersects(planes,c.x,c.y,c.z,c.radius)) continue;
       const r=c.target,p=r.pose;
+      if(!intersects(planes,c.x,c.y,c.z,c.radius)) { isAway(r,seconds,false); continue; }
       r.m=r.trip.sample(seconds-r.offset,p);
       if(elevation && p.y-p.ground<150) {
         const surface=elevation(p.x,p.z);
@@ -148,10 +172,10 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
           p.ground=surface;
         }
       }
-      if(!intersects(planes,p.x,p.y,p.z,46)) continue;
+      if(!intersects(planes,p.x,p.y,p.z,46)) { isAway(r,seconds,false); continue; }
       const dx=camera.position.x-p.x,dy=camera.position.y-p.y,dz=camera.position.z-p.z;
       const d=dx*dx+dy*dy+dz*dz;
-      if(d>reach*reach) continue;
+      if(isAway(r,seconds,d<=reach*reach) || d>reach*reach) continue;
       let j=visible;
       while(j>0 && distances[j-1]>d) {
         if(j<capacity) { possible[j]=possible[j-1]; distances[j]=distances[j-1]; }
@@ -201,9 +225,7 @@ export function createFlightLayer({scene,block,airfields,network=null,date,profi
       if(error<=padding+size && error<best) { best=error; hit=r; }
     }
     ui.close();
-    if(!hit) return false;
-    ui.select(aircraftOf(hit.trip,hit.offset));
-    return true;
+    return Boolean(hit) && ui.select(aircraftOf(hit.trip,hit.offset));
   }
   return {frame,pick,setInJourney(active) {
       fleet.group.visible=!active;

@@ -5,7 +5,7 @@ import { resolve, dirname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { flightNetwork } from '../src/flight-frame.js';
 import { compileDay, surveyDays } from '../src/flight-service.js';
-import { cleanPlaces } from '../src/flight-places.js';
+import { cleanPlaces, plainText } from '../src/flight-places.js';
 
 const DAY = 86400000;
 const statuses = new Set(['Observed', 'Derived', 'Estimated', 'Synthetic', 'missing']);
@@ -95,7 +95,7 @@ function cleanSchedule(raw) {
       throw Error('Invalid flight time or direction');
     if (row.date != null) isoDate(row.date);
     for (const [key, pattern] of [
-      ['airline_name',/^[^\x00-\x1f\x7f]{1,100}$/u], ['other_iata',/^[A-Z]{3}$/], ['airline', /^[A-Z]{3}$/], ['type', /^[A-Z][A-Z0-9]{1,4}$/],
+      ['airline_name',{test:v=>plainText(v,100)}], ['other_iata',/^[A-Z]{3}$/], ['airline', /^[A-Z]{3}$/], ['type', /^[A-Z][A-Z0-9]{1,4}$/],
       ['flight_number', /^[A-Z0-9]{2,3}[0-9]{1,4}[A-Z]?$/],
       ['other_airport', /^[A-Z]{4}$/], ['origin', /^[A-Z]{4}$/], ['destination', /^[A-Z]{4}$/]
     ]) if (row[key] != null && (typeof row[key] !== 'string' || !pattern.test(row[key])))
