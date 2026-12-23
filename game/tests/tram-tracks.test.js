@@ -96,7 +96,8 @@ const withBuses = () => {
 test('a bus does not stop on the tracks behind another bus', () => {
   const sim = createTrafficState(network, {weekly: Array.from({length: 7}, () => Array(24).fill(.1))}, date, null, null,
     {limits: {carBubble: true, transitFollow: true, carBubbleRadiusM: 360}});
-  sim.attachService(withBuses(), models);
+  // The 12 m body for all: no longer bus has room at a stop this close to the tracks.
+  sim.attachService(withBuses(), models.filter(m => m.id === 'bus'));
   sim.setBubble(xy(0, 0));
   const {drivers, net} = sim, [track] = net.project(xy(TRACK, 0)), last = new Map();
   let stood = 0, met = 0;

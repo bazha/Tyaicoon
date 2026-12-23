@@ -31,6 +31,8 @@ const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 export const LANE_OFFSET = 1.75;
 const SMOOTH_S = 4;  // a vehicle is shown where it was on average over this many seconds
+const STAND_S = 10;  // the least a vehicle stands at a stop, with slowing down and setting off
+const QUEUE_AT_STOP_M = 40;
 const SETTLE_S = 16;  // and over fewer in the first and the last seconds of its trip
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
@@ -513,6 +515,23 @@ export function createTransitFollow(index, options = {}) {
   // A tick is a generator that yields when the slice's deadline passes (sliced across frames, see advance); run to
   // the end at once it is the same computation, so the result does not depend on the slicing.
   let deadline = Infinity;
+  // A vehicle stands at every stop between the ends of its trip, also when it is late and the timetable has gone on.
+  const calls = new Map();
+  function callsOf(trip) {
+    if (!calls.has(trip[4])) calls.set(trip[4], data.patterns[trip[4]].matches.slice(1, -1).filter(Boolean).map(m => m[0]));
+    return calls.get(trip[4]);
+  }
+  function standAtStop(e, was) {
+    const list = callsOf(e.trip);
+    e.call = was?.call ?? list.findIndex(m => m >= e.metre);
+    e.stood = was?.stood ?? 0;
+    if (e.call < 0 || e.call >= list.length) { e.call = list.length; return; }
+    const at = list[e.call];
+    // Behind another one at the stop it serves the stop from there.
+    if (was && (was.metre >= at - .5 || was.queued && was.metre >= at - QUEUE_AT_STOP_M)) e.stood++;
+    if (e.stood >= STAND_S) { e.call++; e.stood = 0; } else if (e.metre > at) e.metre = Math.max(at, was?.metre ?? at);
+  }
+
   function tick(t) { deadline = Infinity; const g = tickSteps(t); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
   function* tickSteps(t) {
     const entries = [];   // {trip, kind: 'move'|'slot'|'drive', shape, metre, pos, length}
@@ -565,6 +584,7 @@ export function createTransitFollow(index, options = {}) {
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
+      standAtStop(e, was);
       entries.push(e);
       if(approaching.has(trip[0]))approaching.set(trip[0],e);
     }
@@ -945,6 +965,7 @@ export function createTransitFollow(index, options = {}) {
       const extra = !byCar && lead.kind === 'move' ? movingSpace(lead.metre, actual.get(lead.trip[0])) : 0;
       const deficit = (lead.length + e.length) / 2 + o.gap + extra - ahead;
       if (deficit <= 0) continue;
+      e.behind = !byCar;
       // Behind a car (the bubble) the budget is carBudget: a queue at a red signal outlasts 45 s.
       const budget = byCar ? o.carBudget : o.budget;
       if (e.floor == null || e.floorBudget !== budget) { e.floorBudget = budget;
@@ -1126,7 +1147,8 @@ export function createTransitFollow(index, options = {}) {
         const before = previousShown.get(id), goesOn = before?.kind === 'move' && before.shape === e.shape && !before.transfer;
         e.trail = goesOn ? [...before.trail.slice(-SMOOTH_S - 1), e.metre] : [e.metre];
         e.since = goesOn ? before.since : previousShown.size ? t : -Infinity;
-        actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space});
+        const queued = Boolean(e.behind) && before != null && e.metre - before.metre < .05;
+        actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space, call: e.call, stood: e.stood, queued});
         seen.add(id);
       }
       // A late arrival, a queue advancing several places or a zero-dwell trip change can move a

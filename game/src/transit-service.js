@@ -429,8 +429,13 @@ function curbIndex(data,net) {
   };
 }
 
-function motionStart(arrival,departure,nextArrival){
-  return Math.max(departure,arrival+Math.min(3,(nextArrival-arrival)*.1));
+// Many timetables give one time for arrival and departure. The vehicle then stands for STAND_S, or as long as the way to
+// the next stop (`metres`) leaves it. At its first stop (no `metres`) it leaves on time.
+const STAND_S=15,STAND_SHARE=.3,LEG_MPS=11;
+function motionStart(arrival,departure,nextArrival,metres=null){
+  const leg=nextArrival-arrival;
+  const stand=metres==null || departure>arrival ? 0 : Math.min(STAND_S,leg*STAND_SHARE,leg-metres/LEG_MPS);
+  return Math.max(departure,arrival+Math.max(stand,Math.min(3,leg*.1)));
 }
 
 function* operatingPlan(data,trip,traffic,curbs,positions,vehicleLength,alignment,road){
@@ -440,7 +445,7 @@ function* operatingPlan(data,trip,traffic,curbs,positions,vehicleLength,alignmen
   const pattern=data.patterns[trip[4]],shape=data.shapes[pattern.shape];
   for(let i=0;i<pattern.stops.length-1;i++){
     const k=2*i, a=pattern.matches[i],b=pattern.matches[i+1];
-    const plannedStart=motionStart(scheduled[k],scheduled[k+1],scheduled[k+2]);
+    const plannedStart=motionStart(scheduled[k],scheduled[k+1],scheduled[k+2],i && a && b ? b[0]-a[0] : null);
     const freeSeconds=scheduled[k+2]-plannedStart;
     const start=times[k+1]+plannedStart-scheduled[k+1];
     const from=positions[i],to=positions[i+1];
@@ -468,7 +473,8 @@ export function tripState(data, trip, time, plan={times:trip[5],legs:[],curbs:[]
   if(time<times[0] || time>=times.at(-1))return null;
   const i=Math.max(0,upper(n,j=>times[2*j],time)-1), j=Math.min(n-1,i+1);
   const arrive=times[2*i],next=times[2*j],scheduledEta=trip[5][2*j],leg=legs[i];
-  const depart=leg?.start ?? motionStart(arrive,times[2*i+1],next);
+  const way=i && pattern.matches[i] && pattern.matches[j] ? pattern.matches[j][0]-pattern.matches[i][0] : null;
+  const depart=leg?.start ?? motionStart(arrive,times[2*i+1],next,way);
   const stopped=time<depart || i===j;
   const dwell=trip[5][2*i+1]-trip[5][2*i];
   const info={trip,stop:pattern.stops[stopped?i:j],nextStop:pattern.stops[j],eta:next,scheduledEta,
