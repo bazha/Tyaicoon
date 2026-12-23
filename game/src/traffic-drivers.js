@@ -30,6 +30,8 @@ export const CAR_FIELDS=11, TRANSIT_FIELDS=9;
 // about 1.6 MB for 1,800 cars (REPORT.md section 25).
 export const CHECKPOINT_CAR_BYTES=900;
 const standstill=1.6;
+const RING_ENTRY_M=6.5;              // shorter than this, the entry of a roundabout has no room for a car
+const RING_SHARE=1/2;                // how much of a roundabout the cars in it may take up
 const busYieldSetback=2.6;
 // A committed car that waits inside the junction keeps its way through claimed for this long. After that it claims only
 // the ground it stands on, or a full exit would close the junction to everybody.
@@ -387,6 +389,28 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       Math.max(base,Math.min(lane.length-length/2-.5,length/2+clearInset(lane)));
     return tracks ? insetOffTracks(tracks,lane,length,inset) : inset;
   }
+  // The lanes of the roundabout that `lane` belongs to, and the metres of one way round. Null when it is not closed.
+  // An entry too short for a car belongs to it: a car on it stands in the way of those that go round.
+  const roundabouts=new Map();
+  const isRingEntry=lane=>lane.junction!=='roundabout' && lane.length<RING_ENTRY_M && lane.next.length>0 &&
+    lane.next.every(({lane:next})=>next.junction==='roundabout');
+  function roundabout(lane){
+    if(roundabouts.has(lane))return roundabouts.get(lane);
+    if(lane.junction!=='roundabout')return isRingEntry(lane)?roundabout(lane.next[0].lane):null;
+    const from=new Map([[lane,null]]);
+    let closed=null;
+    for(const at of from.keys())for(const {lane:next} of at.next){
+      if(next===lane)closed??=at;
+      if(next.junction==='roundabout' && !from.has(next))from.set(next,at);
+    }
+    let metres=0;
+    for(let at=closed;at;at=from.get(at))metres+=at.length;
+    const ring=closed?{lanes:new Set(from.keys()),metres}:null;
+    if(ring)for(const l of from.keys())for(const entry of l.incoming??[])if(isRingEntry(entry))ring.lanes.add(entry);
+    if(ring)for(const l of ring.lanes)roundabouts.set(l,ring);
+    else roundabouts.set(lane,null);
+    return ring;
+  }
   function mappedStopInset(lane,length){
     // A short turning approach can end inside the through vehicle's
     // swept envelope even when its centre is behind the stop line.
@@ -625,6 +649,15 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     };
     const rows=ordered([...cars,...[...transit.rows(),...stationary].filter(row=>row.lane)]);
     priority?.update(t,transit.snapshot(),rows,step);
+    // A full roundabout locks: every car in it waits for the next one. Let a car in only while a place stays free.
+    const ringCars=lane=>[...roundabout(lane)?.lanes??[]].flatMap(l=>rows.get(l.id)??[]);
+    function ringRoom(c){
+      const ring=roundabout(c.next.lane);
+      if(!ring || ring.lanes.has(c.lane))return true;
+      const inside=ringCars(c.next.lane);
+      for(const b of cars)if(b!==c && b.committed && b.lane!==c.lane && ring.lanes.has(b.next?.lane) && !ring.lanes.has(b.lane))inside.push(b);
+      return !inside.length || inside.reduce((sum,b)=>sum+b.length+standstill,c.length+standstill)<=ring.metres*RING_SHARE;
+    }
     if(bubbleOn)for(const c of cars)if(c.holdsBus>=t-2)for(const o of rows.get(c.lane.id)??[])
       if(o!==c && o.m>c.m && o.history && !(o.holdsBus>=t-2))o.holdsBus=t;
     waits?.begin();
@@ -841,6 +874,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
               alternatives.set(c,{from:exitFrom.lane,move:alt});
             }
           }
+          if(!ringRoom(c)){refuse?.('no room in the roundabout',ringCars(c.next.lane).map(r=>r.busId??r.id),'room');continue;}
           if(c.next.lane.incoming.length>1 && !receivingSpace(c.next.lane,c.length+standstill,lane=>laneTail(lane,c.width))){refuse?.('no room on the exit',tailOf(c.next.lane,c.width),'room');continue;}
           const rival=approach.find(b=>b!==c && !b.committed && !b.lane.signalRoots && !intentStops.has(b) && (!net.lamp(b.lane,t) || net.lamp(b.lane,t)==='green') && movementsConflict(c,b) && hasPriority(b,c,net,t)), gap=!rival;
           const holding=c.holdsBus>=t-2, patience=holding || l.signalRoots?0:PATIENCE_S;
