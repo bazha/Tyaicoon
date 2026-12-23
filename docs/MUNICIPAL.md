@@ -170,4 +170,15 @@ Inspect `pier-market-wide.png`, `pier-market-portrait.png` and `pier-market-bann
 5. **Validate the release.** Re-run with a warm cache. Verify geometry and companion hashes, timetable and facts. Check the normal camera at ground level, across a seam and at a wide zoom. Compare memory, visible geometry, request counts and frame times. Review tile reports against the initial phone targets of 600,000 vertices and 30 MB of geometry per leaf. Test on hardware before treating that budget as accepted.
 6. **Keep the deployment explicit.** `package` covers the single-district manifest, tile pairs, traffic, transit, setbacks and local facts. A full city with extra binary layers needs those layers staged separately. Inspect the runtime network log and verify all assets before publication. A successful district build alone cannot certify citywide coverage.
 
+### Decorations and calendars of the districts
+
+Give each district its own [`decorations_file` and `calendar_file`](BUILD.md#festive-decorations). The city takes them from its `details`. The atlas build stops when the city profile names one of the two files itself.
+
+- The tile export writes one [calendar area](SCENES.md#calendar-areas) per district. Only its bounds and its file name are in the manifest, so a view costs the same whether the city has three such districts or sixty.
+- IDs only need to be unique inside a district.
+- Each site keeps its height above the ground when the export moves its district to the shared ground. A model stays rigid. Check a long string of bulbs in the 120 m beside a seam, where the ground of one district is blended into that of the other.
+- All districts need the `clock.timeZone` of the first one.
+- Where two districts overlap, put a group in one of them. The export stops when both put up the same models in the same places.
+- [ground_rebase](../harness/ground_rebase.py) refuses a city with calendar areas, because its decorations stand on the old ground. Build the city again instead.
+
 The repository deliberately excludes any particular city's source cache, municipal credentials, unique model catalogue, editorial archive and production releases. This means some commands require new city-specific configuration before they can run. The two example districts exercise the common path. Large municipal builds and provider-specific adapters need validation against the intended city.

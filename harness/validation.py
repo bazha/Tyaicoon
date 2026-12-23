@@ -102,11 +102,14 @@ def verify(directory, original=None):
 
 
 def verify_manifest(directory, data, original=None, *, check_facts=True, validated=False, receipts=None):
+    from . import calendar_areas
+
     for key in ("trafficNetwork", "liveTransit", "transitJunctions", "transitSetbacks"):
         if ref := data.get(key):
             checked_file(directory, ref["file"], ref.get("sha256"))
     for ref in decoration_references(data):
         checked_file(directory, ref["file"], ref["sha256"])
+    calendar_areas.check(directory, data)
     if "calendar" in data:
         from .calendar import compile_calendar
 
@@ -123,7 +126,9 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
         return
     if data.get("version") != 3 or not data.get("tiles"):
         raise ValueError("Expected a non-empty version 3 tile manifest")
-    if original is not None and data.get("calendar") != original.get("calendar"):
+    # A joined city keeps the calendar in its areas, which are checked above.
+    joined = "calendar_areas" in data
+    if original is not None and not joined and data.get("calendar") != original.get("calendar"):
         raise ValueError("Tile round trip changed calendar")
     if check_facts and data.get("facts"):
         from .district_facts import check_files

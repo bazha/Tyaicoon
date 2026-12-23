@@ -127,6 +127,9 @@ def build_from_sources(context, config, args):
     rows = AREA.run(context, state, args, store=store)
     scene = scene_of(state)
     directory = Path(args.output).resolve() / config["id"]
+    from .calendar import furnish
+
+    furnish(context, scene, directory)
     write_json(directory / "scene.json", scene)
     checksum = digest(directory / "scene.json")
     manifest = {

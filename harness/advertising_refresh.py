@@ -54,7 +54,8 @@ def merge_receipts(manifest, context):
 
 
 def update_sources(scene, refs):
-    merged = {ref["url"]: ref for ref in scene["sources"]}
+    # A decoration or a calendar may have a source without a URL.
+    merged = {ref.get("url") or json.dumps(ref, sort_keys=True): ref for ref in scene["sources"]}
     merged.update({ref["url"]: ref for ref in refs})
     scene["sources"] = list(merged.values())
 

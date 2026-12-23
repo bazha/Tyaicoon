@@ -15,6 +15,7 @@ Read the integer `version` from `scene.json` before reading any features. Versio
 | `traffic-network-*.json` | Directed lanes, movements, crossings, controllers and platform bindings |
 | `transit-*.json` | Scheduled trips, route geometry, calls, block ordinals and unmatched stops |
 | `decorations-*.json` | Models and places of one group of [festive decorations](BUILD.md#festive-decorations) |
+| `calendar-area-*.json` | Decorations and calendar of one district in a [city joined from districts](#calendar-areas) |
 
 Read companion paths relative to their manifest. When distributing output, keep the full set of referenced files with the source credits. You can omit local diagnostics. The CLI accepts trusted local profiles. Check paths, source rights and file sizes before importing an unfamiliar dataset.
 
@@ -100,6 +101,27 @@ The collection check covers `buildings`, `geography`, `vegetation`, `land_cover`
 A surface can supply `properties.level.profile` as ordered WGS 84 [longitude, latitude, absolute elevation in metres] points in the terrain datum. The nearest centreline segment sets the cross-section, with linear interpolation along it. Use a single reach per polygon and keep successive bends separated. Check both ends against adjacent water and sample the actual deck edges above the rendered mesh. Existing planes and terrain-relative surfaces still work.
 
 To retain a reviewed short road across a district clip, list its OSM way ID as a string in `atlas_join.whole_road_ways` and the exported feature in `atlas_join.replace_geography` on the owner. The way must intersect the district. Verify revision, access, endpoints and adjacent road ownership before applying this to a seam. Bridge spans have a separate `whole_bridge_ways` list.
+
+## Calendar areas
+
+A tiled city [joined from districts](MUNICIPAL.md#building-beyond-a-district) has no `decorations` or `calendar` in its manifest. It has `calendar_areas` instead, one short row for each district that has either, in the order of `details`. The key is missing when no district has any.
+
+```json
+"calendar_areas": [
+  {"id": "old-port", "bbox": [16.498, 55.299, 16.500, 55.301],
+   "file": "calendar-area-<first 16 digits of sha256>.json", "sha256": "<64 digits>", "bytes": 5120}
+]
+```
+
+`id` and `bbox` are those of the district. Read the file when the camera comes near the bounds. It holds:
+
+- `version` (`1`) and `id`, the same as in the row.
+- `decorations`, always present: the rows a single district has, each with a `bbox` in degrees around its sites and the whole of their models. The heights in the `decorations-*.json` files are metres above `terrain.datum_m` of the city.
+- `calendar`, optional, in the form a single district has. Its times are local to the `clock.timeZone` of the manifest.
+
+IDs are local to the area, so two districts can both have a `fair`. The full name of an entry, a show or a group is `<area id>/<local id>`. Sources stay in the `sources` of the manifest.
+
+The files of the groups are named only inside the area files. `deploy.scene_assets.calendar_area_files(folder, manifest)` checks all of them and returns their names. `./city verify`, `./city package` and `deploy/pack_scene.py` use it, so a missing or altered file stops each of them.
 
 ## Airfield network
 

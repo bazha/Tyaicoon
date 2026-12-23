@@ -9,7 +9,12 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from deploy.scene_assets import decoration_references, flight_day_reference, read_flight_day
+from deploy.scene_assets import (
+    calendar_area_files,
+    decoration_references,
+    flight_day_reference,
+    read_flight_day,
+)
 
 from .geography_osm import OSM_SOURCE
 from .preview import draw
@@ -18,7 +23,8 @@ from .tile_packs import pack_names
 from .validation import validate_scene, verify
 
 
-def runtime_files(manifest):
+def runtime_files(manifest, folder=None):
+    """The names of the files that a tiled scene needs at runtime. Those of calendar areas are named in files of `folder`."""
     # A packed leaf (harness/tile_packs.py) travels inside its pack, not as its own files.
     names = {tile[key] for tile in manifest["tiles"] if not tile.get("pack") for key in ("file", "props")}
     names |= pack_names(manifest)
@@ -33,6 +39,7 @@ def runtime_files(manifest):
                 raise ValueError(f"Unexpected companion filename: {name}")
             names.add(name)
     names |= {ref["file"] for ref in decoration_references(manifest)}
+    names |= calendar_area_files(folder, manifest)
     if ref := flight_day_reference(manifest):
         names.add(ref["file"])
     return names
@@ -103,7 +110,7 @@ def package(path, out, *, engine=False, facts=None):
         from .validation import verify_manifest
 
         verify_manifest(path.parent, manifest, check_facts=False)
-    names = runtime_files(manifest)
+    names = runtime_files(manifest, path.parent)
     read_flight_day(path.parent, manifest)
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as temp:

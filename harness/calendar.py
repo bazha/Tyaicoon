@@ -11,7 +11,7 @@ import re
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from .decorations import _ID, credit, fields, number, source_of, window
+from .decorations import _ID, credit, decorate, fields, number, source_of, window
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KINDS = ("stands", "lit", "open", "performs")      # each is also the key of an entry that names a rule of this kind
@@ -305,3 +305,12 @@ def schedule(context, scene):
         credit(scene, record.get("source"))
     if calendar["entries"]:
         scene["calendar"] = calendar
+
+
+def furnish(context, scene, directory):
+    """Everything a district puts up or holds on some days: its decorations, then the calendar, which may name their groups.
+    Every district build calls this before it writes the scene."""
+    if context.config.get("decorations_file"):
+        decorate(context, scene, directory)
+    if context.config.get("calendar_file"):
+        schedule(context, scene)

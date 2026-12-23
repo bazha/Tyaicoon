@@ -10,9 +10,14 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 if __package__:
-    from .scene_assets import decoration_references, flight_day_reference, read_flight_day
+    from .scene_assets import (
+        calendar_area_files,
+        decoration_references,
+        flight_day_reference,
+        read_flight_day,
+    )
 else:
-    from scene_assets import decoration_references, flight_day_reference, read_flight_day
+    from scene_assets import calendar_area_files, decoration_references, flight_day_reference, read_flight_day
 
 LIMIT = 25 * 1024**2  # Cloudflare asset size limit
 
@@ -72,6 +77,7 @@ def pack_scene(source, target, *, transit_crossings=None, transit_bays=None, tra
         if scene.get(key):
             names.add(scene[key]["file"])
     names |= {ref["file"] for ref in decoration_references(scene)}
+    names |= calendar_area_files(source, scene)
     if any(Path(name).name != name or (source / name).is_symlink() for name in names):
         raise ValueError("Invalid or linked scene asset")
     if scene.get("transitJunctions"):

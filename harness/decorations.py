@@ -122,14 +122,20 @@ def hang(a, b, sag_m, every_m):
     ]
 
 
+def relief(scene):
+    """The measured ground of a district above its own datum. Flat without a terrain."""
+    terrain = scene.get("terrain") or {}
+    heights = terrain.get("elevations") or []
+    datum = next((z for z in heights if z is not None and math.isfinite(z)), 0)
+    return lambda lon, lat: elevation(terrain, datum, lon, lat) if heights else 0
+
+
 def ground_of(scene):
     """The height in the scene of a place in its area: the measured ground, or the paving of a square."""
     from shapely.geometry import Point, shape
 
     west, south, east, north = scene["bbox"]
-    terrain = scene.get("terrain") or {}
-    heights = terrain.get("elevations") or []
-    datum = next((z for z in heights if z is not None and math.isfinite(z)), 0)
+    measured = relief(scene)
     squares = [shape(f["geometry"]) for f in scene["geography"]["features"] if f["properties"].get("kind") == "plaza" and f.get("geometry")]
 
     def ground(at, where):
@@ -137,7 +143,7 @@ def ground_of(scene):
         if not (west <= lon <= east and south <= lat <= north):
             raise ValueError(f"{where} is outside the area: {lon}, {lat}")
         paved = any(s.covers(Point(lon, lat)) for s in squares)
-        return lon, lat, (elevation(terrain, datum, lon, lat) if heights else 0) + (SQUARE_M if paved else 0)
+        return lon, lat, measured(lon, lat) + (SQUARE_M if paved else 0)
 
     return ground
 

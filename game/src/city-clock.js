@@ -239,6 +239,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       paint();
     },
     goLive,
+    // The same instant again, paused or not: what the calendar covers has changed (calendar-areas.js), and with it the next boundary.
+    refresh: paint,
     get railReplay() { return datedReplay; },
     get live() { return live; },
     // For the time control (hud/time-of-day.js): the local time, and the sun of the shown day by local minute.

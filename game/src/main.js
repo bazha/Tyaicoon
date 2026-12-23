@@ -73,7 +73,7 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
-import {createCityCalendar} from './city-calendar.js';
+import {createCalendarAreas} from './calendar-areas.js';
 import {createDecorations} from './decorations.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
@@ -1191,19 +1191,21 @@ async function loadViewer(data, baseUrl) {
   }
   streaming.onVisualChange(render);
   // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
-  const calendarWith = calendar => createCityCalendar({calendar, decorations: data.decorations, formatter: firstLight.formatter});
-  let calendar = null;
-  if (firstLight && (data.calendar || data.decorations?.length)) {
-    try { calendar = calendarWith(data.calendar); }
-    catch (error) {
-      console.warn('City calendar unavailable', error);
-      calendar = calendarWith(null);
-    }
-  }
+  // A city joined from districts has a file for each, loaded while the camera is near (calendar-areas.js).
+  const calendarAreas = data.calendar_areas ?? [], dressed = Boolean(data.decorations?.length || calendarAreas.length);
+  const calendar = firstLight && (data.calendar || dressed) ? createCalendarAreas({areas: calendarAreas,
+    inline: data.calendar || data.decorations?.length ? {calendar: data.calendar, decorations: data.decorations} : null,
+    baseUrl, formatter: firstLight.formatter, project: streaming.sceneFrame.project, reach: profile.decorationMetres, keep: profile.calendarAreas,
+    onChange: () => { decorations?.setGroups(calendar.groups()); clock?.refresh(); }}) : null;
   // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
-  const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
-    project: streaming.sceneFrame.project, calendar, changed: () => { cascades.invalidate('all'); render(); }}) : null;
+  const decorations = dressed ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
+    project: streaming.sceneFrame.project, calendar, reach: profile.decorationMetres, limit: profile.decorationGroups,
+    changed: () => { cascades.invalidate('all'); render(); }}) : null;
   const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
+  const followCalendar = () => {
+    decorations?.update(camera.position);   // first: the groups of a district that comes into reach are measured from here
+    calendar?.update(camera.position);
+  };
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
@@ -1273,6 +1275,8 @@ async function loadViewer(data, baseUrl) {
     operatingTraffic?.dispose?.();
     base?.stopWorker();
     nearGround?.stopWorkers();
+    decorations?.dispose();
+    calendar?.dispose();
     releasePickBVH();
     streaming.builder.dispose();
     streaming.manager.dispose();
@@ -1513,6 +1517,7 @@ async function loadViewer(data, baseUrl) {
       } else streaming.frame(camera, controls.target, loadRadius(), surveyMode ? null : controls.flightGoal());
       base?.frame(camera, camera.position.distanceTo(controls.target), {target: controls.target});
       nearGround?.update(camera.position);
+      followCalendar();
       massing?.frame(camera, controls.target);
       introRun?.frame();
       sky?.update(scene.background, sunVector);
@@ -2833,6 +2838,11 @@ async function loadViewer(data, baseUrl) {
   await waterInstalled;
   loadStep('Loading advertising');
   await streaming.advertising.ready();
+  if (calendarAreas.length) {
+    loadStep('Loading the city calendar');
+    followCalendar();
+    await calendar?.settled();
+  }
   loadStep('Compiling shaders');
   await firstCompile;
   // Tree impostors (docs/MUNICIPAL.md): their GPU bake finishes before ready; screenshots
@@ -2912,8 +2922,10 @@ async function loadViewer(data, baseUrl) {
     // Decorations of some days of the year: which groups are loaded, visible and lit, and their draw calls (decorations.js).
     decorations: () => decorations?.stats() ?? [],
     // The city calendar at the instant shown: presence, light, opening and running shows of every entry (city-calendar.js).
+    // In a city joined from districts only of those in reach, with `counts`: none of them may grow with the city but `index`.
     calendar: () => calendar && clock ? {instant: clock.instant, date: clock.date(), time: clock.time(), lamps: clock.lamps,
-      nextChange: calendar.nextChange(clock.instant), entries: calendar.snapshot(clock.instant, clock.lamps)} : null,
+      nextChange: calendar.nextChange(clock.instant), entries: calendar.snapshot(clock.instant, clock.lamps),
+      ...(calendarAreas.length && {counts: {...calendar.stats(), decorations: decorations?.totals() ?? null}})} : null,
     loadSteps: () => loadSteps.map(entry => ({...entry})),
     // Where a stop's marker belongs on the screen (CSS px, page coordinates): over its own shelter or sign, whatever stands in front of it.
     stopAnchor: id => {

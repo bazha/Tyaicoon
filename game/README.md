@@ -191,6 +191,27 @@ The clock sends the event on every paint, boundaries included. Between paints on
 
 In the browser console `window.__viewer.camera.calendar()` returns the instant, the lamp power, the next change and the state of every entry. `light` is an entry's power at that lamp power. `status` is how well the entry is known (such as `Observed` or `Estimated`), or null, and `statuses` has the same for each of its rules that says so, as in `{open: 'Estimated'}`. They change nothing in the state. `decorations()` beside it reports what is loaded and drawn.
 
+### A city of many districts
+
+A city joined from districts has no `calendar` or `decorations` in its manifest. It has `calendar_areas`, a short index with the id, the box and the file of each district. [calendar-areas.js](src/calendar-areas.js) reads it and answers the same questions as one calendar, and the viewer uses it for every scene. A scene of one district keeps its inline blocks, which are always in reach.
+
+- A district is in reach while the camera is within `decorationMetres` of its box, the height of the camera included. It leaves at 1.25 times that. The distances are worked out again after the camera has moved 50 m.
+- The file of a district is fetched when it comes into reach. Only districts in reach are evaluated, and `nextChange` is the earliest of theirs. When one arrives or leaves, `clock.refresh()` paints the instant again, also while the clock is paused.
+- The file of a group is fetched when the group stands and its own box is in reach. Its geometry is freed when the camera leaves. At most `decorationGroups` groups exist at once, the nearest first. Decorations farther away are not drawn.
+- The calendars of the `calendarAreas` districts used last stay parsed, so coming back does not fetch them again.
+- Entries, shows and groups are named `<area>/<local id>`, such as `old-port/stall`. The names of sites stay as they are: `atSite(site, instant)` answers from every loaded district and `atSite(site, instant, 'old-port')` from one.
+- `at` gives null for an entry of a district that is not loaded or not in reach. A venue in such a city has to expect that and read again on `city-time-change`.
+
+| [Device profile](src/device-profile.js) | high | low | minimal |
+| --- | --- | --- | --- |
+| `decorationMetres` | 3000 | 1500 | 1000 |
+| `decorationGroups` | 48 | 16 | 8 |
+| `calendarAreas` | 12 | 6 | 4 |
+
+These values are first guesses and have not been measured on a phone.
+
+In such a city `window.__viewer.camera.calendar()` lists the entries of the districts in reach and adds `counts`: the districts in the index, in reach, loaded, kept out of reach and loading, the district files fetched, and under `decorations` the groups listed and present, their fetches, materials and draw calls. For the same view only `index` may grow with the number of districts. The fetch counts add up over the visit.
+
 ## Traffic and public transport
 
 A district with `traffic: true` supplies the lane network. To run cars, add an area `clock` and `road_traffic_file`. The [harbor profile](../examples/harbor/area.json) connects three inputs.

@@ -33,6 +33,8 @@ def transfer(origin, donor, out, origin_archive=None):
         raise ValueError("Output staging directory must not exist")
     original = json.loads((origin / "scene.json").read_text())
     incoming = json.loads((donor / "scene.json").read_text())
+    if original.get("calendar_areas"):
+        raise ValueError("The heights of the decorations in calendar_areas belong to the old ground. Build the city again instead")
     archive_hash = None
     if origin_archive:
         with zipfile.ZipFile(origin_archive) as archive:

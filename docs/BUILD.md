@@ -662,7 +662,7 @@ Trees, garlands and other things that a place puts up for some days of the year 
 
 The build refuses unknown keys, days that are not in the calendar and places outside the area. It writes one small `decorations-*.json` per group. The game asks for that file on the first day shown that belongs to the group, and never outside its days. By day the objects stand unlit. They light up with the street lamps, and the lamp switch turns them off too. The date of the city clock decides, so `season=` changes the leaves and the snow and leaves the decorations alone. A visible group costs one draw by day and at most three at night.
 
-This works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read the setting yet.
+A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the decorations of all of them. Name the file in the profile of each district, not in that of the city. There the game loads only the groups near the camera, within a distance that depends on the device, so decorations farther away are not drawn. In a district opened on its own they are drawn at any distance.
 
 ### City calendar
 
@@ -712,7 +712,7 @@ The calendar travels inside `scene.json` and holds no geometry. Only the instant
 
 [Lantern Fairground](../examples/fairground/calendar.json) is a small fictional example. Its stalls stay from 1 December 2026 to 6 January 2027, with a garland until 23:00, short hours on 24 December and a day off on the 25th. The hall has a projection over New Year and a lantern show on the Saturdays from 1 December to 6 January and on 13 December, every year. All of it is marked `Synthetic`. Four lanterns beside them come back every winter. Run `./city play fairground`, open the game with `?date=2026-12-24&time=22:59`, then with `time=23:00`: the garland goes out and the lanterns stay lit. The shows exist only as a schedule, so nothing is drawn on the hall.
 
-Like the decorations, the calendar works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read `calendar_file` yet. The whole calendar is part of the scene file, so keep it to the entries a visitor can meet.
+A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the calendars of all of them, each named as `calendar_file` in the profile of its district. Two districts may use the same IDs. In a district opened on its own the whole calendar is part of the scene file, so keep it to the entries a visitor can meet.
 
 ## Check open water
 
