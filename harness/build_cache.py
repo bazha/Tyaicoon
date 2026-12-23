@@ -152,6 +152,14 @@ def function_key(function, engine):
 
 
 def _function_key(function, engine, around):
+    if key := _own_key(function):
+        return key
+    module, name = getattr(function, "__module__", None) or "", getattr(function, "__qualname__", None)
+    return fingerprint([module, name, engine, source_key(around) if around else None])
+
+
+def _own_key(function):
+    """Key of a function of the engine by the code within its reach, None if that is not certain."""
     module, name = getattr(function, "__module__", None) or "", getattr(function, "__qualname__", None)
     package, _, stem = module.rpartition(".")
     if (
@@ -162,7 +170,16 @@ def _function_key(function, engine, around):
         and (key := reach_key((stem, "landmark_model")))
     ):
         return fingerprint([name, key])
-    return fingerprint([module, name, engine, source_key(around) if around else None])
+    return None
+
+
+@functools.cache
+def portable(function):
+    """Whether another process finds this function by its name and makes the same of the same arguments."""
+    try:
+        return _own_key(function) is not None
+    except (OSError, SyntaxError, ValueError):  # perhaps a file that is half written
+        return False
 
 
 def save(path, key, value):
@@ -194,18 +211,28 @@ def matches(path, checksum):
 def cached(root, function, inputs, compute):
     """`compute()`, or what an earlier build made with the same function from the same inputs. `root` is None without a
     cache. A function whose files changed before its key was known is neither looked up nor stored."""
+    receipt = find(root, function, inputs)
+    if receipt and (result := load(*receipt)) is not None:
+        return result
+    result = compute()
+    store(receipt, function, result)
+    return result
+
+
+def find(root, function, inputs):
+    """(path, key) of the receipt for a result, None if it is not to be cached."""
     if not root:
-        return compute()
+        return None
     try:
         key = fingerprint([function_key(function, root.name), inputs])
     except EngineEdited:
-        return compute()
-    path = root.parent / "models" / key
-    if (result := load(path, key)) is None:
-        result = compute()
-        if not ((around := _beside(function)) and engine_edited(around)):
-            save(path, key, result)
-    return result
+        return None
+    return root.parent / "models" / key, key
+
+
+def store(receipt, function, result):
+    if receipt and not ((around := _beside(function)) and engine_edited(around)):
+        save(*receipt, result)
 
 
 # The paths this module writes below the folder of the receipts, and those of the versions that kept the models of each

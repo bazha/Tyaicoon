@@ -37,7 +37,13 @@ def compile_architecture(context, buildings, geography):
     """Resolve recipes against stable geographic IDs before the game loads."""
     if not (context.config.get("architecture_file") or context.config.get("architecture_imports")):
         return []
-    from .build_cache import cached
+    from .model_workers import ModelWorkers
+
+    with ModelWorkers(context) as workers:
+        return _compile(context, buildings, geography, workers)
+
+
+def _compile(context, buildings, geography, workers):
     from .city_defaults import DECK_RECIPES, FIT_DECK, LANDMARKS
     from .landmark_community_pitch import community_football_pitch
     from .landmark_facades import diagonal_office, panel_hotel
@@ -181,18 +187,17 @@ def compile_architecture(context, buildings, geography):
 
         # Cache only the pure recipe. Path/deck edits run in catalogue order even on hits.
         recipe = recipes[spec["recipe"]]
-        root = getattr(context, "build_cache", None)
-        parts = cached(root, recipe, [spec, feature, frame], lambda: draw(recipe, frame))
         result.append(
             dict(
                 target=target,
                 origin=[round(lon, 10), round(lat, 10)],
                 name=spec.get("name") or feature["properties"].get("name"),
-                parts=parts,
+                parts=None,
                 evidence=spec["evidence"],
                 sources=spec["sources"],
             )
         )
+        workers.put(result[-1], recipe, [spec, feature, frame], draw, recipe, frame)
         if anchor := spec.get("ground_anchor"):
             result[-1]["ground_anchor"] = dict(
                 location=anchor["location"], offset_m=_number(anchor["offset_m"])
