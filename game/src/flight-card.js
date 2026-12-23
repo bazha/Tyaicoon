@@ -56,7 +56,8 @@ export function flightCard({lines,details,follow=null,onClose=()=>{},parent=docu
     }
     paintFollow();
   }
-  more.ontoggle=()=>{ if(more.open) facts.replaceChildren(...details().map(line=>{ const p=document.createElement('p'); p.textContent=line; return p; })); };
+  // The toggle event comes a moment later, when the card may be gone.
+  more.ontoggle=()=>{ if(more.open && !closed) facts.replaceChildren(...details().map(line=>{ const p=document.createElement('p'); p.textContent=line; return p; })); };
   follows.onclick=()=>{ follow.active() ? follow.stop() : follow.start(); paintFollow(); };
   close.onclick=shut;
   refresh();

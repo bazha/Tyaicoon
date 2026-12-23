@@ -68,7 +68,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     active:()=>view.follow.following===selected && selected!==null,
     start() {
       const a=selected;
-      view.follow.follow({id:a,distance:125,polar:1.12,label:lines()?.who.split(' · ')[0] ?? 'aircraft',
+      view.follow.follow({id:a,ended:()=>card?.refresh(),distance:125,polar:1.12,label:lines()?.who.split(' · ')[0] ?? 'aircraft',
         // Off the edge of the city there is nothing under the aircraft: the camera stays behind.
         // On a phone the card covers the lower part of the screen, so the aircraft rides above the middle.
         anchor:out=>inside(a) ? out.set(pose.x,pose.y+(innerWidth<=620 ? -20 : 3),pose.z) : null});

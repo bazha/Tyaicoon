@@ -100,11 +100,12 @@ test('the ride follows an aircraft and lets go when it cannot',async()=>{
       async flyTo(to) { this.last=to; this.target.copy(to.target); return true; }};
     const ride=createRide({button,controls,camera:{position:new Vector3(0,50,50)},getTransit:()=>null,reducedMotion:true,onStart() {}});
     const id={}; let x=0;
-    await ride.follow({id,label:'Test Air',distance:125,polar:1.1,anchor:out=>x==null?null:out.set(x,0,0)});
+    let ended=0;
+    await ride.follow({id,ended:()=>ended++,label:'Test Air',distance:125,polar:1.1,anchor:out=>x==null?null:out.set(x,0,0)});
     assert.equal(ride.following,id);
     assert.deepEqual([button.hidden,button.textContent,controls.last.distance],[false,'Stop following · Test Air',125]);
     x=10; ride.frame(16); assert.equal(controls.target.x,10);
     x=null; ride.frame(32);
-    assert.equal(ride.following,null); assert.equal(button.hidden,true);
+    assert.equal(ride.following,null); assert.equal(ended,1); assert.equal(button.hidden,true);
   } finally { globalThis.window=saved; }
 });

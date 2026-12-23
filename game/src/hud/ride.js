@@ -26,7 +26,7 @@ export function nearbyTransit(bodies, camera, pointer, width, height, padding) {
 }
 
 // Lock to the trip, never to the reusable render mesh or the route number. follow(subject) keeps the camera on anything else that
-// moves (an aircraft): {id, label, anchor(out): its point now or null once it cannot be followed, distance, polar}.
+// moves (an aircraft): {id, label, anchor(out): its point now or null once it cannot be followed, distance, polar, ended()}.
 export function createRide({button, controls, camera, getTransit, reducedMotion, onStart}) {
   let trip = null, subject = null, route = '', following = false, approaching = false, token = 0, last;
   const point = new Vector3(), shift = new Vector3();
@@ -50,7 +50,9 @@ export function createRide({button, controls, camera, getTransit, reducedMotion,
     if (approaching) controls.cancelMotion();
     approaching = false;
     paint();
+    const ended = subject?.ended;
     subject = null;
+    ended?.();
   }
   function select(id) {
     stop();
