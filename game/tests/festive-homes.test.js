@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {appendOrdinaryBuilding} from '../src/building-fabric.js';
 import {createDecorations} from '../src/decorations.js';
+import {PROFILES} from '../src/device-profile.js';
 import {footprintShape} from '../src/footprint-shape.js';
 
 const homes = {version: 1, status: 'Synthetic', cell_m: 1000, palettes: [['#ffd08a', '#ffd08a', '#ffd08a', '#ffd08a']]};
@@ -41,6 +42,34 @@ test('squares near the camera are asked for once, in season only, and given back
   await decorations.setDate('2026-12-26');
   await go(5000);
   assert.deepEqual([asked.length, drawn()], [3, [1]]);
+});
+
+test('lights that arrive ask for a frame, only a group with bodies asks for new shadows', async () => {
+  const calls = [], body = {star: {tubes: [{color: '#ffffff', radius: .1, glow: 0, path: [0, 0, 0, 0, 0, 2]}]}};
+  const count = () => ['changed', 'drawn'].map(name => calls.filter(call => call === name).length);
+  const heard = {changed: () => calls.push('changed'), drawn: () => calls.push('drawn')};
+  const {decorations, go} = town(heard);
+  decorations.setLamps(1);
+  await decorations.setDate('2026-12-24');
+  assert.deepEqual(count(), [0, 1]);            // the group itself, with nothing but homes
+  await go(0);
+  await go(5000);
+  assert.deepEqual(count(), [0, 3]);
+  await decorations.setDate('2027-02-01');
+  assert.deepEqual(count(), [0, 4]);
+  calls.length = 0;
+  const solid = town({...heard, answer: (file, answer) => file.includes('decorations-1')
+    ? {ok: true, json: async () => ({version: 1, models: body, sites: [['star', 0, 0, 0, 0]], homes})} : answer(file)});
+  await solid.decorations.setDate('2026-12-24');
+  await solid.go(0);
+  assert.deepEqual(count(), [1, 1]);
+  await solid.decorations.setDate('2027-02-01');
+  assert.deepEqual(count(), [2, 1]);
+});
+
+test('every profile has its own reach, shorter on a phone', () => {
+  const [high, low, minimal] = ['high', 'low', 'minimal'].map(name => PROFILES[name].festiveHomeMetres);
+  assert.ok(high > low && low > minimal && minimal > 0);
 });
 
 test('by day, from high above and on a phone only what can be seen is loaded', async () => {

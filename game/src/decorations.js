@@ -165,12 +165,12 @@ const poolMaterial = uniforms => new THREE.ShaderMaterial({
     }`,
 });
 
-// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group that appears or goes: a frame and the shadows
-// have to be drawn again. `reach`: how far away, in metres, lights on homes are drawn (festive-homes.js).
-export function createDecorations({groups, baseUrl, parent, project, changed = () => {}, load = fetchNamed, reach = 2000,
-  wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
+// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group with bodies that appears or goes: a frame and
+// the shadows have to be drawn again. `drawn` hears of lights alone, which cast no shadow: a frame is enough. `reach`: how far away, in metres, lights on homes are drawn (festive-homes.js).
+export function createDecorations({groups, baseUrl, parent, project, changed = () => {}, drawn = () => {}, load = fetchNamed,
+  reach = 2000, wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
   const uniforms = {viewportHeight: {value: 1000}, power: {value: 0}}, size = new THREE.Vector2();
-  const rows = groups.map(entry => ({entry, object: null, lights: [], homes: null, loading: false}));
+  const rows = groups.map(entry => ({entry, object: null, solid: false, lights: [], homes: null, loading: false}));
   const eye = new THREE.Vector3(NaN, NaN, NaN);      // not known before the first frame
   let day = null, materials = null;
 
@@ -205,6 +205,7 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
       object.add(mesh);
       return mesh;
     };
+    row.solid = Boolean(body);
     if (body) {
       const mesh = add(new THREE.Mesh(body, materials.body));
       mesh.castShadow = mesh.receiveShadow = true;
@@ -217,7 +218,7 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
     }
     row.lights.forEach((mesh, i) => { mesh.renderOrder = 3 + i; });
     if (content.homes) {
-      row.homes = createFestiveHomes({homes: content.homes, parts: row.entry.parts, parent: object, project, uniforms, measure, changed,
+      row.homes = createFestiveHomes({homes: content.homes, parts: row.entry.parts, parent: object, project, uniforms, measure, drawn,
         reach, read: file => read(row.entry, file)});
     }
     return object;
@@ -240,16 +241,20 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
   }
 
   function show() {
-    let turned = false;
-    for (const {entry, object, lights, homes} of rows) {
+    let turned = false, bodies = false;
+    for (const {entry, object, solid, lights, homes} of rows) {
       if (!object) continue;
       const stands = standsOn(day, entry);
-      turned ||= object.visible !== stands;
+      if (object.visible !== stands) {
+        turned = true;
+        bodies ||= solid;
+      }
       object.visible = stands;
       for (const mesh of lights) mesh.visible = uniforms.power.value > 0;
       if (stands) homes?.follow(eye);
     }
-    if (turned) changed();
+    if (bodies) changed();
+    else if (turned) drawn();
   }
 
   return {

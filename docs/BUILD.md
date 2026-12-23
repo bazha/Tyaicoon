@@ -687,7 +687,7 @@ A group may have `homes`: strings of lights along the roofs of ordinary homes, w
 - `without` lists the ids of buildings to leave out. The build stops if one is no longer there, so that a changed id does not bring the lights back. A building with a new id gets a new choice.
 - Only buildings with the use `residential` and a pitched roof take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone.
 
-The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws each at once.
+The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws each at once. How near is `festiveHomeMetres` of the device profile (`device-profile.js`): 2,000 m on `high`, 900 m on `low` and 600 m on `minimal`.
 
 ## Check open water
 

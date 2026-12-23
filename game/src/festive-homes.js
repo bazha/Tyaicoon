@@ -80,7 +80,7 @@ export function stringGeometry({version, strings}) {
 
 // `homes`: what the group's file says of them. `parts`: the manifest's files, each {file, at}. `read(file)` gives its content, or
 // null once the season is over. The squares are drawn as children of `parent`.
-export function createFestiveHomes({homes, parts = [], parent, project, read, uniforms, measure, changed, reach}) {
+export function createFestiveHomes({homes, parts = [], parent, project, read, uniforms, measure, drawn, reach}) {
   if (homes.version !== 1) throw new Error('Unknown version of the lights on homes');
   // The shader writes display values, as the bulbs of decorations.js do.
   const colors = homes.palettes.flat().map(tint => new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace));
@@ -103,7 +103,7 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
       mesh.onBeforeRender = measure;
       parent.add(mesh);
       state = 'ready';
-      changed();
+      drawn();                                  // no shadow changes: the lights cast none
     } catch (error) {
       state = 'failed';                         // asked for again on the next date shown
       console.warn('Lights on homes unavailable', error);
