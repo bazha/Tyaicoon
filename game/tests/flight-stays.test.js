@@ -194,6 +194,14 @@ test('giving way moves both flights of an aircraft that has not come yet and not
   assert.deepEqual([row('QB1').stand.id, row('QB2').stand.id], [to, to]);
 });
 
+test('an arrival leaves before a departure of two days later takes its stand early', () => {
+  const stand = airport.stands[0].id;
+  const flights = [{...flight(0, 1000, 'arrival', 'QA1', 'RYR'), stand}, {...flight(2, 600, 'departure', 'QB1', 'BTI', 'BCS3'), stand}];
+  const s = compile(flights, dates[1]), arrival = s.aircraft.find(a => a.offset === -DAY).trip, departure = s.aircraft.find(a => a.offset === DAY).trip;
+  assert.ok(departure.start < 0, 'it may come on the evening before');
+  assert.ok(arrival.end - DAY <= departure.start + DAY);
+});
+
 // Every pair of aircraft that stands at the same time, by the drawn outlines and not by the planner's own rule.
 const touching = s => {
   const bad = [];

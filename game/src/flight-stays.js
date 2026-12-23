@@ -141,8 +141,8 @@ export function spreadLone(plan, field, cfg) {
 // not depend on which days were compiled with it.
 export function parkLone(days, loops = false) {
   const lone = days.map(({trips}) => trips.filter(t => t.m?.stand && t.m.occupancy && !t.m.overflow && t.parked && t.m.pair === null && !t.m.visit));
-  // What holds a stand, on the clock of day i. `soft` adds the longer times of the departures, once they are known.
-  const around = (i, soft) => [-1, 0, 1].flatMap(by => {
+  // What holds a stand, on the clock of day i, as far as an arrival may stay. `soft` adds the longer times of the departures, once they are known.
+  const around = (i, soft) => [-2, -1, 0, 1, 2].flatMap(by => {
     const j = loops ? i : i + by;
     return (days[j]?.plan.movements ?? []).filter(m => m.stand && m.occupancy).map(m => {
       const span = soft && m.stay ? m.stay : m.occupancy;
