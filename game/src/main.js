@@ -1222,16 +1222,31 @@ async function loadViewer(data, baseUrl) {
   let fleetPreview, scheduled, displayBodies=[];
   // Aircraft and paint are optional. A scene without a timetable requests no flight modules.
   let flights=null,flightError=null,journey=null;
+  // One quiet line about the next arrival or departure at the airport or station in view (next-event.js). Nothing is loaded
+  // or run for a city with neither.
+  let nextEvents=null;
+  const airportView = !surveyMode && params.get('hud') !== '0';
+  async function addPlace(place) {
+    if(!place || !clock || !airportView) return;
+    const [{createNextEventLine}]=await Promise.all([import('./next-event.js'),import('./flight-card.css')]);
+    if(discarded) return;
+    (nextEvents??=createNextEventLine({clock,camera,controls,parent:element('hud')})).add(place);
+  }
+  addPlace(rail?.place);
   function disableFlights(error) {
     flightError=String(error?.message??error);
     console.warn('Flight layer unavailable:',flightError);
+    nextEvents?.remove(flights?.ui.place);
     flights?.dispose();
     flights=null;
   }
   if (clock && data.flight_day && data.airfield_network) {
     import('./flight-entry.js').then(async ({loadFlightLayer})=>{
       const layer=await loadFlightLayer({scene,block:data.flight_day,baseUrl,airfields:data.airfield_network,
-        clock,redraw:render,showBoard:!surveyMode && params.get('hud')!=='0',
+        clock,redraw:render,
+        view:airportView ? {controls,follow:ride,parent:element('hud'),
+          inside:(x,z)=>{ const b=experience.bounds; return x>=b.minX && x<=b.maxX && z>=b.minZ && z<=b.maxZ; }} : null,
+        terminal:airport=>{ const at=citySettings.airportArrivals?.[airport]?.lookAt; return Array.isArray(at) ? model.project(at) : null; },
         boardUrl:import.meta.env?.VITE_FLIGHT_BOARD_URL,boardAirport:import.meta.env?.VITE_FLIGHT_BOARD_AIRPORT,
         boardSource:import.meta.env?.VITE_FLIGHT_BOARD_SOURCE,
         frame:streaming.sceneFrame,datum:data.terrain?.datum_m,elevation:model.elevation,profile,date:clock.serviceDate(),
@@ -1239,6 +1254,8 @@ async function loadViewer(data, baseUrl) {
         serviceTable:data.airfield_objects?.service??null,objects:streaming.airfieldObjects});
       if(discarded) { layer.dispose(); return; }
       flights=layer;
+      layer.ui.setTravel(()=>journey?.offer(layer.airport)??null);
+      addPlace(layer.ui.place);
       render();
     }).catch(disableFlights);
   }
@@ -1258,6 +1275,8 @@ async function loadViewer(data, baseUrl) {
     railCorridor?.dispose();
     levelCrossings?.dispose();
     journey?.dispose();
+    nextEvents?.dispose();
+    nextEvents=null;
     flights?.dispose();
     operatingTraffic?.dispose?.();
     base?.stopWorker();
@@ -1454,6 +1473,7 @@ async function loadViewer(data, baseUrl) {
     refreshMoving(time);
     perf?.tick(time);
     journey?.paint(time,sunVector.y<0);
+    nextEvents?.frame(time);
     controls.update();
     const movingView = cameraMoved && !perfFlags.shots && !yard;
     if (measureMotion) motion.frame(time, cameraMoved && !document.hidden && !introRun?.active());
@@ -2255,6 +2275,11 @@ async function loadViewer(data, baseUrl) {
     }
     // Empty space: the ground, something unnamed, nothing at all.
     if (!chosen || chosen.ground || !chosen.type) {
+      if (flights) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const point = controls.groundAt(rect.left + (1 + position.x) * rect.width / 2, rect.top + (1 - position.y) * rect.height / 2);
+        if (point && !point.clamped && flights.ui.pickField(point.x, point.z)) { if (selectedFeature) selectMesh(null); return; }
+      }
       if (journey?.pick(position,renderer.domElement)) return;
       if (selectedFeature) selectMesh(null);
       return;
@@ -2271,6 +2296,7 @@ async function loadViewer(data, baseUrl) {
       }
     }
     selectCandidate(chosen);
+    if (flights && chosen.type === 'building') flights.ui.pickTerminal(chosen.hit.point.x, chosen.hit.point.z, chosen.feature?.properties);
     goalsApi?.complete('select');
   }
   function selectCandidate(chosen, returnCard) {
@@ -2648,7 +2674,8 @@ async function loadViewer(data, baseUrl) {
   if (travel) Promise.all([travel,firstPlayable]).then(([setup])=>{
     if (!setup || discarded) return;
     journey=setup.install({scene,camera,controls,frame:streaming.sceneFrame,model,
-      select:()=>selectMesh(null),reducedMotion,redraw:render});
+      select:()=>{ selectMesh(null); flights?.ui.close(); },reducedMotion,redraw:render,
+      scheduled:airport=>airportView && flights?.airport===airport});
     journey.arrive();
     render();
   }).catch(error=>console.warn('Airport unavailable',error)).finally(revealCity);
