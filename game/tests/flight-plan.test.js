@@ -73,8 +73,8 @@ test('weekly schedules use selected weekday and estimate missing aircraft', () =
 
 test('unknown airline and mismatched aircraft cannot share a turn', () => {
   const s = schedule([
-    flight(0, 'arrival', { airline: null, other_position: null }),
-    flight(60, 'departure', { airline: null }),
+    flight(0, 'arrival', { airline: null, flight_number: null, other_position: null }),
+    flight(60, 'departure', { airline: null, flight_number: null }),
     flight(120, 'arrival'), flight(180, 'departure', { type: 'E190' })
   ]);
   const p = planFlightDay(s, field());
@@ -261,6 +261,34 @@ test('keeps one occurrence of a service on its selected weekday', () => {
   assert.ok(p.issues.some(i=>i.kind==='duplicate service'));
   assert.equal(checkFlightDay(s,p),true);
   assert.throws(()=>checkFlightDay(s,{...p,duplicates:[]}),/Duplicate service exclusions/);
+});
+
+test('a flight number names the carrier when the timetable does not', () => {
+  const day = (...pairs) => planFlightDay(schedule(pairs.flatMap(([a, d, more = {}], i) => [
+    flight(480 + i * 100, 'arrival', {airline: null, flight_number: a, ...more}),
+    flight(540 + i * 100, 'departure', {airline: null, flight_number: d}),
+  ])), field());
+  // A known designator, one nobody knows, and two that differ.
+  const p = day(['OS917', 'OS918'], ['U58931', 'U58932'], ['0Q2', '0Q3'], ['OS1', 'LX2']);
+  const [os, , sky, , none, , lone] = p.movements;
+  assert.deepEqual([os.airline, os.airline_name, os.status.airline, os.status.airline_name, os.carrierByNumber],
+    ['AUA', 'Austrian Airlines', 'Estimated', 'Estimated', true]);
+  assert.equal(sky.airline_name, 'SkyUp MT');
+  assert.deepEqual([none.airline, none.airline_name, none.carrier], [null, null, '0Q']);
+  assert.ok([os, sky, none].every(m => m.pair !== null));
+  assert.equal(lone.pair, null);
+  // What the timetable itself says about a designator beats the table, and the published airline beats the number.
+  const own = day(['OS917', 'OS918', {airline: 'QZX', airline_name: 'Quick Zed'}]);
+  assert.deepEqual(own.movements.map(m => [m.airline, m.status.airline]), [['QZX', undefined], ['QZX', 'Estimated']]);
+  assert.ok(own.movements[0].pair !== null);
+});
+
+test('the same number hours apart is two flights, both identified', () => {
+  const p = planFlightDay(schedule([
+    flight(45, 'arrival', {flight_number: 'QZ7'}), flight(1370, 'arrival', {flight_number: 'QZ7'}), flight(1375, 'arrival', {flight_number: 'QZ7'}),
+  ]), field());
+  assert.deepEqual(p.movements.map(m => m.flight_number ?? null), ['QZ7', 'QZ7', null]);
+  assert.deepEqual(p.duplicates.map(d => [d.sourceIndex, d.keptSourceIndex]), [[2, 1]]);
 });
 
 test('unknown reported types record the estimated A320 in the movement and issue', () => {

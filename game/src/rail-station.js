@@ -8,6 +8,7 @@ import {createRailTrain} from './rail-train.js';
 import {createRailPeople} from './rail-people.js';
 import {createRailPlatform} from './rail-platform.js';
 import {createRailDemos} from './rail-demo.js';
+import {nextTrain} from './next-event-rail.js';
 import './rail-station.css';
 
 function hhmm(t) {
@@ -248,6 +249,15 @@ export function createRailLayer({profiles, network, journeys = [], scene, model,
     ui?.paint(null);
   }
   const ui = showBoard ? board(watch, focus, follow, rideJourney, findJourney, demos, playDemo) : null;
+  // The next-event line (next-event.js) at the station in view, the one the board shows.
+  const place = ui ? {
+    id:'station',
+    distance:() => current && !following && !demos?.active ? distanceTo(current.centre, controls.target) : null,
+    next:(seconds, date) => nextTrain(visibleCalls(current), seconds, {timeOf:publishedTime, arrives:publishedArrival,
+      runs:serviceMatches(date, current.profile.date, current.repeatDaily), repeatDaily:current.repeatDaily}),
+    show:focus,
+    skip:event => watch(event.call)
+  } : null;
   function pick(ray, distance = Infinity, featureId) {
     if (!ui || !current || demos?.active) return false;
     const roots = resources.map(r => r.platform.group);
@@ -438,7 +448,7 @@ export function createRailLayer({profiles, network, journeys = [], scene, model,
       calls:calls.length,journey:primary ? journeyStats(primary.state,date) : null};
     return Boolean(changed || trains.length || (detail && states.length));
   }
-  return {trips, tick, pick, get tracking() { return following || demos?.tracking; }, ride(number) {
+  return {trips, tick, pick, place, get tracking() { return following || demos?.tracking; }, ride(number) {
     const demo=demos?.runs.find(r=>r.id===number);
     if (demo) { playDemo(demo); return true; }
     const journey = trips.find(j => j.number === String(number));
