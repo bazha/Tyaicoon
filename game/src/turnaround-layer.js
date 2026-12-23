@@ -1300,7 +1300,8 @@ export function createTurnaroundLayer({
 
   function updateState(s, t) {
     if (!ensureOccupancies(s)) return;
-    const o = occupancyAt(s.occupancies, t, s.roaded ? planner.EARLY_START_S : 0);
+    const current = occupancyAt(s.occupancies, t, s.roaded ? planner.EARLY_START_S : 0);
+    const o = current?.target.gone ? null : current;               // taken away while nobody looked (flight-layer.js)
     if (!o) {
       if (s.active || s.planned) { toIdle(s); s.planned = null; }
       // Nothing is on the stand: plan the next occupancy shortly before it starts, so that no plan is built when it begins.

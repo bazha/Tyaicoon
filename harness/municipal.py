@@ -805,7 +805,7 @@ def main(argv=None, *, build_fn=None):
             from .fuel_inventory import build_inventory
 
             build_inventory(args)
-        elif args.command in ("flights", "check-flights"):
+        elif args.command in ("flights", "check-flights", "flight-places"):
             from .flights import command as flights_command
 
             flights_command(args)

@@ -117,3 +117,23 @@ test('accepts a packed graph with a local airfield id, preserving the original g
   assert.equal(report.days[0].movements,2);
   assert.deepEqual(read('out').airfield_network,block);
 });
+
+test('the flight file carries residents, nights in the report and names of referenced airports only',t=>{
+  const {file,put,schedule,payload}=fixture(t);
+  delete schedule.date;
+  const row=(weekday,minute,direction,n)=>({...schedule.flights[0],weekday,minute,direction,flight_number:n,other_iata:'QAA'});
+  schedule.flights=Array.from({length:7},(_,w)=>[row(w,400,'departure','QZ1'),row(w,1260,'arrival','QZ2')]).flat();
+  schedule.places={status:'Derived',columns:['iata','icao','city','country','name','label'],
+    source:{url:'https://example.org/places',date:'2026-02-03',license:'CC0',attribution:'Fictional list',path:'PRIVATE'},
+    rows:[['QAA','YYYY','Sampleton','SE','Sampleton Airport',null],['QBB','YYYB','Elsewhere','SE','Elsewhere Airport',null]]};
+  put('schedule',schedule);
+  const report=main([file('scene'),file('schedule'),'--out',file('out')]);
+  assert.deepEqual(report.days.map(d=>d.overnight),Array(7).fill(1));
+  assert.ok(report.residents.length>0 && report.residents.every(r=>r.status==='Synthetic'));
+  assert.deepEqual(payload().residents,report.residents);
+  assert.deepEqual(payload().schedule.places.rows.map(r=>r[0]),['QAA']);
+  assert.doesNotMatch(JSON.stringify(payload()),/PRIVATE/);
+  schedule.places.rows[0][3]='Sweden';
+  put('schedule',schedule);
+  assert.throws(()=>main([file('scene'),file('schedule')]),/country/);
+});
