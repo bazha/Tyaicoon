@@ -664,6 +664,31 @@ The build refuses unknown keys, days that are not in the calendar and places out
 
 This works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read the setting yet.
 
+### Lights on homes
+
+A group may have `homes`: strings of lights along the roofs of ordinary homes, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
+
+```json
+{
+  "id": "homes", "from": "12-06", "to": "01-06",
+  "homes": {
+    "seed": "alder", "share": 0.4,
+    "things": {"eaves": 5, "gable": 3, "outline": 1},
+    "palettes": {"warm": 9, "amber": 3, "mixed": 3},
+    "neighbourhoods": [{"polygon": [[25.0, 54.0], [25.01, 54.0], [25.01, 54.01], [25.0, 54.01]], "share": 0.7, "palettes": {"mixed": 1}}],
+    "without": ["building-osm-way-12"]
+  }
+}
+```
+
+- `share` of the homes have lights, from 0 to 1. A larger share adds homes and keeps the others.
+- `things` and `palettes` are weights, and a name left out is not used. `eaves` and `gable` are on the side of the nearest road, and `outline` goes around the roof. A home whose roof has no room for one takes the next. Palettes: `warm`, `amber`, `cool` and `mixed`.
+- `neighbourhoods` change `share`, `things` or `palettes` inside a `polygon`. Where two overlap, the first one counts.
+- `without` lists the ids of buildings to leave out. The build stops if one is no longer there, so that a changed id does not bring the lights back. A building with a new id gets a new choice.
+- Only buildings with the use `residential` and a pitched roof take part, up to 3 floors, 11 m and 700 m². Vacant buildings and those with an architecture model or a roof plan are left alone.
+
+The build writes one file for each square kilometre. The game asks for those near the camera, in season only, and draws each at once.
+
 ## Check open water
 
 The `water` stage follows terrain corrections. It uses mapped surfaces and channels. Add [water checks and a seasonal service](WATER.md) for a waterfront. Use `./city water harbor-tiles --expect-surface harbour` to check the packaged geometry. Ornamental fountains have their own builder.
