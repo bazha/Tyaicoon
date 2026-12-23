@@ -785,7 +785,7 @@ def massing_proxy(spec, polygon, project):
     from shapely.affinity import rotate, translate
     from shapely.geometry import Polygon as _Polygon
 
-    from .architecture import Model
+    from .landmark_model import Model
 
     if spec.get("recipe") not in GENERIC:
         return None

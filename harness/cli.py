@@ -20,6 +20,7 @@ from .context import (
     BuildContext,
     area,
     digest,
+    engine_edited,
     recording_profile_reads,
     unread_profile_keys,
     write_json,
@@ -100,7 +101,7 @@ def _build_locked(args, config, directory):
         scope = build_cache.fingerprint(
             [build_cache.source_key(), config["_directory"], list(map(str, context.roots))]
         )
-        root = stage_cache.root / ".build" / config["id"] / scope
+        root = stage_cache.root / stages.RECEIPTS / config["id"] / scope
         context.build_cache = root
     state = {}
     rows = AREA.run(context, state, args, store=stage_cache)
@@ -266,6 +267,11 @@ def _build_locked(args, config, directory):
         print(f"Verified {bundle / 'scene.json'}")
     if args.preview:
         preview(path)
+    if stage_cache:
+        # Last, so that a failed build drops nothing.
+        build_cache.prune(stage_cache.root / stages.RECEIPTS, stages.DEFAULT_CAP_BYTES)
+        if engine_edited():
+            print("Note: the engine was edited during this build, so later results were not cached.", file=sys.stderr)
     return config, rows
 
 
