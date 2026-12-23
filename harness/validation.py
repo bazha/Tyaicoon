@@ -107,6 +107,11 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
             checked_file(directory, ref["file"], ref.get("sha256"))
     for ref in decoration_references(data):
         checked_file(directory, ref["file"], ref["sha256"])
+    if "calendar" in data:
+        from .calendar import compile_calendar
+
+        if compile_calendar(data["calendar"], data) != data["calendar"]:
+            raise ValueError("The calendar of the scene is not in its compiled form")
     if data["version"] == 1:
         if original is not None:
             raise ValueError("--against requires a tiled bundle")
@@ -118,6 +123,8 @@ def verify_manifest(directory, data, original=None, *, check_facts=True, validat
         return
     if data.get("version") != 3 or not data.get("tiles"):
         raise ValueError("Expected a non-empty version 3 tile manifest")
+    if original is not None and data.get("calendar") != original.get("calendar"):
+        raise ValueError("Tile round trip changed calendar")
     if check_facts and data.get("facts"):
         from .district_facts import check_files
 

@@ -1913,6 +1913,7 @@ GLOBAL_REASONS = {
     "trafficNetwork": "reference to an offline lane network copied next to the manifest",
     "transitSetbacks": "reference to derived transit hold setbacks copied next to the manifest",
     "decorations": "references to the decorations of some days of the year, with their first and last day, copied next to the manifest",
+    "calendar": "when installations and activities stand, are lit, are open and perform; rules only, no geometry",
     "sources": "attribution and terms",
     "metrics": "build reports; the viewer does not read them",
     "details": "merged district scenes and their checksums (provenance)",

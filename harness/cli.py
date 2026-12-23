@@ -133,6 +133,10 @@ def _build_locked(args, config, directory):
         from .decorations import decorate
 
         decorate(context, scene, directory)
+    if config.get("calendar_file"):
+        from .calendar import schedule
+
+        schedule(context, scene)
     if config.get("intro_file") or config.get("credits_file"):
         from .presentation import compile_presentation
 

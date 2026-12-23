@@ -1,0 +1,29 @@
+{
+  "id": "fairground",
+  "title": "Lantern Fairground",
+  "bbox": [
+    16.49826422,
+    55.29928058,
+    16.50173578,
+    55.30071942
+  ],
+  "osm_file": "district.osm",
+  "source": {
+    "name": "Tyaicoon sample district",
+    "url": "urn:tyaicoon:example:fairground",
+    "license": "GPL-3.0-or-later",
+    "date": "2026-12-23",
+    "status": "Synthetic"
+  },
+  "traffic": true,
+  "paved_square_ways": [
+    "102"
+  ],
+  "decorations_file": "decorations.json",
+  "calendar_file": "calendar.json",
+  "clock": {
+    "date": "2026-12-24",
+    "timeZone": "Europe/Stockholm"
+  },
+  "tile_size_m": 125
+}

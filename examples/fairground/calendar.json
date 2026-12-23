@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "rules": {
+    "evening-garland": {"kind": "lit", "follows": "lamps", "until": "23:00"},
+    "stall-hours": {
+      "kind": "open",
+      "hours": {
+        "weekly": {
+          "mon": [["10:00", "21:00"]],
+          "tue": [["10:00", "21:00"]],
+          "wed": [["10:00", "21:00"]],
+          "thu": [["10:00", "21:00"]],
+          "fri": [["10:00", "21:00"]],
+          "sat": [["10:00", "21:00"]],
+          "sun": [["10:00", "21:00"]]
+        },
+        "dates": {
+          "2026-12-24": [["10:00", "17:00"]],
+          "2026-12-25": []
+        }
+      }
+    },
+    "new-year-shows": {
+      "kind": "performs",
+      "shows": [{"id": "new-year-projection", "start": "2026-12-31T22:00", "end": "2027-01-01T01:00"}]
+    }
+  },
+  "entries": [
+    {"id": "stall", "site": "fair-square", "decoration": "stall", "lit": "evening-garland", "open": "stall-hours"},
+    {"id": "projection", "site": "fair-hall", "performs": "new-year-shows"}
+  ]
+}

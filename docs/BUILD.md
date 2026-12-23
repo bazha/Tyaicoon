@@ -664,6 +664,43 @@ The build refuses unknown keys, days that are not in the calendar and places out
 
 This works for a district built with `./city build`. A merged [city atlas](MUNICIPAL.md) does not read the setting yet.
 
+### City calendar
+
+A market can close while its garland still glows, and a projection can start after both. Four schedules say so, each on its own: `stands` (is it there), `lit` (are its lights on), `open` (can visitors use it) and `performs` (which shows run). Write them into a file and name it as `calendar_file` in the area, beside `decorations_file`. The area needs a `clock` with a `timeZone`, and all times are local to it.
+
+```json
+{
+  "version": 1,
+  "rules": {
+    "evening": {"kind": "lit", "follows": "lamps", "until": "23:00"},
+    "fair-hours": {"kind": "open", "hours": {
+      "weekly": {"fri": [["16:00", "01:00"]], "sat": [["10:00", "14:00"], ["16:00", "24:00"]], "sun": []},
+      "dates": {"2026-03-07": [["10:00", "14:00"]]}
+    }},
+    "opening": {"kind": "performs", "shows": [{"id": "light-show", "start": "2026-03-06T22:00", "end": "2026-03-07T00:30"}]}
+  },
+  "entries": [
+    {"id": "fair", "site": "market-square", "decoration": "spring-fair", "lit": "evening", "open": "fair-hours"},
+    {"id": "light-show", "site": "town-hall", "performs": "opening"}
+  ]
+}
+```
+
+An entry is one installation or activity. Only its `id` is required. Several entries may share a rule or a `site`, which is a free label. An entry without `stands` is permanent. Presence belongs to its own entry: taking the fair down turns off its lights and leaves the show on the town hall alone.
+
+- **Stands.** `{"kind": "stands", "from": "12-01", "to": "01-06"}` uses the days of [festive decorations](#festive-decorations): both are included, `MM-DD` comes back every year and `YYYY-MM-DD` is one edition. `decoration` ties an entry to a group of the decorations file, one entry per group. The days of that group then are its presence, so leave `stands` out. Different days are an error. A group without an entry works as before: it stands on its days and is lit with the street lamps. A decorations file needs no change.
+- **Lit.** `"follows": "lamps"` switches with the street lamps. With `until` the lights go out at that time while the lamps stay on. An evening runs from noon to noon, so `"until": "01:00"` is an hour after midnight. Use `hours` instead of `follows` for fixed times. `level` is the share of full light, from 0 to 1, and 1 if left out.
+- **Open.** `weekly` has the hours of `mon` to `sun`. **A weekday left out has unknown hours. An empty list is a confirmed closed day.** Leave a day out when no source gives it.
+- **Dates.** A day in `dates` replaces that whole local day, also a day with unknown hours, and an empty list is a day off. It goes before `weekly`.
+- **Intervals.** The start is included and the end is not. A day may have several, up to `24:00`. An end earlier than the start runs past midnight and belongs to the day it starts on. Above, Friday stays open until 01:00 on Saturday 7 March, although that Saturday has hours of its own.
+- **Performs.** Each show has an `id` of its own in the calendar and local start and end times. Shows may overlap.
+
+The build stops at an unknown key, a rule that is missing, unused or of the wrong kind, an impossible date or time, an empty interval and hours of one week that overlap. The message names the entry or the rule and the field. A dated day may overlap hours that run over from the day before. The place is then open for both.
+
+The calendar travels inside `scene.json` and holds no geometry. Changing `season=` leaves it alone. [The game's guide](../game/README.md#city-calendar) covers how to read the state and what happens when the clocks change.
+
+[Lantern Fairground](../examples/fairground/calendar.json) is a small fictional example. Its stalls stay from 1 December 2026 to 6 January 2027, with a garland until 23:00, short hours on 24 December and a day off on the 25th. The hall has a projection over New Year. Four lanterns beside them come back every winter. Run `./city play fairground`, open the game with `?date=2026-12-24&time=22:59`, then with `time=23:00`: the garland goes out and the lanterns stay lit. The projection exists only as a schedule, so nothing is drawn on the hall.
+
 ## Check open water
 
 The `water` stage follows terrain corrections. It uses mapped surfaces and channels. Add [water checks and a seasonal service](WATER.md) for a waterfront. Use `./city water harbor-tiles --expect-surface harbour` to check the packaged geometry. Ornamental fountains have their own builder.

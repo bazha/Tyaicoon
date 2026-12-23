@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import {createCityCalendar} from '../src/city-calendar.js';
 import {createDecorations, decorationGeometry, standsOn} from '../src/decorations.js';
+import {civilInstant, clockFormatter} from '../src/start-time.js';
 
 const content = {version: 1, models: {
   star: {tubes: [{color: '#ffffff', radius: 0.1, glow: 2, path: [0, 0, 1, 0, 0, 2]}],
@@ -120,4 +122,32 @@ test('a group that fails leaves the others alone and is tried again on another d
   broken = false;
   await decorations.setDate('2026-12-25');
   assert.deepEqual(seen(), ['garland', 'tree']);
+});
+
+test('only a group with a light of its own gets its own materials, and its glow, bulbs and pools go out together', async () => {
+  const formatter = clockFormatter('Europe/Vilnius'), at = time => civilInstant('2026-12-24', time, formatter);
+  const wreath = {...tree, id: 'wreath', file: 'decorations-3.json'};
+  const calendar = createCityCalendar({formatter, decorations: [tree, garland, wreath], calendar: {version: 1,
+    rules: {evening: {kind: 'lit', follows: 'lamps', until: '23:00'}, days: {kind: 'stands', from: garland.from, to: garland.to}},
+    entries: [{id: 'lights', decoration: 'garland', stands: 'days', lit: 'evening'}]}});
+  const {decorations, parent} = scene([tree, garland, wreath], {calendar});
+  await decorations.setDate('2026-12-24', at('22:59'));
+  decorations.setLamps(0.8);
+  const materials = Object.fromEntries(parent.children.map(object => [object.name.split(': ')[1], object.children.map(mesh => mesh.material)]));
+  assert.deepEqual(materials.wreath.map((material, i) => material === materials.tree[i]), [true, true, true]);
+  assert.deepEqual(materials.garland.map((material, i) => material === materials.tree[i]), [false, false, false]);
+  // The program of the body is the same one: three keys it by the text of this function.
+  assert.equal(materials.garland[0].customProgramCacheKey(), materials.tree[0].customProgramCacheKey());
+  const powers = id => materials[id].map(material => {
+    if (material.uniforms) return material.uniforms.power.value;
+    const shader = {uniforms: {}, vertexShader: '', fragmentShader: ''};
+    material.onBeforeCompile(shader);
+    return shader.uniforms.lampPower.value;
+  });
+  assert.deepEqual(powers('garland'), [0.8, 0.8, 0.8]);
+  await decorations.setInstant(at('23:00'));
+  assert.deepEqual(powers('garland'), [0, 0, 0]);
+  assert.deepEqual(powers('tree'), [0.8, 0.8, 0.8]);
+  assert.deepEqual(decorations.stats().map(({id, drawCalls, lit, light}) => [id, drawCalls, lit, light]),
+    [['tree', 3, true, 0.8], ['garland', 1, false, 0], ['wreath', 3, true, 0.8]]);
 });

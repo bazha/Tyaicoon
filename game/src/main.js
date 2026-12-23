@@ -73,6 +73,7 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
+import {createCityCalendar} from './city-calendar.js';
 import {createDecorations} from './decorations.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
@@ -1189,10 +1190,20 @@ async function loadViewer(data, baseUrl) {
     seasonButton('water-season', 'Open summer ferry scene', hydro.view);
   }
   streaming.onVisualChange(render);
-  // Decorations of some days of the year (decorations.js): the clock tells them the date and the power of the street lamps.
+  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
+  const calendarWith = calendar => createCityCalendar({calendar, decorations: data.decorations, formatter: firstLight.formatter});
+  let calendar = null;
+  if (firstLight && (data.calendar || data.decorations?.length)) {
+    try { calendar = calendarWith(data.calendar); }
+    catch (error) {
+      console.warn('City calendar unavailable', error);
+      calendar = calendarWith(null);
+    }
+  }
+  // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
   const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
-    project: streaming.sceneFrame.project, changed: () => { cascades.invalidate('all'); render(); }}) : null;
-  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations);
+    project: streaming.sceneFrame.project, calendar, changed: () => { cascades.invalidate('all'); render(); }}) : null;
+  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
@@ -2900,6 +2911,9 @@ async function loadViewer(data, baseUrl) {
     airfieldObjects: () => streaming.airfieldObjects.stats(),
     // Decorations of some days of the year: which groups are loaded, visible and lit, and their draw calls (decorations.js).
     decorations: () => decorations?.stats() ?? [],
+    // The city calendar at the instant shown: presence, light, opening and running shows of every entry (city-calendar.js).
+    calendar: () => calendar && clock ? {instant: clock.instant, date: clock.date(), time: clock.time(), lamps: clock.lamps,
+      nextChange: calendar.nextChange(clock.instant), entries: calendar.snapshot(clock.instant, clock.lamps)} : null,
     loadSteps: () => loadSteps.map(entry => ({...entry})),
     // Where a stop's marker belongs on the screen (CSS px, page coordinates): over its own shelter or sign, whatever stands in front of it.
     stopAnchor: id => {
