@@ -69,7 +69,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     const e=service.nextMovements?.(t-LINGER_S,8).find(e=>e.direction===direction && e.movement.sourceIndex===sourceIndex);
     if(!e || t<watched.from-1 || t>watched.from+left) { watched=null; return; }
     const a=aircraftFor(service,e.movement,t);
-    if(a && inside(a) && select(a) && following) { following.start(true); card.refresh(); }
+    if(a && inside(a) && select(a) && following) { following.start(e.movement.end.heading_deg); card.refresh(); }
   }
   function goTo(target) {
     view?.follow?.stop();
@@ -90,9 +90,10 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
   const following=view?.follow && {
     possible:()=>inside(selected),
     active:()=>selected!==null && view.follow.following===rideId,
-    // `chase`: from behind, with what lies ahead of it in view, as after a skip.
-    start(chase=false) {
-      view.follow.follow({id:rideId,quiet:true,...(chase===true ? {azimuth:behind(leg(selected) && pose.heading)} : {}),ended:()=>card?.refresh(),distance:125,polar:chase===true ? 1.3 : 1.12,label:lines()?.who.split(' · ')[0] ?? 'aircraft',
+    // `heading`: seen from behind something that goes this way (degrees), with what lies ahead in view, as after a skip.
+    start(heading=null) {
+      const chase=Number.isFinite(heading);
+      view.follow.follow({id:rideId,quiet:true,...(chase ? {azimuth:behind(heading)} : {}),ended:()=>card?.refresh(),distance:125,polar:chase ? 1.3 : 1.12,label:lines()?.who.split(' · ')[0] ?? 'aircraft',
         // Off the edge of the city there is nothing under the aircraft: the camera stays behind.
         // On a phone the card covers the lower part of the screen, so the aircraft rides above the middle.
         anchor:out=>inside(selected) ? out.set(pose.x,pose.y+(innerWidth<=620 ? -20 : 3),pose.z) : null});
@@ -171,7 +172,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
       watched=null;
       // The aircraft itself where it is in the scene, else the place where it will be.
       const a=event.m.end && following ? aircraftFor(source().service,event.m,now()) : null;
-      if(a && inside(a) && select(a)) { following.start(pose.phase!=='parked'); card.refresh(); return; }
+      if(a && inside(a) && select(a)) { following.start(pose.phase==='parked' ? null : event.at-now()<=LEAD_S.departure+1 ? event.m.end.heading_deg : pose.heading*180/Math.PI); card.refresh(); return; }
       const m=event.m.end ? event.m : null;
       // Tomorrow's flights have no runway yet: show the one in use today.
       const any=m ?? source().service.plan.movements.find(o=>o.direction===event.m.direction);

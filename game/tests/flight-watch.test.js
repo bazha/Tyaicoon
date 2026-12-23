@@ -8,6 +8,7 @@ import {createFlightLayer} from '../src/flight-layer.js';
 import {surveyDays} from '../src/flight-service.js';
 import {createFlightUI} from '../src/flight-ui.js';
 import {createRide} from '../src/hud/ride.js';
+import {behind} from '../src/airport-field.js';
 import {createCameraRig} from '../src/camera-rig.js';
 import {startClock} from '../src/city-clock.js';
 import {practiceRouter} from '../src/flight-apron.js';
@@ -227,7 +228,9 @@ test('a skip follows the aircraft itself, also into the next day, and a touch of
     a.frame();
     assert.ok(ride.subject,direction+' is followed');
     assert.equal(ride.subject.quiet,true);
-    assert.ok(Number.isFinite(ride.subject.azimuth));
+    // From behind: the runway lies ahead of the aircraft.
+    const off=ride.subject.azimuth-behind(e.movement.end.heading_deg);
+    assert.ok(Math.abs(Math.atan2(Math.sin(off),Math.cos(off)))<.2,direction+' is seen from behind');
     assert.ok(a.card().textContent.includes(e.movement.flight_number));
     assert.equal(a.at.date,e.at>86400 ? dates[2] : dates[1]);
     a.layer.dispose();
