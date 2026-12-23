@@ -6,8 +6,10 @@ import {createAircraftLayer} from './aircraft.js';
 import {flightLamps} from './flight-lamps.js';
 import {citySettings} from './city-settings.js';
 import {showTransfer} from './journey-cover.js';
+import {onField} from './airport-field.js';
 import {arrivalCamera,chase,terminalView} from './journey-camera.js';
 import './journey.css';
+export {onField};
 
 const code=a=>a.iata||a.icao;
 const add=(parent,tag,text,cls)=>{
@@ -17,19 +19,6 @@ const add=(parent,tag,text,cls)=>{
   parent.append(el);
   return el;
 };
-
-export function onField(field,x,z) {
-  // Keep the hit area close to mapped runways and parking, even for an
-  // aerodrome whose reference point is in a grassy infield.
-  if(field.terminal && Math.hypot(field.terminal[0]-x,field.terminal[1]-z)<110) return true;
-  if(field.stands?.some(s=>Math.hypot(s.stop[0]-x,s.stop[1]-z)<95)) return true;
-  return field.runways.some(r=>{
-    const [[a,b],[c,d]]=r.ends.map(end=>end.threshold);
-    const dx=c-a,dz=d-b;
-    const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz)));
-    return Math.hypot(x-a-dx*t,z-b-dz*t)<Math.max(55,r.width_m);
-  });
-}
 
 export async function prepareJourney(ticket,data) {
   const book=await directory(location.href,fetch,ticket);
@@ -43,7 +32,8 @@ export async function prepareJourney(ticket,data) {
   return {arrival,install:options=>install({...options,data,book,airports,arrival})};
 }
 
-function install({scene,controls,camera,model,data,frame,book,airports,arrival,reducedMotion,redraw,select}) {
+// `scheduled(icao)`: that airport has its own arrivals and departures, which offer the trip themselves (offer()).
+function install({scene,controls,camera,model,data,frame,book,airports,arrival,reducedMotion,redraw,select,scheduled=()=>false}) {
   const fields=new Map();
   for(const a of airports) {
     const field=flightNetwork(data.airfield_network,a.icao,frame,data.terrain?.datum_m);
@@ -61,7 +51,22 @@ function install({scene,controls,camera,model,data,frame,book,airports,arrival,r
   const chip=add(document.body,'button','','trip-open');
   chip.hidden=true;
   let active=null,near,revision=0;
+  chip.textContent='✈   Fly to another city';
   chip.onclick=()=>open(near);
+  // Where one can really go from here: a listed city other than this one, asked for the first time an airport comes into view
+  // and again after ten minutes (one minute after a no). Until the answer is yes nothing offers a trip.
+  const reach=new Map();
+  function reachable(a) {
+    const known=reach.get(a);
+    if(!known || Date.now()-known.at>(known.yes?600000:60000)) {
+      const next={at:Date.now(),yes:known?.yes ?? false};
+      reach.set(a,next);
+      next.done=book.list().then(({cities,live})=>{
+        next.yes=Boolean(live && navigator.onLine && registered(book.home,cities,a.icao) && destinations(book.home,cities,a.icao).length);
+      }).catch(()=>{next.yes=false;}).then(()=>{near=null; redraw(); return next.yes;});
+    }
+    return reach.get(a);
+  }
   dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
 
   async function open(here,message) {
@@ -208,8 +213,7 @@ function install({scene,controls,camera,model,data,frame,book,airports,arrival,r
       const current=controls.getDistance()<3500 && airports.find(a=>onField(fields.get(a),x,z));
       if(current!==near) {
         near=current;
-        chip.hidden=!near;
-        if(near) chip.textContent='✈   Fly from '+code(near);
+        chip.hidden=!near || !reachable(near).yes || scheduled(near.icao);
       }
       return;
     }
@@ -259,8 +263,16 @@ function install({scene,controls,camera,model,data,frame,book,airports,arrival,r
       const rect=canvas.getBoundingClientRect();
       const point=controls.groundAt(rect.left+(1+position.x)*rect.width/2,rect.top+(1-position.y)*rect.height/2);
       const a=point&&!point.clamped&&airports.find(a=>onField(fields.get(a),point.x,point.z));
-      if(a) open(a);
-      return Boolean(a);
+      if(!a) return false;
+      const {yes,done}=reachable(a);
+      if(yes) open(a);
+      else done.then(listed=>{ if(listed && !active) open(a); });
+      return yes;
+    },
+    // The trip as an action for the airport's own board, or null while no city can be reached.
+    offer(icao) {
+      const a=airports.find(a=>a.icao===icao);
+      return a && !active && reachable(a).yes ? {label:'Fly to another city',open:()=>open(a)} : null;
     },
     paint(time,night) {
       try {paint(time,night);}

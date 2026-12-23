@@ -25,19 +25,23 @@ export function nearbyTransit(bodies, camera, pointer, width, height, padding) {
   return best;
 }
 
-// Lock to the trip, never to the reusable render mesh or the route number.
+// Lock to the trip, never to the reusable render mesh or the route number. follow(subject) keeps the camera on anything else that
+// moves (an aircraft): {id, label, anchor(out): its point now or null once it cannot be followed, distance, polar}.
 export function createRide({button, controls, camera, getTransit, reducedMotion, onStart}) {
-  let trip = null, route = '', following = false, approaching = false, token = 0, last;
+  let trip = null, subject = null, route = '', following = false, approaching = false, token = 0, last;
   const point = new Vector3(), shift = new Vector3();
   function anchor() {
+    if (subject) return subject.anchor(point);
     if (!trip) return null;
     const body = getTransit()?.footprints().find(b=>b.id===trip);
     return body ? point.set(body.x,body.y+3.9,body.z) : null;
   }
   function paint() {
-    button.hidden = !trip;
+    // A subject has its own Follow button (on its card), so this one only offers the way out.
+    button.hidden = subject ? !following : !trip;
+    const label = subject?.label ?? route;
     button.setAttribute('aria-pressed',String(following));
-    button.textContent = following ? 'Stop following · '+route : 'Follow '+route;
+    button.textContent = following ? 'Stop following · '+label : 'Follow '+label;
   }
   function stop() {
     if (!following) return;
@@ -46,23 +50,31 @@ export function createRide({button, controls, camera, getTransit, reducedMotion,
     if (approaching) controls.cancelMotion();
     approaching = false;
     paint();
+    subject = null;
   }
   function select(id) {
     stop();
+    subject = null;
     const row = getTransit()?.index.byId.get(id);
     trip = row ? id : null;
     route = row?.[1] ?? '';
     paint();
   }
-  async function toggle() {
-    if (following) return stop();
+  function toggle() { return following ? stop() : start(); }
+  function follow(next) {
+    stop();
+    trip = null;
+    subject = next;
+    return start();
+  }
+  async function start() {
     const target = anchor();
     if (!target) return select(null);
     const request = ++token;
     onStart();
     following = approaching = true;
     paint();
-    const landed = await controls.flyTo({target, distance:Math.min(115,Math.max(58,controls.getDistance())), polar:.80},
+    const landed = await controls.flyTo({target, distance:subject?.distance ?? Math.min(115,Math.max(58,controls.getDistance())), polar:subject?.polar ?? .80},
       {instant:reducedMotion, duration:.65});
     if (request !== token) return;
     approaching = false;
@@ -86,5 +98,5 @@ export function createRide({button, controls, camera, getTransit, reducedMotion,
   button.addEventListener('click',toggle);
   controls.addEventListener('input',stop);
   window.addEventListener('keydown',e=>{ if(e.key==='Escape') stop(); });
-  return {select,anchor,frame,stop};
+  return {select,follow,anchor,frame,stop,get following() { return following ? subject?.id ?? trip : null; }};
 }
