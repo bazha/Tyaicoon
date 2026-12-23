@@ -5,6 +5,7 @@
 // lamps come from the city clock (city-clock.js): by day the objects stand unlit, at dusk they light up with the street lamps.
 // All sites of a group are merged: one draw by day, at most three with the lights on.
 import * as THREE from 'three';
+import {createFestiveHomes} from './festive-homes.js';
 import {fetchNamed, WAITS_S} from './named-fetch.js';
 
 // `day` is YYYY-MM-DD. Both `from` and `to` belong to the group: MM-DD comes back every year and may cross New Year, a full
@@ -164,18 +165,19 @@ const poolMaterial = uniforms => new THREE.ShaderMaterial({
     }`,
 });
 
-// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group that appears or goes: a frame and the shadows
-// have to be drawn again.
-export function createDecorations({groups, baseUrl, parent, project, changed = () => {}, load = fetchNamed,
-  wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
+// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group with bodies that appears or goes: a frame and
+// the shadows have to be drawn again. `drawn` hears of lights alone, which cast no shadow: a frame is enough. `reach`: how far away, in metres, lights on homes are drawn (festive-homes.js).
+export function createDecorations({groups, baseUrl, parent, project, changed = () => {}, drawn = () => {}, load = fetchNamed,
+  reach = 2000, wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
   const uniforms = {viewportHeight: {value: 1000}, power: {value: 0}}, size = new THREE.Vector2();
-  const rows = groups.map(entry => ({entry, object: null, lights: [], loading: false}));
+  const rows = groups.map(entry => ({entry, object: null, solid: false, lights: [], homes: null, loading: false}));
+  const eye = new THREE.Vector3(NaN, NaN, NaN);      // not known before the first frame
   let day = null, materials = null;
 
   // Just after a release a file can be missing for a moment, and a phone can be offline for one: ask again, ever later, as
   // long as the day shown still needs it.
-  async function read(entry) {
-    const url = new URL(entry.file, new URL(baseUrl, globalThis.location?.href));
+  async function read(entry, file = entry.file) {
+    const url = new URL(file, new URL(baseUrl, globalThis.location?.href));
     for (let tries = 0; ; tries++) {
       try {
         const response = await load(url, {priority: 'low'});
@@ -189,6 +191,10 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
     }
   }
 
+  const measure = renderer => {
+    uniforms.viewportHeight.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y;
+  };
+
   function build(row, content) {
     const {body, bulbs, pools} = decorationGeometry(content, project);
     materials ??= {body: bodyMaterial(uniforms.power), pools: poolMaterial(uniforms), bulbs: bulbMaterial(uniforms)};
@@ -199,6 +205,7 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
       object.add(mesh);
       return mesh;
     };
+    row.solid = Boolean(body);
     if (body) {
       const mesh = add(new THREE.Mesh(body, materials.body));
       mesh.castShadow = mesh.receiveShadow = true;
@@ -206,12 +213,14 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
     if (pools) row.lights.push(add(new THREE.Mesh(pools, materials.pools)));
     if (bulbs) {
       const mesh = add(new THREE.Points(bulbs, materials.bulbs));
-      mesh.onBeforeRender = renderer => {
-        uniforms.viewportHeight.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y;
-      };
+      mesh.onBeforeRender = measure;
       row.lights.push(mesh);
     }
     row.lights.forEach((mesh, i) => { mesh.renderOrder = 3 + i; });
+    if (content.homes) {
+      row.homes = createFestiveHomes({homes: content.homes, parts: row.entry.parts, parent: object, project, uniforms, measure, drawn,
+        reach, read: file => read(row.entry, file)});
+    }
     return object;
   }
 
@@ -232,21 +241,27 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
   }
 
   function show() {
-    let turned = false;
-    for (const {entry, object, lights} of rows) {
+    let turned = false, bodies = false;
+    for (const {entry, object, solid, lights, homes} of rows) {
       if (!object) continue;
       const stands = standsOn(day, entry);
-      turned ||= object.visible !== stands;
+      if (object.visible !== stands) {
+        turned = true;
+        bodies ||= solid;
+      }
       object.visible = stands;
       for (const mesh of lights) mesh.visible = uniforms.power.value > 0;
+      if (stands) homes?.follow(eye);
     }
-    if (turned) changed();
+    if (bodies) changed();
+    else if (turned) drawn();
   }
 
   return {
     // The local date shown, YYYY-MM-DD. Resolves when the files asked for now are in or given up.
     setDate(date) {
       day = date;
+      for (const {homes} of rows) homes?.retry();
       show();
       return Promise.all(rows.filter(row => !row.object && !row.loading && standsOn(day, row.entry)).map(fetchGroup));
     },
@@ -255,7 +270,12 @@ export function createDecorations({groups, baseUrl, parent, project, changed = (
       uniforms.power.value = power;
       show();
     },
-    stats: () => rows.map(({entry, object, loading, lights}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
-      drawCalls: object?.visible ? object.children.filter(mesh => mesh.visible).length : 0, lit: Boolean(object?.visible) && lights.some(mesh => mesh.visible)})),
+    // Where the camera is, before each frame: the lights on the homes near it are loaded and drawn.
+    follow(camera) {
+      camera.getWorldPosition(eye);
+      for (const {object, homes} of rows) if (object?.visible) homes?.follow(eye);
+    },
+    stats: () => rows.map(({entry, object, loading, lights, homes}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
+      drawCalls: object?.visible ? object.children.filter(mesh => mesh.visible).length : 0, lit: Boolean(object?.visible) && uniforms.power.value > 0 && Boolean(lights.length || homes)})),
   };
 }
