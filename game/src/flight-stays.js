@@ -6,22 +6,26 @@
 //     those of one type before those where an assumed type has to follow the other;
 //   - spreadLone and parkLone keep an aircraft without a partner on its stand for as long as nothing else needs the stand.
 // Everything here is Estimated. An Observed type never changes.
-import {LONG_STAY_S, fitsRoute, retyped, standConflict, standOrder, turnBounds} from './flight-plan.js';
+import {LONG_STAY_S, fitsRoute, retyped, sizeClass, standConflict, standHolds, standOrder, turnBounds} from './flight-plan.js';
 
 const DAY = 86400, MINUTE = 60;
 export const free = m => m.pair === null && m.airline && !m.unassigned_service && !m.overnight;
 // A type that nobody reported: from the carrier's fleet, or a reported guess. A reported type drawn as another model is not one.
 const assumed = m => !m.typeFallback && (m.typeStatus === 'Estimated' || m.typeStatus === 'missing');
 const sameType = (a, d) => a.type === d.type && !(a.sourceType && d.sourceType && a.sourceType !== d.sourceType);
+// A movement whose type says nothing: not reported, and its carrier has no known fleet. It can become any size. A guess from
+// the fleet or in the source can only become another type of the same size.
+const blank = m => assumed(m) && !m.sourceType && m.typeReason === 'default A320';
+const follows = (m, from) => assumed(m) && (sizeClass(m.type) === sizeClass(from.type) || blank(m));
 export const couldBeOne = (a, d) => a.airline === d.airline
-  && (sameType(a, d) || !a.typeFallback && !d.typeFallback && (assumed(a) || assumed(d)));
+  && (sameType(a, d) || !a.typeFallback && !d.typeFallback && (follows(a, d) || follows(d, a)));
 
 // How two movements become one aircraft: [fields for the arrival, fields for the departure], empty where nothing changes;
 // null when neither assumed type can give way. The departure gives way first, unless only the arrival's type is a pure guess.
 export function asOneType(a, d, planA, planD, field, cfg) {
   if (sameType(a, d)) return [{}, {}];
   const take = (m, plan, from) => {
-    if (!assumed(m)) return null;
+    if (!follows(m, from)) return null;
     const fields = retyped(plan, plan.movements.indexOf(m), from.type, field, cfg);
     return fields && {...fields, typeStatus: 'Estimated', status: {...m.status, type: 'Estimated'}, sourceType: null,
       typeReason: `Same aircraft as ${from.flight_number ?? 'its partner'}`, typeAdopted: {from: m.type, sourceIndex: from.sourceIndex}};
@@ -45,7 +49,8 @@ function dayStand(a, d, plan, field, cfg, long) {
   const taken = bookings(plan, [a, d]), own = {type: a.type, start: a.time, end: d.time};
   const wish = [a, d].map(m => m.standPreference ?? m.stand_preference).find(Boolean) ?? (long ? 'remote' : undefined);
   const order = standOrder(field.stands, {...a, standPreference: wish}, d, cfg);
-  return (long ? order : [a.stand, d.stand, ...order]).find(s => s && !taken.some(b => standConflict(own, s, b))
+  // The stands the two had are for the types they had: the final type decides again whether they are large enough.
+  return (long ? order : [a.stand, d.stand, ...order]).find(s => s && standHolds(s, a.type) && !taken.some(b => standConflict(own, s, b))
     && fitsRoute(s, leg(a), leg(d), {...cfg, fieldNodes: field.nodes})) ?? null;
 }
 

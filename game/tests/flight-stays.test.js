@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {compileService, surveyDays} from '../src/flight-service.js';
-import {checkFlightDay, planFlightDay, standConflict} from '../src/flight-plan.js';
+import {checkFlightDay, planFlightDay, standConflict, standHolds, standsCrowd} from '../src/flight-plan.js';
+import {outlineGap, parkedOutline} from '../src/flight-outline.js';
 import {GROUND_S, LONE_MAX_S, READY_S} from '../src/flight-stays.js';
 import {createFlightLayer, flightDetails} from '../src/flight-layer.js';
 import {practiceRouter} from '../src/flight-apron.js';
@@ -134,4 +135,69 @@ test('the viewer takes a lone arrival away only while nobody looks', () => {
   assert.equal(layer.service.aircraftOf(trip.m, trip.leaves + 3800), null);
   assert.equal(look(apron, trip.leaves - 60), 1, 'and back when the clock goes back');
   layer.dispose();
+});
+
+// Every pair of aircraft that stands at the same time, by the drawn outlines and not by the planner's own rule.
+const touching = s => {
+  const bad = [];
+  for (let t = 30; t < DAY; t += 300) {
+    const parked = on(s, t).filter(r => r.pose.phase === 'parked' && !r.m.overflow).map(r => ({m: r.m, outline: parkedOutline(r.m.type, r.m.stand ?? r.m.residentStand)}));
+    parked.forEach((p, i) => { for (const q of parked.slice(0, i)) if (outlineGap(p.outline, q.outline) < .5) bad.push([t, p.m.flight_number, q.m.flight_number]); });
+  }
+  return bad;
+};
+
+test('two stands that converge are never used at the same time', () => {
+  // The stops are 40 m apart, more than a span, but the aircraft are turned tail towards tail.
+  const field = structuredClone(airfields), [stand] = field.airfields[0].stands;
+  const pair = [{...stand, id: 'K1', stop: [200, 0], heading_deg: 40}, {...stand, id: 'K2', stop: [200, 40], heading_deg: 140}];
+  field.airfields[0].stands = pair;
+  assert.ok(!standsCrowd({...pair[0], heading_deg: 90}, 'A320', {...pair[1], heading_deg: 90}, 'A320'), 'side by side they fit');
+  assert.ok(standsCrowd(pair[0], 'A320', pair[1], 'A320'));
+  assert.ok(standsCrowd(pair[0], 'B738', pair[1], 'AT76') && standsCrowd(pair[1], 'AT76', pair[0], 'B738'), 'for every pair of types, in both orders');
+  // Turned nose towards nose from afar the same distance of the stops is not enough either; away from each other it is.
+  assert.equal(outlineGap(parkedOutline('A320', {stop: [0, 0], heading_deg: 90}), parkedOutline('A320', {stop: [10, 0], heading_deg: 90})), 0);
+  const flights = [flight(1, 600, 'arrival', 'QA1', 'RYR', 'A320'), flight(1, 605, 'arrival', 'QB1', 'BTI', 'A320'),
+    flight(1, 650, 'departure', 'QA2', 'RYR', 'A320'), flight(1, 655, 'departure', 'QB2', 'BTI', 'A320')];
+  const s = compileService({schedule: {...week, flights}, options}, field, null, dates[1]);
+  assert.deepEqual(touching(s), []);
+  assert.equal(new Set(s.plan.movements.filter(m => m.stand && !m.overflow).map(m => m.stand.id)).size, 1);
+  // The validation of a plan sees it as well.
+  const plan = planFlightDay({...week, flights}, {...airport, stands: [pair[0], {...pair[1], stop: [200, 400]}]}, {...options, date: dates[1]});
+  assert.equal(new Set(plan.movements.map(m => m.stand.id)).size, 2);
+  for (const m of plan.movements) if (m.stand.id === 'K2') m.stand = pair[1];
+  assert.throws(() => checkFlightDay({...week, flights}, plan, {...options, date: dates[1]}), /double booked/);
+});
+
+test('a joined pair stands where its final type fits', () => {
+  // The practice field has stands for class C only: a wide-body has none, and its assumed partner must not bring it one.
+  const s = compile([flight(1, 600, 'arrival', 'QA1', 'RYR', 'B77W'), flight(1, 680, 'departure', 'QA2')], dates[1], {options: {runway: '18'}});
+  const small = s => s.plan.movements.filter(m => m.stand && !m.overflow && !standHolds(m.stand, m.type));
+  assert.deepEqual(small(s), []);
+  // With a large stand the pair is joined there, also over a night.
+  const field = structuredClone(airfields);
+  field.airfields[0].stands.find(s => s.id === 'S9').size_class = 'E';
+  const on = flights => compileService({schedule: {...week, flights}, options: {runway: '18'}}, field, network, dates[1]);
+  for (const flights of [[flight(1, 600, 'arrival', 'QA1', 'RYR', 'B77W'), flight(1, 680, 'departure', 'QA2')],
+    [flight(1, 1300, 'arrival', 'QA1', 'RYR', 'B77W'), flight(2, 400, 'departure', 'QA2')]]) {
+    const large = on(flights), a = by(large, 'QA1');
+    assert.deepEqual([small(large), a.stand?.id, a.pair !== null || a.overnight !== undefined], [[], 'S9', true]);
+  }
+  // A carrier with a known fleet of small aircraft does not fly a wide-body because its other flight is one.
+  const fleet = compile([flight(1, 600, 'arrival', 'QA1', 'RYR', 'B77W'), flight(1, 680, 'departure', 'QA2')]);
+  assert.equal(by(fleet, 'QA2').typeAdopted, undefined);
+});
+
+test('no random week puts an aircraft on a stand too small for it or through its neighbour', () => {
+  const types = ['A320', 'B738', 'AT76', 'E195', 'B77W', 'A332', 'C25C', 'A21N'], field = structuredClone(airfields);
+  field.airfields[0].stands.find(s => s.id === 'S9').size_class = 'E';
+  for (let run = 0; run < 12; run++) {
+    const flights = Array.from({length: 7 * 34}, (_, i) => flight(i % 7, Math.floor(random() * 1440), random() < .5 ? 'arrival' : 'departure', 'Q' + (1000 + i),
+      ['RYR', 'BTI', 'WZZ', 'AFR'][Math.floor(random() * 4)], random() < .5 ? types[Math.floor(random() * types.length)] : null, random() < .5 ? 'Observed' : 'Estimated'));
+    let s;
+    try { s = compileService({schedule: {...week, flights}, options}, field, network, dates[run % 7]); }
+    catch (error) { assert.match(error.message, /Runway capacity/); continue; }
+    assert.deepEqual(s.plan.movements.filter(m => m.stand && !m.overflow && !standHolds(m.stand, m.type)).map(m => m.flight_number), []);
+    assert.deepEqual(touching(s), []);
+  }
 });

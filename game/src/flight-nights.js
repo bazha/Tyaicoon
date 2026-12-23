@@ -4,7 +4,7 @@
 // both days. No runway time, movement or same-day pair changes. A night spans noon to noon: the stands of a day's
 // morning depend only on the night before it and those of its evening only on the night after it, so every day looks
 // the same whichever day the clock started from.
-import {fitsRoute, standConflict, standOrder, turnBounds} from './flight-plan.js';
+import {fitsRoute, standConflict, standHolds, standOrder, turnBounds} from './flight-plan.js';
 import {asOneType, bookings, couldBeOne, free, leg, settle} from './flight-stays.js';
 
 const DAY = 86400, NOON = 43200;
@@ -29,7 +29,7 @@ function nightStand(a, d, evening, morning, field, cfg) {
   const start = a.time, end = DAY + d.time;
   const tonight = bookings(evening, [a, d]), tomorrow = bookings(morning, [a, d]);
   const reach = {...cfg, unpairedSeconds: Infinity, fieldNodes: field.nodes};
-  const fits = s => !tonight.some(b => standConflict({type: a.type, start, end}, s, b))
+  const fits = s => standHolds(s, a.type) && !tonight.some(b => standConflict({type: a.type, start, end}, s, b))
     && !tomorrow.some(b => standConflict({type: a.type, start: start - DAY, end: end - DAY}, s, b))
     && fitsRoute(s, leg(a), null, reach) && fitsRoute(s, leg(d), null, reach);
   // Where the arrival or the departure would stand anyway, else the planner's own order.

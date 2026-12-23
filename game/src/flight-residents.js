@@ -3,7 +3,7 @@
 // one freighter on a remote stand. They are Synthetic, chosen once when the flight data is built (scripts/flight-day.mjs)
 // from the stands no covered day uses, and they stay parked. The count depends on the airfield's stands and nothing else.
 import {lookupAircraft} from './aircraft.js';
-import {sizeClass, standConflict} from './flight-plan.js';
+import {standConflict, standHolds} from './flight-plan.js';
 
 const DAY = 86400, classes = 'ABCDEF';
 export const RESIDENT_SHARE = 5, RESIDENT_MAX = 8;            // one for every five stands, never more than eight
@@ -33,7 +33,7 @@ export function chooseResidents(field, used) {
       || hash(field.id + '/' + a.id) - hash(field.id + '/' + b.id) || String(a.id).localeCompare(String(b.id), 'en'));
   function park(role, stand) {
     const type = residentRoles[role][0], own = {type, start: 0, end: DAY};
-    if (chosen.length >= cap || classes.indexOf(stand.size_class) < classes.indexOf(sizeClass(type))
+    if (chosen.length >= cap || !standHolds(stand, type)
         || [...booked, ...chosen.map(c => ({stand: c.at, type: c.type, start: 0, end: DAY}))].some(b => standConflict(own, stand, b))) return false;
     chosen.push({role, type, at: stand});
     return true;

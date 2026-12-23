@@ -3,6 +3,7 @@ import {flightAirframe, flightSpeeds, flightTypeKnown, flightTakeoffSpeeds, arri
 import {createFlightPath} from './flight-path.js';
 import {lineupRoute} from './flight-taxi-motion.js';
 import {placeLookup, brandNames} from './flight-places.js';
+import {PARKED_CLEARANCE_M, hasPose, outlineGap, parkedOutline} from './flight-outline.js';
 
 // All event times are in local seconds. The 60 s lower bound is for this
 // simulation; measured model occupancy can impose a longer separation.
@@ -415,6 +416,10 @@ function pairRows(rows, cfg) {
   }
 }
 
+// Whether an aircraft of a type may use a stand at all.
+export const standHolds = (stand, type) => typeof stand?.size_class === 'string' && /^[A-F]$/.test(stand.size_class)
+  && classes.indexOf(stand.size_class) >= classes.indexOf(sizeClass(type));
+
 const standPreference = (r, partner, cfg) => r.standPreference ?? r.stand_preference
   ?? partner?.standPreference ?? partner?.stand_preference
   ?? (Array.isArray(cfg.remoteAirlines) && cfg.remoteAirlines.includes(r.airline) ? 'remote' : 'contact');
@@ -426,8 +431,7 @@ export function standOrder(stands, r, partner, cfg) {
   const bridge = standPreference(r,partner,cfg) !== 'remote';
   const asked = s => Number(s.id === requested || s.ref === requested);
   const lent = s => Number(Boolean(cfg.residentStands?.includes(s.id)));
-  return stands.filter(s => s.connected!==false && typeof s.size_class === 'string' && /^[A-F]$/.test(s.size_class)
-    && classes.indexOf(s.size_class) >= classes.indexOf(r.sizeClass))
+  return stands.filter(s => s.connected!==false && standHolds(s,r.type))
     .sort((a, b) => asked(b) - asked(a) || lent(a) - lent(b)
       || Number(Boolean(b.bridge) === bridge) - Number(Boolean(a.bridge) === bridge)
       || classes.indexOf(a.size_class) - classes.indexOf(b.size_class)
@@ -476,12 +480,34 @@ function assignStands(rows, stands, cfg) {
   }
 }
 
+// Whether aircraft of two types cannot stand on two stands at once: the stops are too close for their spans, or the parked
+// aircraft themselves come within the clearance, as on stands that converge. Kept per pair of stands and types of an airfield.
+const crowded=new WeakMap();
+export function standsCrowd(stand,type,other,otherType) {
+  if (stand.id===other.id) return true;
+  if (!stand.stop || !other.stop) return false;
+  let of=crowded.get(stand), pairs=of?.get(other);
+  if (!pairs) {
+    if (!of) crowded.set(stand,of=new WeakMap());
+    of.set(other,pairs=new Map());
+  }
+  const key=type+'/'+otherType;
+  let answer=pairs.get(key);
+  if (answer===undefined) {
+    const spanA=wingspan(type), spanB=wingspan(otherType);
+    const distance=Math.hypot(stand.stop[0]-other.stop[0],stand.stop[1]-other.stop[1]);
+    answer=distance<(spanA+spanB)/2+1;
+    // Nothing of an aircraft is farther from its nose wheel than its length or half its span allows.
+    if (!answer && hasPose(stand) && hasPose(other)
+        && distance<flightAirframe(type).length+flightAirframe(otherType).length+(spanA+spanB)/2)
+      answer=outlineGap(parkedOutline(type,stand,spanA),parkedOutline(otherType,other,spanB))<PARKED_CLEARANCE_M;
+    pairs.set(key,answer);
+  }
+  return answer;
+}
 export function standConflict(a,stand,b) {
   if (a.start>=b.end || b.start>=a.end) return false;
-  if (stand.id===b.stand.id) return true;
-  if (!stand.stop || !b.stand.stop) return false;
-  const distance=Math.hypot(stand.stop[0]-b.stand.stop[0],stand.stop[1]-b.stand.stop[1]);
-  return distance<(wingspan(a.type)+wingspan(b.type))/2+1;
+  return standsCrowd(stand,a.type,b.stand,b.type);
 }
 
 export function fitsRoute(stand, movement, partner, cfg) {
@@ -624,6 +650,7 @@ export function checkFlightDay(schedule, plan, options = {}) {
     if (r.stand) {
       if (!finite(r.occupancy?.start) || !finite(r.occupancy?.end) || r.occupancy.start>=r.occupancy.end)
         throw Error('Invalid stand occupancy');
+      if (!standHolds(r.stand,r.type)) throw Error('Stand too small for the aircraft');
       if (r.pair!==null && r.pair<i) continue;
       const booking={stand:r.stand,type:r.type,...r.occupancy};
       if (occupied.some(other=>standConflict(booking,r.stand,other))) throw Error('Stand double booked');
