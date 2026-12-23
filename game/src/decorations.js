@@ -7,6 +7,7 @@
 // All sites of a group are merged: one draw by day, at most three with the lights on.
 import * as THREE from 'three';
 import {lightPower, standsOn} from './city-calendar.js';
+import {createFestiveHomes} from './festive-homes.js';
 import {fetchNamed, WAITS_S} from './named-fetch.js';
 
 export {standsOn};
@@ -160,11 +161,12 @@ const poolMaterial = uniforms => new THREE.ShaderMaterial({
     }`,
 });
 
-// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group that appears or goes: a frame and the shadows
-// have to be drawn again. `calendar` (createCityCalendar) decides at the instant of setInstant; without one a group stands in its
-// own days and is lit with the street lamps.
-export function createDecorations({groups, baseUrl, parent, project, calendar = null, changed = () => {}, load = fetchNamed,
-  wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
+// `groups`: the manifest's entries {id, from, to, file}. `changed` hears of a group with bodies that appears or goes: a frame and
+// the shadows have to be drawn again. `drawn` hears of lights alone, which cast no shadow: a frame is enough. `calendar`
+// (createCityCalendar) decides at the instant of setInstant; without one a group stands in its own days and is lit with the street
+// lamps. `reach`: how far away, in metres, lights on homes are drawn (festive-homes.js).
+export function createDecorations({groups, baseUrl, parent, project, calendar = null, changed = () => {}, drawn = () => {}, load = fetchNamed,
+  reach = 2000, wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
   const uniforms = {viewportHeight: {value: 1000}, power: {value: 0}}, size = new THREE.Vector2();
   // Groups lit with the street lamps share one power and one set of materials, and so do the groups of each other lighting rule: up
   // to three more materials for a rule, however many groups follow it, but the same programs and draw calls.
@@ -173,15 +175,15 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
     if (!lights.has(rule)) lights.set(rule, {power: {value: 0}, materials: null});
     return lights.get(rule);
   };
-  const rows = groups.map(entry => ({entry, object: null, lights: [], loading: false, stands: false,
+  const rows = groups.map(entry => ({entry, object: null, solid: false, lights: [], homes: null, loading: false, stands: false,
     lighting: {level: 1, followsLamps: true}, light: lightOf(calendar?.ownLight(entry.id) ?? null)}));
+  const eye = new THREE.Vector3(NaN, NaN, NaN);      // not known before the first frame
   let day = null, instant = null, from = Infinity, until = -Infinity;
 
   // Just after a release a file can be missing for a moment, and a phone can be offline for one: ask again, ever later, as
   // long as the day shown still needs it.
-  async function read(row) {
-    const {entry} = row;
-    const url = new URL(entry.file, new URL(baseUrl, globalThis.location?.href));
+  async function read(row, file = row.entry.file) {
+    const url = new URL(file, new URL(baseUrl, globalThis.location?.href));
     for (let tries = 0; ; tries++) {
       try {
         const response = await load(url, {priority: 'low'});
@@ -200,6 +202,10 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
     return {body: bodyMaterial(power), pools: poolMaterial(lit), bulbs: bulbMaterial(lit)};
   }
 
+  const measure = renderer => {
+    uniforms.viewportHeight.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y;
+  };
+
   function build(row, content) {
     const {body, bulbs, pools} = decorationGeometry(content, project);
     const {body: solid, pools: glow, bulbs: points} = row.light.materials ??= materialSet(row.light.power);
@@ -210,6 +216,7 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
       object.add(mesh);
       return mesh;
     };
+    row.solid = Boolean(body);
     if (body) {
       const mesh = add(new THREE.Mesh(body, solid));
       mesh.castShadow = mesh.receiveShadow = true;
@@ -217,12 +224,14 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
     if (pools) row.lights.push(add(new THREE.Mesh(pools, glow)));
     if (bulbs) {
       const mesh = add(new THREE.Points(bulbs, points));
-      mesh.onBeforeRender = renderer => {
-        uniforms.viewportHeight.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y;
-      };
+      mesh.onBeforeRender = measure;
       row.lights.push(mesh);
     }
     row.lights.forEach((mesh, i) => { mesh.renderOrder = 3 + i; });
+    if (content.homes) {
+      row.homes = createFestiveHomes({homes: content.homes, parts: row.entry.parts, parent: object, project, measure, drawn, reach,
+        uniforms: {...uniforms, power: row.light.power, lamps: uniforms.power}, read: file => read(row, file)});
+    }
     return object;
   }
 
@@ -261,18 +270,23 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
   }
 
   function show() {
-    let turned = false;
+    let turned = false, bodies = false;
     // A group that is away is dark, but the others on its rule are not.
     for (const {stands, lighting, light} of rows) {
       if (stands && light.power !== uniforms.power) light.power.value = lightPower(lighting, uniforms.power.value);
     }
-    for (const {object, lights, stands, light: {power}} of rows) {
+    for (const {object, solid, lights, homes, stands, light: {power}} of rows) {
       if (!object) continue;
-      turned ||= object.visible !== stands;
+      if (object.visible !== stands) {
+        turned = true;
+        bodies ||= solid;
+      }
       object.visible = stands;
       for (const mesh of lights) mesh.visible = power.value > 0;
+      if (stands) homes?.follow(eye);
     }
-    if (turned) changed();
+    if (bodies) changed();
+    else if (turned) drawn();
   }
 
   return {
@@ -281,6 +295,7 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
     setDate(date, shown = instant) {
       day = date;
       instant = shown;
+      for (const {homes} of rows) homes?.retry();
       return decide();
     },
     // The instant shown, on every paint of the clock: only one past a boundary of the calendar, either way, changes anything.
@@ -293,9 +308,14 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
       uniforms.power.value = power;
       show();
     },
+    // Where the camera is, before each frame: the lights on the homes near it are loaded and drawn.
+    follow(camera) {
+      camera.getWorldPosition(eye);
+      for (const {object, homes} of rows) if (object?.visible) homes?.follow(eye);
+    },
     // With a calendar also `light`, the power of the group's own lights.
-    stats: () => rows.map(({entry, object, loading, lights, light}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
-      drawCalls: object?.visible ? object.children.filter(mesh => mesh.visible).length : 0, lit: Boolean(object?.visible) && lights.some(mesh => mesh.visible),
+    stats: () => rows.map(({entry, object, loading, lights, homes, light}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
+      drawCalls: object?.visible ? object.children.filter(mesh => mesh.visible).length : 0, lit: Boolean(object?.visible) && light.power.value > 0 && Boolean(lights.length || homes),
       ...(calendar && {light: object?.visible ? light.power.value : 0})})),
   };
 }

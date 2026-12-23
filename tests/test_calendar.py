@@ -346,6 +346,18 @@ class CalendarBuildTests(CityCommands):
         del scene["calendar"]
         self.assertEqual(scene, plain)
 
+    def test_lights_on_homes_can_have_a_light_of_their_own(self):
+        project = self.project("harbor", calendar_file="calendar.json")
+        (project / "calendar.json").write_text(json.dumps(calendar(dict(evening=dict(kind="lit", follows="lamps", until="23:00")),
+                                                                   dict(id="strings", decoration="homes", lit="evening"))))
+        self.build(project / "area.json")
+        scene = json.loads((self.output / "harbor/scene.json").read_text())
+        [entry] = scene["calendar"]["entries"]
+        self.assertEqual((entry["decoration"], entry["lit"]), ("homes", "evening"))
+        self.assertEqual(scene["calendar"]["rules"][entry["stands"]], {"kind": "stands", "from": "12-06", "to": "01-06"})
+        self.assertTrue(next(row for row in scene["decorations"] if row["id"] == "homes")["parts"])
+        self.cli("verify", self.output / "harbor")
+
     def test_a_mistake_in_the_file_stops_the_build(self):
         folder = self.project("orchard", calendar_file="calendar.json")
         rule = '"evening": {"kind": "lit", "follows": "lamps"}'

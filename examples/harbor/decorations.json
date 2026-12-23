@@ -171,6 +171,24 @@
           "size_m": 0.45
         }
       ]
+    },
+    {
+      "id": "homes",
+      "from": "12-06",
+      "to": "01-06",
+      "homes": {
+        "note": "Invented: which home has lights follows from the seed and the id of the building.",
+        "seed": "alder",
+        "share": 0.8,
+        "neighbourhoods": [
+          {
+            "note": "Along the shore everyone chose white.",
+            "polygon": [[-0.00185, -0.0004], [0.00185, -0.0004], [0.00185, 0.00044], [-0.00185, 0.00044]],
+            "share": 1,
+            "palettes": {"cool": 1}
+          }
+        ]
+      }
     }
   ]
 }

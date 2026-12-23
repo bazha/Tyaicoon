@@ -1202,7 +1202,8 @@ async function loadViewer(data, baseUrl) {
   }
   // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
   const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
-    project: streaming.sceneFrame.project, calendar, changed: () => { cascades.invalidate('all'); render(); }}) : null;
+    project: streaming.sceneFrame.project, calendar, changed: () => { cascades.invalidate('all'); render(); },
+    drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
   const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
@@ -1411,6 +1412,7 @@ async function loadViewer(data, baseUrl) {
     const openingShot=window.__postcard?.player;
     try {
       openingShot?.before(camera,massing);
+      decorations?.follow(camera);
       if (perf && !yard) perf.render(scene,camera);
       else renderer.render(yard ?? scene,camera);
     } finally { openingShot?.after(camera); }

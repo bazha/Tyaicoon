@@ -91,6 +91,11 @@ class DecorationTests(unittest.TestCase):
                       {k: v for k, v in good.items() if k != "to"}, "star"):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "Invalid decoration"):
                 decoration_references(dict(decorations=[wrong]))
+        part = dict(at=[0, 0, 5], sha256=good["sha256"], file=good["file"])
+        self.assertEqual(decoration_references(dict(decorations=[dict(good, parts=[part])]))[1:], [part])
+        for parts in (part, ["star"], [dict(part, file="../scene.json")], [dict(part, sha256="x")], [dict(part, at=None)]):
+            with self.subTest(parts=parts), self.assertRaisesRegex(ValueError, "Invalid decoration"):
+                decoration_references(dict(decorations=[dict(good, parts=parts)]))
 
 
 class DecorationBuildTests(CityCommands):
@@ -99,9 +104,9 @@ class DecorationBuildTests(CityCommands):
         tiles = self.output / "harbor-tiles"
         manifest = json.loads((tiles / "scene.json").read_text())
         days = {row["id"]: (row["from"], row["to"]) for row in manifest["decorations"]}
-        self.assertEqual(days, {"square-tree": ("12-01", "01-06"), "quay-garland": ("12-06", "12-27")})
-        files = {row["file"] for row in manifest["decorations"]}
-        self.assertEqual(len(files), 2)
+        self.assertEqual(days, {"square-tree": ("12-01", "01-06"), "quay-garland": ("12-06", "12-27"), "homes": ("12-06", "01-06")})
+        files = {row["file"] for row in decoration_references(manifest)}
+        self.assertEqual(len(files), 4)                 # one for each group and one for the homes of a square kilometre
         self.cli("package", tiles, "--out", self.root / "site")
         self.assertEqual({p.name for p in (self.root / "site/generated/harbor-tiles").glob("decorations-*")}, files)
         with tempfile.TemporaryDirectory() as temp:
