@@ -7,7 +7,8 @@ stands. All times are local to the clock of the scene. The game works out the st
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from .decorations import _ID, fields, number, window
 
@@ -119,7 +120,12 @@ def compile_lit(rule, where):
     return out
 
 
-def compile_shows(rule, where, seen):
+def skipped(local, zone):
+    """Whether the clocks of the zone skip this wall time when they are put forward."""
+    return local.replace(tzinfo=zone).astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != local
+
+
+def compile_shows(rule, where, seen, zone):
     fields(rule, where, ("kind", "shows"))
     if not isinstance(rule["shows"], list) or not rule["shows"]:
         raise ValueError(f"{where}: shows needs a list of one or more shows")
@@ -130,13 +136,17 @@ def compile_shows(rule, where, seen):
         if identifier(show["id"], named) in seen:
             raise ValueError(f"{named} needs an id of its own in the calendar")
         seen.add(show["id"])
-        if moment(show["end"], f"{named}: end") <= moment(show["start"], f"{named}: start"):
+        start, end = moment(show["start"], f"{named}: start"), moment(show["end"], f"{named}: end")
+        if end <= start:
             raise ValueError(f"{named}: end is not after start: {show['start']} and {show['end']}")
+        # Both times then are the instant of the change, and the show would never play.
+        if zone and end.date() == start.date() and skipped(start, zone) and skipped(end, zone):
+            raise ValueError(f"{named}: start and end are both in the hour the clocks skip that night: {show['start']} and {show['end']}")
         shows.append({key: show[key] for key in ("id", "start", "end")})
     return {"kind": "performs", "shows": shows}
 
 
-def compile_rule(rule, where, shows):
+def compile_rule(rule, where, shows, zone=None):
     kind = rule.get("kind") if isinstance(rule, dict) else None
     if kind == "stands":
         fields(rule, where, ("kind", "from", "to"))
@@ -147,7 +157,7 @@ def compile_rule(rule, where, shows):
         fields(rule, where, ("kind", "hours"))
         return {"kind": "open", "hours": compile_hours(rule["hours"], f"{where}: hours")}
     if kind == "performs":
-        return compile_shows(rule, where, shows)
+        return compile_shows(rule, where, shows, zone)
     raise ValueError(f"{where} needs a kind: {', '.join(KINDS)}")
 
 
@@ -171,15 +181,23 @@ def compile_calendar(document, scene):
     fields(document, "The calendar file", ("version", "rules", "entries"))
     if type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("Unknown version of the calendar file")
-    if not (scene.get("clock") or {}).get("timeZone"):
+    zone_name = (scene.get("clock") or {}).get("timeZone")
+    if not zone_name or not isinstance(zone_name, str):
         raise ValueError("A calendar needs a clock with a timeZone in the area")
+    try:
+        zone = ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        # A machine without a time zone database cannot tell, and the game has its own.
+        if available_timezones():
+            raise ValueError(f"A calendar needs a clock with a timeZone that exists, got {zone_name!r}") from None
+        zone = None
     if not isinstance(document["rules"], dict) or not isinstance(document["entries"], list):
         raise ValueError("The calendar file needs rules as an object and entries as a list")
     shows = set()
     rules = {}
     for name, rule in document["rules"].items():
         identifier(name, f"Calendar rule {name!r}")
-        rules[name] = compile_rule(rule, f"Calendar rule {name!r}", shows)
+        rules[name] = compile_rule(rule, f"Calendar rule {name!r}", shows, zone)
     groups = {group["id"]: group for group in scene.get("decorations", ())}
     entries, bound = {}, {}
     for row in document["entries"]:

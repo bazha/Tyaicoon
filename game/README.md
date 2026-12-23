@@ -148,23 +148,29 @@ const state = calendar.at('stall', clock.instant);
 const power = lightPower(state.lighting, clock.lamps);
 ```
 
-- `opening` is `open`, `closed`, `unknown` (nobody has given the hours of that weekday) or null for an entry without opening hours.
+- `opening` is `open`, `closed`, `unknown` (nobody has given the hours of that weekday) or null for an entry without opening hours or one that does not stand now.
 - `performances` lists every running show as `{id, elapsed}`, in seconds since its start. Draw a show from `elapsed` alone and it is right after a seek, a rewind or a direct link.
-- `lighting` is null for an entry that has neither a lighting rule nor a decoration.
+- `lighting` is null for an entry that has neither a lighting rule nor a decoration. A lighting rule with `hours` is dark on a weekday it does not list.
+- An entry with a `decoration` and no `stands` rule stands in the days of its group.
 - `ofDecoration(id, instant)` finds the state by decoration group. `nextChange(instant)` is the next instant at which anything but `elapsed` can change.
 
-The state depends only on the instant and the clock's time zone. `season=` and the viewer's time zone do not matter. An entry that does not stand is dark, closed and silent, and no other entry is affected. `dates` replace the whole local day and win over `weekly`. Hours that run past midnight belong to the day they start on, so a day off does not cut short the night before.
+The state depends only on the instant and the clock's time zone. The viewer's time zone does not matter, and `season=` changes nothing when `date` and `time` are given. `?season=summer` on its own pins the clock to noon of the scenario day, or to 08:00 in a scene with a timetable, and the calendar follows that instant. An entry that does not stand is dark and silent and has no opening state, and no other entry is affected. `dates` replace the whole local day and win over `weekly`. Hours that run past midnight belong to the day they start on, so a day off does not cut short the night before.
 
 The clock paints in the tick that reaches `nextChange`, so a garland goes out at 23:00 sharp while the lamps burn on. A jump over several boundaries paints once, at its destination. A paused clock stays idle.
 
-When the clocks change, a local time becomes an instant exactly as when you set the clock to it (`civilInstant`):
+Groups on the same lighting rule share one set of materials, so the number of materials grows with the distinct rules and not with the groups.
 
-| Local time | East of Greenwich and in London | West of Greenwich |
+A calendar with a rule that cannot be evaluated is refused when it is created, with the entry and the field in the message. The viewer then warns in the console and shows the decorations in their own days.
+
+When the clocks change, a local time in the calendar means the first instant at which the city clock has reached it. The rule is the same in every time zone:
+
+| Local time | Instant | Example |
 | --- | --- | --- |
-| Skipped in spring | The instant an hour earlier: 03:30 in Vilnius is when the clock shows 02:30 | The instant an hour later: 02:30 in New York is when it shows 03:30 |
-| Repeated in autumn | The second time | The first time |
+| Skipped in spring | The change itself | Hours from 22:00 to 02:00 in Stockholm end when the clock jumps from 02:00 to 03:00. Hours from 02:30 begin then |
+| Repeated in autumn | The first occurrence | A light that burns until 02:30 goes out at the first 02:30 and stays out |
+| Midnight, where the change skips it | The first instant of the new day | On 24 April 2026 in Cairo the day begins at 01:00. Hours to 24:00 or 00:00 end there |
 
-An interval that crosses the change is an hour shorter or longer, and `elapsed` counts real seconds. An interval whose end comes out at or before its start does not happen that day. The days of `stands` follow the date on the clock.
+An interval that crosses the change is shorter or longer by the time skipped or repeated, and `elapsed` counts real seconds. An interval that lies wholly in the skipped time does not happen that day. Setting the clock by hand to a skipped or repeated time follows a rule of its own (`civilInstant` in [start-time.js](src/start-time.js)). The calendar then answers for the instant where the clock lands.
 
 To add a venue or an effect, give it an entry in the calendar, keep the `calendar` made in [main.js](src/main.js) and read `at(id, clock.instant)` on the page's `city-time-change` event. The clock sends it on every paint, boundaries included. Between paints only `elapsed` moves; read it again in each frame that draws the show.
 

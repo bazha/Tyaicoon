@@ -247,7 +247,7 @@ test('a light follows the lamps up to its cutoff, or keeps hours of its own', ()
   assert.equal(one({show: {kind: 'performs', shows: []}}).at('it', at('2026-12-10T06:00')).lighting, null);
 });
 
-test('shows overlap, and an entry that is away is dark, closed and silent', () => {
+test('shows overlap, and an entry that is away is dark and silent', () => {
   const shows = [{id: 'first', start: '2026-06-08T20:00', end: '2026-06-08T21:00'}, {id: 'second', start: '2026-06-08T20:30', end: '2026-06-08T22:00'}];
   const rules = {show: {kind: 'performs', shows}, glow: {kind: 'lit', hours: {weekly: daily(['00:00', '24:00'])}}, hours: {kind: 'open', hours: {weekly: {}}}};
   const it = one(rules);
@@ -255,7 +255,7 @@ test('shows overlap, and an entry that is away is dark, closed and silent', () =
   assert.deepEqual(it.at('it', at('2026-06-08T21:00')).performances, [{id: 'second', elapsed: 1800}]);
   const away = one({...rules, days: {kind: 'stands', from: '12-01', to: '12-31'}});
   assert.deepEqual(away.at('it', at('2026-06-08T20:45')),
-    {id: 'it', present: false, lighting: {level: 0, followsLamps: false}, opening: 'closed', performances: []});
+    {id: 'it', present: false, lighting: {level: 0, followsLamps: false}, opening: null, performances: []});
 });
 
 test('the next change is the nearest edge, and a shared rule is worked out once until then', () => {
@@ -292,27 +292,130 @@ test('between two changes the state stays as it is, through both changes of the 
   }
 });
 
-test('hours and shows across a change of the clocks follow the instants of the city clock', () => {
-  const it = one({hours: {kind: 'open', hours: {weekly: daily(['03:30', '05:00'])}},
-    show: {kind: 'performs', shows: [{id: 'spring', start: '2026-03-29T01:00', end: '2026-03-29T06:00'}, {id: 'autumn', start: '2026-10-25T01:00', end: '2026-10-25T06:00'}]}});
-  const utc = text => it.at('it', Date.parse(text));
-  assert.equal(utc('2026-03-29T03:00:00Z').performances.length, 0);               // 06:00, summer time
-  assert.equal(utc('2026-03-29T02:00:00Z').performances[0].elapsed, 3 * 3600);   // 05:00, an hour was skipped
-  assert.equal(utc('2026-10-25T03:00:00Z').performances[0].elapsed, 5 * 3600);   // 05:00, an hour came twice
-  // 03:30 does not exist in March: it is the instant at which the clock shows 02:30.
-  assert.deepEqual(['2026-03-29T00:29:59Z', '2026-03-29T00:30:00Z', '2026-03-29T02:00:00Z'].map(text => utc(text).opening), ['closed', 'open', 'closed']);
-  // 03:30 comes twice in October: the later one counts, once.
-  assert.deepEqual(['2026-10-25T00:30:00Z', '2026-10-25T01:29:59Z', '2026-10-25T01:30:00Z', '2026-10-25T03:00:00Z'].map(text => utc(text).opening), ['closed', 'closed', 'open', 'closed']);
-  // West of Greenwich the clock takes the other hour.
-  const west = one({hours: {kind: 'open', hours: {weekly: daily(['01:30', '03:00'])}}}, {}, 'America/New_York');
-  assert.deepEqual(['2026-11-01T05:29:59Z', '2026-11-01T05:30:00Z', '2026-11-01T07:59:59Z', '2026-11-01T08:00:00Z'].map(text => west.at('it', Date.parse(text)).opening), ['closed', 'open', 'open', 'closed']);
+// The instants below are absolute: comparing the calendar with itself would not notice a shared mistake.
+const HOUR = 3600000;
+// The spans of [first, last) in which `on` holds, to the minute.
+function spans(first, last, on) {
+  const found = [];
+  for (let t = Date.parse(first), was = false; t <= Date.parse(last); t += 60000) {
+    const is = on(t);
+    if (is && !was) found.push([new Date(t).toISOString().slice(0, 16)]);
+    if (was && !is) found.at(-1).push(new Date(t).toISOString().slice(0, 16));
+    was = is;
+  }
+  return found;
+}
+const openSpans = (zone, first, last, ...intervals) => {
+  const it = one({hours: {kind: 'open', hours: {weekly: daily(...intervals)}}}, {}, zone);
+  return spans(first, last, t => it.at('it', t).opening === 'open');
+};
+
+test('hours that end or start in the hour skipped in spring do so at the change itself', () => {
+  const stockholm = (...interval) => openSpans('Europe/Stockholm', '2026-03-28T12:00Z', '2026-03-29T12:00Z', interval);
+  assert.deepEqual(stockholm('22:00', '02:00'), [['2026-03-28T21:00', '2026-03-29T01:00']]);
+  assert.deepEqual(stockholm('22:00', '02:30'), [['2026-03-28T21:00', '2026-03-29T01:00']]);
+  assert.deepEqual(stockholm('22:00', '03:00'), [['2026-03-28T21:00', '2026-03-29T01:00']]);
+  assert.deepEqual(stockholm('02:30', '05:00'), [['2026-03-29T01:00', '2026-03-29T03:00']]);
+  assert.deepEqual(stockholm('02:15', '02:45'), []);
+  assert.deepEqual(openSpans('Europe/London', '2026-03-28T12:00Z', '2026-03-29T12:00Z', ['22:00', '01:30']), [['2026-03-28T22:00', '2026-03-29T01:00']]);
+  const newYork = (...interval) => openSpans('America/New_York', '2026-03-07T17:00Z', '2026-03-08T16:00Z', interval);
+  assert.deepEqual(newYork('22:00', '02:00'), [['2026-03-08T03:00', '2026-03-08T07:00']]);
+  assert.deepEqual(newYork('22:00', '02:30'), [['2026-03-08T03:00', '2026-03-08T07:00']]);
+  assert.deepEqual(newYork('02:30', '05:00'), [['2026-03-08T07:00', '2026-03-08T09:00']]);
+  // Half an hour is skipped on Lord Howe Island, at 02:00.
+  assert.deepEqual(openSpans('Australia/Lord_Howe', '2026-10-03T02:00Z', '2026-10-04T02:00Z', ['22:00', '02:15']), [['2026-10-03T11:30', '2026-10-03T15:30']]);
+});
+
+test('a time repeated in autumn is its first occurrence in every zone', () => {
+  const stockholm = (...interval) => openSpans('Europe/Stockholm', '2026-10-24T12:00Z', '2026-10-25T12:00Z', interval);
+  assert.deepEqual(stockholm('22:00', '02:30'), [['2026-10-24T20:00', '2026-10-25T00:30']]);
+  assert.deepEqual(stockholm('02:30', '05:00'), [['2026-10-25T00:30', '2026-10-25T04:00']]);
+  assert.deepEqual(stockholm('02:15', '02:45'), [['2026-10-25T00:15', '2026-10-25T00:45']]);
+  assert.deepEqual(stockholm('22:00', '03:00'), [['2026-10-24T20:00', '2026-10-25T02:00']]);
+  assert.deepEqual(openSpans('America/New_York', '2026-10-31T16:00Z', '2026-11-01T17:00Z', ['01:30', '03:00']), [['2026-11-01T05:30', '2026-11-01T08:00']]);
+});
+
+test('shows across a change of the clocks count real seconds', () => {
+  const shows = [['gap-end', '2026-03-29T01:30', '2026-03-29T02:00'], ['gap-start', '2026-03-29T02:20', '2026-03-29T04:00'],
+    ['spring', '2026-03-29T01:00', '2026-03-29T06:00'], ['autumn', '2026-10-25T01:00', '2026-10-25T06:00']].map(([id, start, end]) => ({id, start, end}));
+  const it = one({show: {kind: 'performs', shows}}, {}, 'Europe/Stockholm');
+  const running = (id, t) => it.at('it', t).performances.find(show => show.id === id);
+  const played = (id, day) => spans(day + 'T00:00Z', day + 'T12:00Z', t => Boolean(running(id, t)));
+  assert.deepEqual(played('gap-end', '2026-03-29'), [['2026-03-29T00:30', '2026-03-29T01:00']]);
+  assert.deepEqual(played('gap-start', '2026-03-29'), [['2026-03-29T01:00', '2026-03-29T02:00']]);
+  assert.equal(running('gap-start', Date.UTC(2026, 2, 29, 1)).elapsed, 0);
+  assert.equal(running('spring', Date.UTC(2026, 2, 29, 3)).elapsed, 3 * 3600);    // 05:00, an hour was skipped
+  assert.equal(running('spring', Date.UTC(2026, 2, 29, 4)), undefined);
+  assert.equal(running('autumn', Date.UTC(2026, 9, 25, 4)).elapsed, 5 * 3600);    // 05:00, an hour came twice
+});
+
+test('a day whose midnight is skipped begins at its first instant, for days, hours and the next change', () => {
+  // In Cairo 23 April 2026 ends at 22:00 UTC, when the clock jumps from 24:00 to 01:00.
+  const change = Date.UTC(2026, 3, 23, 22), first = '2026-04-23T12:00Z', last = '2026-04-24T12:00Z';
+  for (const end of ['24:00', '00:00', '00:30']) assert.deepEqual(openSpans('Africa/Cairo', first, last, ['18:00', end]), [['2026-04-23T16:00', '2026-04-23T22:00']], end);
+  assert.deepEqual(openSpans('Africa/Cairo', first, last, ['00:00', '02:00']), [['2026-04-23T22:00', '2026-04-23T23:00']]);
+  const days = {days: {kind: 'stands', from: '04-24', to: '04-24'}};
+  const it = one(days, {}, 'Africa/Cairo');
+  assert.deepEqual(spans(first, '2026-04-25T12:00Z', t => it.at('it', t).present), [['2026-04-23T22:00', '2026-04-24T21:00']]);
+  assert.equal(it.nextChange(change - HOUR), change);
+  assert.equal(it.nextChange(change), Date.UTC(2026, 3, 24, 21));
+  const hours = one({hours: {kind: 'open', hours: {weekly: daily(['18:00', '24:00'], ['00:30', '02:00'])}}}, {}, 'Africa/Cairo');
+  assert.equal(hours.nextChange(change - HOUR), change);
+  assert.equal(hours.nextChange(change), change + HOUR);
+  assert.equal(hours.at('it', change - 1).opening, 'open');
+  assert.equal(hours.at('it', change).opening, 'open');       // the hours from 00:30 begin at the change
+});
+
+test('a clock that goes back over midnight does not stall the calendar', () => {
+  // St. John's went from 00:01 back to 23:01 until 2011: 7 November 2010 begins at 02:30 UTC, and once only.
+  const it = one({days: {kind: 'stands', from: '11-07', to: '11-07'}}, {}, 'America/St_Johns'), start = Date.UTC(2010, 10, 7, 2, 30);
+  assert.equal(it.nextChange(start - HOUR), start);
+  for (const minutes of [0, 1, 30, 61]) {
+    const fresh = one({days: {kind: 'stands', from: '11-07', to: '11-07'}}, {}, 'America/St_Johns'), t = start + minutes * 60000;
+    assert.equal(fresh.at('it', t).present, true);
+    assert.equal(fresh.nextChange(t), Date.UTC(2010, 10, 8, 3, 30));
+  }
+});
+
+test('an absent entry has no opening state, and one that shares its rule keeps its own', () => {
+  const calendar = calendarOf({version: 1, rules: {trading: market.rules.trading, winter: market.rules.winter},
+    entries: [{id: 'away', stands: 'winter', open: 'trading'}, {id: 'here', open: 'trading'}]});
+  for (const [wall, away, here] of [['2026-07-01T12:00', null, 'open'], ['2026-07-01T22:00', null, 'closed'], ['2026-12-10T12:00', 'open', 'open']]) {
+    assert.deepEqual([calendar.at('away', at(wall)).opening, calendar.at('here', at(wall)).opening], [away, here], wall);
+  }
+});
+
+test('a light with hours is dark on a weekday it does not list', () => {
+  const it = one({glow: {kind: 'lit', hours: {weekly: {thu: [['18:00', '22:00']]}}}});
+  assert.deepEqual(['2026-12-10T20:00', '2026-12-11T20:00'].map(wall => it.at('it', at(wall)).lighting), [{level: 1, followsLamps: false}, {level: 0, followsLamps: false}]);
+});
+
+test('an entry with a decoration and no days of its own stands in the days of the group', () => {
+  const calendar = calendarOf({version: 1, rules: {}, entries: [{id: 'fair', decoration: 'booths'}]}, ZONE,
+    [{id: 'booths', from: '2026-12-01', to: '2026-12-02'}]);
+  assert.deepEqual(['2026-07-01T12:00', '2026-11-30T23:59', '2026-12-01T00:00', '2026-12-02T23:59', '2026-12-03T00:00'].map(wall => calendar.at('fair', at(wall)).present),
+    [false, false, true, true, false]);
+  assert.equal(calendar.ofDecoration('booths', at('2026-07-01T12:00')).present, false);
+});
+
+test('a rule that cannot be evaluated is refused at creation, by its entry and field', () => {
+  const hours = weekly => ({kind: 'open', hours: {weekly}}), show = {id: 'a', start: '2026-06-08T20:00', end: '2026-06-08T21:00'};
+  for (const [rule, field] of [
+    [{kind: 'open'}, 'hours'], [{kind: 'open', hours: []}, 'hours'], [hours({wed: 'all day'}), 'hours.weekly.wed'], [hours({wed: [['10:00']]}), 'hours.weekly.wed'],
+    [hours({wed: [['10:00', '25:00']]}), 'hours.weekly.wed'], [hours({wed: [['24:00', '01:00']]}), 'hours.weekly.wed'],
+    [{kind: 'open', hours: {dates: {'2026-12-24': null}}}, 'hours.dates.2026-12-24'],
+    [{kind: 'lit', follows: 'lamps', until: '25:00'}, 'until'], [{kind: 'lit'}, 'follows or hours'], [{kind: 'lit', follows: 'lamps', level: '1'}, 'level'],
+    [{kind: 'stands', to: '01-06'}, 'from'], [{kind: 'stands', from: '12-01', to: '13-01'}, 'to'], [{kind: 'stands', from: '12-01', to: '2027-01-06'}, 'to'],
+    [{kind: 'performs'}, 'shows'], [{kind: 'performs', shows: [{...show, end: '2026-06-08T25:00'}]}, 'end of show a'], [{kind: 'performs', shows: [{...show, start: undefined}]}, 'start of show a'],
+  ]) assert.throws(() => one({broken: rule}), error => error.message === `City calendar: it.${rule.kind} (rule broken) has no valid ${field}`, JSON.stringify(rule));
+  one({days: {kind: 'stands', from: '02-29', to: '02-29'}, hours: hours({wed: [], thu: [['10:00', '24:00']]})});
 });
 
 test('a scene without a calendar keeps its groups, and a broken calendar names the entry', () => {
   const calendar = calendarOf(undefined, ZONE, groups);
   assert.deepEqual(calendar.at('stall', at('2026-12-24T23:30')), {id: 'stall', present: true, lighting: {level: 1, followsLamps: true}, opening: null, performances: []});
   assert.equal(calendar.ofDecoration('stall', at('2027-12-24T12:00')).present, false);
-  assert.deepEqual(groups.map(({id}) => calendar.ownLight(id)), [false, false, false]);
+  assert.deepEqual(groups.map(({id}) => calendar.ownLight(id)), [null, null, null]);
   assert.throws(() => calendarOf({version: 2}), /version/);
   assert.throws(() => calendarOf({version: 1, rules: {}, entries: [{id: 'stall', open: 'gone'}]}), /stall\.open.*gone/);
 });

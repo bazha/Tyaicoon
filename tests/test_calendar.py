@@ -182,6 +182,17 @@ class CalendarTests(unittest.TestCase):
         for clock in (None, {"date": "2026-12-24"}):
             with self.subTest(clock=clock), self.refused("clock with a timeZone"):
                 compile_calendar(calendar({}), dict(SCENE, clock=clock))
+        with self.refused("timeZone that exists, got 'Mars/Olympus'"):
+            compile_calendar(calendar({}), dict(SCENE, clock={"date": "2026-12-24", "timeZone": "Mars/Olympus"}))
+
+    def test_a_show_inside_the_hour_the_clocks_skip_is_refused(self):
+        # Stockholm goes from 02:00 to 03:00 on 29 March 2026.
+        night = dict(SHOW, start="2026-03-29T02:10", end="2026-03-29T02:50")
+        with self.refused("show 'midnight': start and end are both in the hour the clocks skip"):
+            one("performs", shows=[night])
+        for start, end in (("2026-03-29T01:30", "2026-03-29T02:00"), ("2026-03-29T02:30", "2026-03-29T03:30"), ("2026-03-28T02:10", "2026-03-28T02:50")):
+            with self.subTest(start=start):
+                self.assertEqual(one("performs", shows=[dict(SHOW, start=start, end=end)])["shows"][0]["start"], start)
 
 
 class CalendarBuildTests(CityCommands):

@@ -166,11 +166,16 @@ const poolMaterial = uniforms => new THREE.ShaderMaterial({
 export function createDecorations({groups, baseUrl, parent, project, calendar = null, changed = () => {}, load = fetchNamed,
   wait = seconds => new Promise(resolve => setTimeout(resolve, 1000 * seconds))}) {
   const uniforms = {viewportHeight: {value: 1000}, power: {value: 0}}, size = new THREE.Vector2();
-  // Groups lit with the street lamps share one power and one set of materials. A group with a light of its own has its own: up to
-  // three more materials, but the same programs and draw calls.
+  // Groups lit with the street lamps share one power and one set of materials, and so do the groups of each other lighting rule: up
+  // to three more materials for a rule, however many groups follow it, but the same programs and draw calls.
+  const lights = new Map([[null, {power: uniforms.power, materials: null}]]);
+  const lightOf = rule => {
+    if (!lights.has(rule)) lights.set(rule, {power: {value: 0}, materials: null});
+    return lights.get(rule);
+  };
   const rows = groups.map(entry => ({entry, object: null, lights: [], loading: false, stands: false,
-    lighting: {level: 1, followsLamps: true}, power: calendar?.ownLight(entry.id) ? {value: 0} : uniforms.power}));
-  let day = null, instant = null, from = Infinity, until = -Infinity, materials = null;
+    lighting: {level: 1, followsLamps: true}, light: lightOf(calendar?.ownLight(entry.id) ?? null)}));
+  let day = null, instant = null, from = Infinity, until = -Infinity;
 
   // Just after a release a file can be missing for a moment, and a phone can be offline for one: ask again, ever later, as
   // long as the day shown still needs it.
@@ -197,7 +202,7 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
 
   function build(row, content) {
     const {body, bulbs, pools} = decorationGeometry(content, project);
-    const {body: solid, pools: glow, bulbs: points} = row.power === uniforms.power ? materials ??= materialSet(uniforms.power) : materialSet(row.power);
+    const {body: solid, pools: glow, bulbs: points} = row.light.materials ??= materialSet(row.light.power);
     const object = new THREE.Group();
     object.name = 'Decorations: ' + row.entry.id;
     const add = mesh => {
@@ -257,8 +262,11 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
 
   function show() {
     let turned = false;
-    for (const {object, lights, stands, lighting, power} of rows) {
-      if (power !== uniforms.power) power.value = lightPower(lighting, uniforms.power.value);
+    // A group that is away is dark, but the others on its rule are not.
+    for (const {stands, lighting, light} of rows) {
+      if (stands && light.power !== uniforms.power) light.power.value = lightPower(lighting, uniforms.power.value);
+    }
+    for (const {object, lights, stands, light: {power}} of rows) {
       if (!object) continue;
       turned ||= object.visible !== stands;
       object.visible = stands;
@@ -286,8 +294,8 @@ export function createDecorations({groups, baseUrl, parent, project, calendar = 
       show();
     },
     // With a calendar also `light`, the power of the group's own lights.
-    stats: () => rows.map(({entry, object, loading, lights, power}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
+    stats: () => rows.map(({entry, object, loading, lights, light}) => ({id: entry.id, loaded: Boolean(object), loading, visible: Boolean(object?.visible),
       drawCalls: object?.visible ? object.children.filter(mesh => mesh.visible).length : 0, lit: Boolean(object?.visible) && lights.some(mesh => mesh.visible),
-      ...(calendar && {light: object?.visible ? power.value : 0})})),
+      ...(calendar && {light: object?.visible ? light.power.value : 0})})),
   };
 }
