@@ -102,7 +102,7 @@ export function createDetails({element, nameRoot, enrich = () => ({}), onAction 
     button._action = item.action;
     button.dataset.id = item.id;
     if (preview) button.dataset.short = 'true';
-    const caption = make('span', 'det-destination', item.destination ? 'Fly to ' + item.destination : 'Fly there');
+    const caption = make('span', 'det-destination', item.destination ? 'Go to ' + item.destination : 'Go there');
     if (item.gloss) caption.append(make('span', 'det-gloss', ' (' + item.gloss + ')'));
     button.append(caption);
     if (item.range >= 10) button.append(make('span', 'det-range', metres(item.range)));

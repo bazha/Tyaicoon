@@ -1,0 +1,243 @@
+ident,type,name,latitude_deg,longitude_deg,iso_country,municipality,scheduled_service,icao_code,gps_code,iata_code,keywords
+0W0,seaplane_base,Seattle Seaplanes Seaplane Base,47.632212,-122.327653,US,Seattle,no,,K0W0,,Lake Union
+5WN2,small_airport,Eberle Ranch Airport,43.2682991027832,-89.4843978881836,US,Dane,no,,5WN2,,
+8WA8,heliport,Snoqualmie Valley Hospital Emergency Room Heliport,47.51470184326172,-121.8280029296875,US,King County,no,,8WA8,,
+8WA9,heliport,Broadcast House Helistop,47.617721,-122.350493,US,Seattle,no,,8WA9,,
+9WA0,heliport,Boeing Plant 2 Heliport,47.536747,-122.313441,US,Seattle,no,,9WA0,,
+9WA6,heliport,Puget Sound Plaza Heliport,47.60847,-122.33573,US,Seattle,no,,9WA6,,
+AL-0001,heliport,Lapraka Heliport,41.330782,19.795152,AL,Tirana,no,,,,"Lapraka Airfield, Tirana Aerodrome, OOH, ZOOH"
+AL-0004,heliport,Mother Teresa Hospital Heliport,41.339303,19.830489,AL,Tirana,no,,,,
+AL-0005,heliport,University Trauma Hospital Heliport,41.342857,19.793764,AL,Tirana,no,,,,
+AR-0051,heliport,Buenos Aires City Oscar and Juan Gálvez Autodrome Heliport,-34.693929,-58.460403,AR,Buenos Aires,no,,,,
+AR-0057,heliport,B. Churruca Heliport,-34.6407,-58.4094,AR,Buenos Aires,no,,,,
+AR-0091,heliport,Centinela Heliport,-34.582458,-58.37454,AR,Buenos Aires,no,,,,
+AR-0123,heliport,Darsena Sur Heliport,-34.6278,-58.3515,AR,Buenos Aires,no,,,,
+AR-0126,heliport,Dines (Doctor E. Escudero) Heliport,-34.57257,-58.40045,AR,Buenos Aires,no,,,,
+AR-0163,heliport,Fuerza Aérea(Edificio Cóndor) Heliport,-34.5858,-58.3681,AR,Buenos Aires,no,,,,
+AR-0197,heliport,Professor Juan P Garrahan National Pediatric Hospital Heliport,-34.630983,-58.393916,AR,Buenos Aires,no,,,,
+AR-0263,heliport,Madero Heliport,-34.6217,-58.3447,AR,Buenos Aires,no,,,,
+AR-0303,heliport,Presidencia de la Nación Heliport,-34.606446,-58.368451,AR,Buenos Aires,no,,,,
+AR-0337,heliport,Sanatorio Guemes Heliport,-34.597,-58.4219,AR,Buenos Aires,no,,,,
+AR-0347,heliport,Swiss Medical Heliport,-34.5808,-58.4294,AR,Buenos Aires,no,,,,
+AR-0358,heliport,Transener S.A. Heliport,-34.9136,-58.7222,AR,Ezeiza,no,,,,
+AR-0662,heliport,Madero Harbour Helipad,-34.620989,-58.360764,AR,Buenos Aires,no,,,,
+BA-0015,heliport,Banja Luka Hospital Heliport,44.784259,17.175871,BA,Banja Luka,no,,,,
+CN-0371,heliport,Lhasa Liuwuxiang Heliport,29.58933,91.02058,CN,Lhasa (Doilungdêqên),no,,,,
+CZ-0019,heliport,Ostrava HEMS Heliport,49.803333,18.230556,CZ,Ostrava,no,,LKOZ,,Area of Fire and Rescue Force
+CZ-0290,heliport,Martinov Heliport,49.855406,18.188242,CZ,Ostrava,no,,,,
+DAOO,large_airport,Oran Es-Sénia (Ahmed Ben Bella) International Airport,35.620648,-0.622486,DZ,Es-Sénia,yes,DAOO,DAOO,ORN,Es Senia
+DE-0014,heliport,Rostock University Helipad,54.08330154418945,12.100500106811523,DE,Rostock,no,,,,
+DE-0018,heliport,Frankfurt am Main Accident Hospital Roof Helipad (CHX2),50.145424,8.710111,DE,Frankfurt am Main,no,,,,
+DE-0020,heliport,Höchst Industrial Park Helipad,50.089386,8.538054,DE,Frankfurt am Main,no,,,,Industriepark Höchst Helipad
+DE-0070,heliport,Frankfurt am Main Police Headquarters Heliport,50.13276,8.67318,DE,Frankfurt am Main,no,,,,Hubschrauberlandeplatz Polizeipräsidium Frankfurt am Main
+DE-0497,heliport,Frankfurt Westside Heliport,50.089619,8.585571,DE,Frankfurt am Main,no,,,,
+DE-0509,heliport,Agaplesion Markus Hospital Heliport,50.13542,8.64781,DE,Frankfurt am Main,no,,,,
+DE-0510,heliport,Frankfurt University Hospital Heliport,50.095651,8.662482,DE,Frankfurt am Main,no,,,,
+DE-0511,heliport,Frankfurt University Hospital Neurology Clinic Heliport,50.09148,8.64743,DE,Frankfurt am Main,no,,,,
+DE-0512,heliport,Northwest Hospital Heliport,50.150067,8.61875,DE,Frankfurt am Main,no,,,,
+DE-0606,heliport,ADAC Air Rescue Station Leipzig/Schkeuditz-Dölzig Heliport (Christoph 61),51.35124,12.19252,DE,Schkeuditz,no,,,,
+DE-0643,heliport,Frankfurt Höchst Hospital Heliport,50.10987,8.54714,DE,Frankfurt am Main,no,,,,
+DE-0751,heliport,Sankt Georg Hospital Leipzig Reserve Heliport,51.38289,12.37341,DE,Leipzig,no,,,,
+DE-0752,heliport,Sankt George Hospital Leipzig Heliport,51.38325,12.37594,DE,Leipzig,no,,,,
+DE-0753,heliport,Leipzig University Hospital Heliport 1,51.33016,12.38692,DE,Leipzig,no,,,,
+DE-0754,heliport,Evangelical Deaconess Hospital Leipzig Heliport,51.34239,12.31806,DE,Leipzig,no,,,,Hubschrauberlandeplatz Evangelisches Diakonissenkrankenhaus Leipzig
+DE-0755,heliport,Leipzig Heart Center Ground Heliport,51.30605,12.43675,DE,Leipzig,no,,,,
+DE-0756,heliport,Leipzig Heart Center Rooftop Heliport,51.30757,12.43564,DE,Leipzig,no,,,,
+DE-0757,heliport,Sankt Elisabeth Hospital Leipzig Heliport,51.30341,12.37863,DE,Leipzig,no,,,,
+DE-0758,heliport,Helios Clinic Schkeuditz Heliport,51.39533,12.22929,DE,Schkeuditz,no,,,,
+DE-0760,heliport,Leipzig University Hospital Heliport 2,51.32916,12.38882,DE,Leipzig,no,,,,
+DE-0834,heliport,Leipzig Police Academy Heliport,51.37804,12.38731,DE,Leipzig,no,,,,Polizeifachschule Leipzig
+DE-0922,heliport,Frankfurt am Main Accident Hospital Roof Helipad,50.145472,8.708981,DE,Frankfurt,no,,,,
+DZ-0056,heliport,1st November University Hospital Heliport,35.701086,-0.582824,DZ,Oran,no,,,,
+EDDF,large_airport,Frankfurt Main Airport,50.026706,8.55835,DE,Frankfurt am Main,yes,EDDF,EDDF,FRA,"EDAF, Frankfurt am Main, Frankfurt Main, Rhein-Main Air Base, Zeppelinheim"
+EDDP,large_airport,Leipzig/Halle Airport,51.420657,12.232705,DE,Schkeuditz,yes,EDDP,EDDP,LEJ,Schkeuditz Airport
+EDFH,large_airport,Frankfurt-Hahn Airport,49.946353,7.261734,DE,Frankfurt am Main (Lautzenhausen),yes,EDFH,EDFH,HHN,
+EDVK,large_airport,Kassel Airport,51.418395,9.391638,DE,Calden,yes,EDVK,EDVK,KSF,Kassel-Calden
+EGGW,large_airport,London Luton Airport,51.874699,-0.368333,GB,"Luton, Luton",yes,EGGW,EGGW,LTN,LON
+EGKB,medium_airport,London Biggin Hill Airport,51.33079910279999,0.0324999988079,GB,London,no,EGKB,EGKB,BQH,"LON, RAF Biggin Hill"
+EGKK,large_airport,London Gatwick Airport,51.148744,-0.185739,GB,London,yes,EGKK,EGKK,LGW,"LON, Crawley, Charlwood"
+EGLC,medium_airport,London City Airport,51.505299,0.055278,GB,London,yes,EGLC,EGLC,LCY,LON
+EGLL,large_airport,London Heathrow Airport,51.470748,-0.459909,GB,London,yes,EGLL,EGLL,LHR,"LON, Londres"
+EGLW,heliport,London Heliport,51.46992,-0.179538,GB,London,no,EGLW,EGLW,,
+EGMC,medium_airport,London Southend Airport,51.570562,0.693627,GB,"Southend-on-Sea, Essex",yes,EGMC,EGMC,SEN,RAF Rochford
+EGSS,large_airport,London Stansted Airport,51.884998,0.235,GB,"London, Essex",yes,EGSS,EGSS,STN,LON
+ENHD,medium_airport,"Haugesund Airport, Karmøy",59.345299,5.20836,NO,Karmøy,yes,ENHD,ENHD,HAU,Karmoy
+ENHX,heliport,"Haugesund Heliport, Haugesund Hospital",59.408763,5.279548,NO,Haugesund,no,,ENHX,,
+ENKB,medium_airport,"Kristiansund Airport, Kvernberget",63.111801,7.82452,NO,Kvernberget,yes,ENKB,ENKB,KSU,"Kristiansund lufthavn, Kvernberget"
+ENML,medium_airport,"Molde Airport, Årø",62.744701,7.2625,NO,Årø,yes,ENML,ENML,MOL,Aro
+EPRZ,large_airport,Rzeszów-Jasionka Airport,50.109791,22.024155,PL,Jasionka,yes,EPRZ,EPRZ,RZE,
+ETNL,medium_airport,Rostock-Laage Airport,53.918201,12.2783,DE,Laage,yes,ETNL,ETNL,RLG,
+FIMP,large_airport,Sir Seewoosagur Ramgoolam International Airport,-20.430201,57.683601,MU,Plaine Magnien,yes,FIMP,FIMP,MRU,Plaisance International Airport
+FR-0084,heliport,La Pitié Salpétrière Hospital Heliport,48.837142,2.361358,FR,Paris,no,,,,"Centre Hospitalier La Pitié Salpétrière Heliport, 5th arrondissement"
+FR-0085,heliport,Lariboisière Hospital Heliport,48.88262,2.354472,FR,Paris,no,,,,"Centre Hospitalier Lariboisière Heliport, 10th arrondissement"
+FR-0129,heliport,Lille University Hospital Heliport,50.604229,3.035074,FR,"Lille, Nord",no,,,,
+FR-0191,heliport,Hyères Hospital Heliport,43.118728,6.111932,FR,"Hyères, Var",no,,,,
+FR-0197,heliport,Milhaud Heliport,43.113335,5.898056,FR,"Toulon, Var",no,,,,
+FR-0204,heliport,Toulon Sainte-Anne Army Teaching Hospital Heliport,43.133331,5.93,FR,"Toulon, Var",no,,,,
+FR-1148,heliport,Toulon Sainte Musse Hospital Heliport,43.124372,5.974844,FR,"Toulon, Var",no,,,,
+FR-1235,heliport,Lesquin SNCF DZ,50.567295,3.140152,FR,Lesquin,no,,,,
+GB-0342,heliport,Vanguard Heliport,51.490626,-0.025373,GB,London,no,,,,
+GB-0343,heliport,The Royal London Hospital Helipad,51.517868,-0.058343,GB,London,no,,,,
+GB-1092,heliport,King's College Hospital Helipad,51.467831,-0.091993,GB,London,no,,,,
+GF-0008,heliport,Rosemond Hospital Helipad,4.922635,-52.321762,GF,Cayenne,no,,,,
+GMFF,large_airport,Fes Saïss International Airport,33.927299,-4.97796,MA,Saïss,yes,GMFF,GMFF,FEZ,
+HL64,small_airport,Benghazi Aviation Club Airport,31.9757,20.026899,LY,Benghazi,no,,HL64,,"Qaryat Al Karmal Airport, Tika Agricultural Airstrip"
+HLLB,large_airport,Benina International Airport,32.096802,20.269501,LY,Benina,yes,HLLB,HLLB,BEN,"Benghazi, Soluch Airfield"
+IN-0075,heliport,Itanagar (Naharlagun) Heliport,27.111675,93.696106,IN,Itanagar,no,,,,
+IN-0076,heliport,[Duplicate] Itanagar (Naharlagun) Heliport,27.111675,93.696106,IN,Itanagar,no,,,,
+IN-0308,medium_airport,Itanagar Donyi Polo Hollongi Airport,26.96683,93.638792,IN,Hollongi,yes,VEHO,VEHO,HGI,
+IR-0019,small_airport,Konarak Air Base,25.33187,60.35659,IR,Konarak,no,,,,
+IR-0054,heliport,Chabahar Ramin Beach Police Heliport,25.27305,60.74962,IR,Chabahar,no,,,,
+IR-0055,heliport,Konarak Naval Heliport,25.29913,60.4376,IR,Konarak,no,,,,
+IR-0190,heliport,Konarak 10th Tactical Base Heliport,25.366041,60.362011,IR,Konarak,no,,,,
+IT-0061,heliport,Capitalia Heliport,41.824691,12.381729,IT,Rome,no,LIAD,LIAD,,
+IT-0356,small_airport,Giardini di Corcolle Airfield,41.900476,12.741902,IT,Roma,no,,,,Giardini di Corcolle
+IT-0444,small_airport,Roma East Airfield,41.914691,12.769538,IT,Roma,no,,,,"Roma Est, Corcolle"
+IT-0547,heliport,Elipadana Heliport,45.488697,9.196184,IT,Milan,no,,,,
+IT-0548,heliport,Fonte di Papa Heliport,42.047787,12.568338,IT,Rome,no,,,,Elitaliana
+IT-0619,heliport,San Raffaele Hospital Heliport,45.504324,9.260273,IT,Milano,no,,,,
+IT-0703,heliport,Ospedale San Camillo,41.86757,12.45755,IT,Roma,no,,,,
+IT-0747,heliport,Cattinara Hospital Heliport,45.632895,13.830104,IT,Trieste (TS),no,,,,
+IT-0752,heliport,Chiesa del Presidio Heliport,41.801993,12.498981,IT,Rome,no,,,,
+IT-0753,heliport,Solbiate Olona Heliport,45.643085,8.854013,IT,Milan,no,,,,
+IT-1012,small_airport,Vall'Ornara Airfield,42.04065,12.538278,IT,Roma (RM),no,,,,
+IT-1013,small_airport,Fonte di Papa,42.052272,12.566569,IT,Roma,no,,,,
+JP-0075,heliport,Ryuichi Yokoyama Memorial Manga Museum Helipad,33.558237,133.546947,JP,Kochi,no,,,,Yokoyama Ryu Memorial Comics Hall; Kochi
+JP-0076,heliport,Kochi Medical School Hospital Heliport,33.595289,133.615336,JP,Nankoku,no,,,,"Kochi Medical School Hospital, Kochi"
+JP-2536,heliport,Jonohira Heliport,33.59367,133.46802,JP,Kochi,no,,,,
+JP-2539,heliport,Chikamori Hospital Heliport,33.56456,133.54162,JP,Kochi,no,,,,
+JP-2540,heliport,Kochi Health Sciences Center Heliport,33.53085,133.58729,JP,Kochi,no,,,,
+JP-2541,heliport,Kochi Medical Center Heliport,33.53143,133.58536,JP,Kochi,no,,,,
+JP-3064,heliport,Kochi East Police Station Heliport,33.56942,133.59167,JP,Kochi,no,,,,
+JP-3066,heliport,Yaemon Heliport,33.57433,133.55697,JP,Kochi,no,,,,
+JP-3074,heliport,Harunocho Hirookakami Heliport,33.49905,133.45024,JP,Kochi,no,,,,
+JP-3088,heliport,Naro Heliport,33.63238,133.59569,JP,Nankoku,no,,,,
+JP-3089,heliport,Japan Red Cross Kochi Hospital Heliport,33.57764,133.54467,JP,Kochi,no,,,,
+JP-3090,heliport,Kochi Prefectural Chamber of Commerce Heliport,33.57307,133.57868,JP,Kochi,no,,,,
+JP-3091,heliport,Kuwao Heliport,33.6297,133.51518,JP,Kochi,no,,,,
+JP-3092,heliport,Kochi Prefectural Police Heliport,33.56346,133.53195,JP,Kochi,no,,,,
+K87Y,small_airport,Blackhawk Airfield,43.1049,-89.185501,US,Madison,no,,K87Y,,
+KBFI,medium_airport,King County International Airport - Boeing Field,47.527042,-122.29995,US,Seattle,yes,KBFI,KBFI,BFI,Boeing Field
+KMSN,medium_airport,Dane County Regional Truax Field,43.1399,-89.337502,US,Madison,yes,KMSN,KMSN,MSN,
+KPAE,medium_airport,Seattle Paine Field International Airport,47.9063,-122.281998,US,Everett,yes,KPAE,KPAE,PAE,"Snohomish County, Snohomish County Airport, Paine Field"
+KR-0038,heliport,Majang-ro Heliport,37.496329,126.698308,KR,Incheon,no,,,,
+KR-0043,heliport,[Duplicate] Majang-ro Heliport,37.496331,126.698311,KR,Incheon,no,,,,
+KR-0044,heliport,Sangok-dong Heliport,37.501438,126.697648,KR,Incheon,no,,,,
+KR-0876,heliport,KT Center Building Heliport,37.529572,126.871444,KR,Seoul,no,,,,KT Center
+KR-0877,heliport,Seoul Mobile Communication Building Heliport,37.527844,126.871727,KR,Seoul,no,,,,Seoul Mobile Communication
+KR-0878,heliport,Hyundai Dream Tower Heliport,37.527563,126.871505,KR,Seoul,no,,,,Hyundai Dream Tower
+KR-0879,heliport,Korea Broadcasters Center Heliport,37.5272,126.871413,KR,Seoul,no,,,,Korea Broadcasters Center
+KR-0880,heliport,Mokdong Trapalace Western Avenue Apartments Heliports,37.525782,126.871123,KR,Seoul,no,,,,Mokdong Trapalace Western Avenue Apartment
+KR-0881,heliport,Mokdong Hyperion 2nd Apartments Heliports,37.524952,126.870707,KR,Seoul,no,,,,Mokdong Hyperion 2nd Apartment
+KR-0882,heliport,Mokdong Samsung Cherville 1st Apartments Heliport,37.522553,126.870131,KR,Seoul,no,,,,Mokdong Samsung Cherville 1st Apartment
+KR-0883,heliport,Mokdong Samsung Cherville 2nd Apartments Heliports,37.521525,126.870348,KR,Seoul,no,,,,Mokdong Samsung Cherville 2nd Apartment
+KR-0885,heliport,Mokdong Isabella Apartments Heliport,37.516164,126.862504,KR,Seoul,no,,,,Mokdong Isabella Apartment
+KR-0914,heliport,Daimyung 8th (Hoimyung) Heliport,37.485568,126.877308,KR,Seoul,no,,,,Daimyung 8th (Hoimyung)
+KR-0915,heliport,Byeoksan Digital Valley 2nd Heliport,37.484508,126.878047,KR,Seoul,no,,,,Byeoksan Digital Valley 2nd
+KR-1117,heliport,Jangdo Helipad,37.549751,126.606721,KR,Incheon,no,,,,
+KSEA,large_airport,Seattle–Tacoma International Airport,47.447943,-122.310276,US,Seattle,yes,KSEA,KSEA,SEA,"Sea-Tac Airport, SeaTac Airport"
+LATI,large_airport,Tirana International Airport Mother Teresa,41.4147,19.7206,AL,Rinas,yes,LATI,LATI,TIA,"Rinas International Airport, Aeroporti Nënë Tereza"
+LFPB,large_airport,Paris-Le Bourget International Airport,48.962276,2.436539,FR,Paris,no,LFPB,LFPB,LBG,PAR
+LFPG,large_airport,Charles de Gaulle International Airport,49.00896,2.554117,FR,"Paris (Roissy-en-France, Val-d'Oise)",yes,LFPG,LFPG,CDG,"PAR, Aéroport Roissy-Charles de Gaulle, Roissy Airport"
+LFPO,large_airport,Paris-Orly Airport,48.729499,2.358963,FR,"Paris (Orly, Val-de-Marne)",yes,LFPO,LFPO,ORY,
+LFQQ,large_airport,Lille Airport,50.566564,3.102429,FR,Lesquin,yes,LFQQ,LFQQ,LIL,Aéroport de Lille. Lille-Lesquin Airport
+LFSB,large_airport,EuroAirport Basel–Mulhouse–Freiburg,47.60068,7.521117,FR,Bâle / Mulhouse,yes,LFSB,LFSB,BSL,"MLH, EAP, LSZM, Bâle, Basle"
+LFTH,medium_airport,Toulon-Hyères Airport,43.097301,6.14603,FR,"Hyères, Var",yes,LFTH,LFTH,TLN,"La Palyvestre, Toulon"
+LFTZ,small_airport,La Môle Airport,43.205399,6.482,FR,Saint-Tropez,yes,LFTZ,LFTZ,LTT,"Golfe du Saint-Tropez, Saint-Tropez"
+LIMC,large_airport,Milan Malpensa International Airport,45.6306,8.72811,IT,Ferno (VA),yes,LIMC,LIMC,MXP,"MIL, Silvio Berlusconi"
+LIME,large_airport,Il Caravaggio International Airport,45.669362,9.708851,IT,Orio al Serio (BG),yes,LIME,LIME,BGY,"Orio al Serio International Airport, Il Caravaggio International Airport, Milan Bergamo Airport"
+LIML,large_airport,Milano Linate Airport,45.445099,9.27674,IT,Segrate (MI),yes,LIML,LIML,LIN,E Forlanini
+LIPQ,large_airport,Trieste Airport,45.827862,13.466672,IT,Ronchi dei Legionari/Trieste,yes,LIPQ,LIPQ,TRS,"Ronchi Dei Legionari Airport, Trieste-Ronchi dei Legionari Airport"
+LIRA,large_airport,Ciampino–G. B. Pastine International Airport,41.798769,12.595331,IT,Rome,yes,LIRA,LIRA,CIA,"ROM, Giovan Battista Pastine Airport"
+LIRC,heliport,Centocelle Heliport,41.8729,12.5637,IT,Rome,no,,LIRC,,
+LIRF,large_airport,Rome–Fiumicino Leonardo da Vinci International Airport,41.804532,12.251998,IT,Rome,yes,LIRF,LIRF,FCO,"ROM, Rome Fiumicino Airport, Fiumicino Airport"
+LIRU,medium_airport,Rome Urbe Airport,41.952096,12.502231,IT,Rome,no,LIRU,LIRU,,ROM
+LKMT,large_airport,Leoš Janáček Airport Ostrava,49.696301,18.111099,CZ,Mošnov,yes,LKMT,LKMT,OSR,Ostrava-Mošnov International Airport
+LQBK,large_airport,Banja Luka International Airport,44.941399,17.297501,BA,Mahovljani,yes,LQBK,LQBK,BNX,Mahovljani Airport
+LRCK,large_airport,Mihail Kogălniceanu International Airport,44.362202,28.4883,RO,Constanța,yes,LRCK,LRCK,CND,"Constanța, Mihail Kogalniceanu, RoAF 57th Air Base"
+LRTC,medium_airport,Tulcea Danube Delta Airport,45.0625,28.7143,RO,Mihail Kogălniceanu,no,LRTC,LRTC,TCE,"Cataloi Airport, Aeroportul Delta Dunării Tulcea"
+LTBE,small_airport,Bursa Yunuseli Airport,40.233243,29.005583,TR,Bursa,no,LTBE,LTBE,,BTZ
+LTBR,medium_airport,Bursa Yenişehir Airport,40.255199,29.562599,TR,Yenişehir,yes,LTBR,LTBR,YEI,
+LTBV,small_airport,Bodrum-Imsık Airport,37.140099,27.669701,TR,Bodrum,no,LTBV,LTBV,BXN,
+LTFE,large_airport,Milas Bodrum International Airport,37.249314,27.66401,TR,Bodrum,yes,LTFE,LTFE,BJV,
+MMTL,large_airport,Felipe Carrillo Puerto International Airport Tulum,20.172098,-87.660272,MX,Tulum,yes,MMTL,MMTL,TQO,
+MMTU,small_airport,Base Aeronaval de Tulum,20.227301,-87.438203,MX,Tulum,no,MMTU,MMTU,TUY,MM49
+MPHO,medium_airport,Panamá Pacífico International Airport,8.91479,-79.599602,PA,Panamá City,yes,MPPA,MPPA,BLB,"MPHO, HOW, Howard Air Force Base, Panama Pacifico"
+MPTO,large_airport,Tocumen International Airport,9.07136,-79.383499,PA,Tocumen,yes,MPTO,MPTO,PTY,La Joya No 1
+MX-0235,small_airport,Punta Pájaros Airfield,19.61463,-87.42622,MX,Felipe Carrillo Puerto,no,,,,
+MX-0236,small_airport,Aeródromo “Felipe Carrillo Puerto”,19.61013,-88.074291,MX,Felipe Carrillo Puerto,no,,,,"MM55, MM1V"
+MX-1458,heliport,Helipuerto Punta Estrella,19.53962,-87.424092,MX,Felipe Carrillo Puerto,no,,,,
+MX-1907,heliport,Helipuerto Casa Blanca,19.600365,-87.413138,MX,Felipe Carrillo Puerto,no,,,,
+MX-2230,heliport,Botz-Ha Heliport,20.231444,-87.424333,MX,Tulum,no,,,,
+MX-2251,heliport,Esencia Hotel Heliport,20.479444,-87.254722,MX,Tulum,no,,,,
+NFNA,large_airport,Nausori International Airport,-18.044226,178.561486,FJ,Nausori,yes,NFNA,NFNA,SUV,
+NO-0052,heliport,"Kristiansund Heliport, Hospital",63.107631,7.723485,NO,Kristiansund,no,,,,
+NO-0053,heliport,"Molde Heliport, Hospital",62.737088,7.135475,NO,Molde,no,,,,
+OIZC,medium_airport,Chabahar Konarak International Airport,25.44319,60.382167,IR,Konarak,yes,OIZC,OIZC,ZBR,
+PA-0008,small_airport,La Joya Airport,9.13856029510498,-79.24019622802734,PA,La Joya,no,,,,
+RCSS,large_airport,Taipei Songshan International Airport,25.067244,121.552822,TW,Taipei (Songshan),yes,RCSS,RCSS,TSA,"Sungshan Airport, 台北松山機場, 臺北松山機場"
+RCTP,large_airport,Taiwan Taoyuan International Airport,25.0777,121.233002,TW,Taoyuan,yes,RCTP,RCTP,TPE,"Taoyuan County, Dayuan District. 臺灣桃園國際機場"
+RJOK,large_airport,Kochi Ryoma Airport,33.545217,133.670166,JP,Nankoku,yes,RJOK,RJOK,KCZ,"Kochi, Nankoku, RJOK, KCZ"
+RK1D,heliport,C 106 Heliport,37.623388,126.643615,KR,Incheon,no,,RK1D,,
+RKSI,large_airport,Incheon International Airport,37.469101,126.450996,KR,Seoul,yes,RKSI,RKSI,ICN,
+RKSS,large_airport,Seoul Gimpo International Airport,37.5583,126.791,KR,Seoul,yes,RKSS,RKSS,GMP,Kimpo
+RO-0036,heliport,SMURD Heliport,44.141804,28.591412,RO,Constanța,no,,,,
+RO-0037,heliport,King Carol I Lighthouse Heliport,44.15982,28.65775,RO,Constanța,no,,,,
+RO-0038,heliport,Constanța Naval Heliport,44.15778,28.66116,RO,Constanța,no,,,,
+RO-0039,heliport,Mamaia Heliport,44.23659,28.62099,RO,Constanța,no,,,,
+RU-0956,small_airport,Vladikavkaz Gizel' Airfield,43.073397,44.586704,RU,Vladikavkaz,no,,,,ЬРМД
+SABE,large_airport,Aeroparque Jorge Newbery,-34.559419,-58.415536,AR,Buenos Aires,yes,SABE,SABE,AEP,
+SAEZ,large_airport,Ezeiza International Airport - Ministro Pistarini,-34.8222,-58.5358,AR,Buenos Aires (Ezeiza),yes,SAEZ,SAEZ,EZE,"BUE, Ezeiza International Airport"
+SELT,medium_airport,Cotopaxi International Airport,-0.906833,-78.615799,EC,Latacunga,yes,SELT,SELT,LTX,"Latacunga, Vulcano, Ecuador, Cargo, Long runway, Height"
+SERS,small_airport,Cristal Airport,-0.999248,-79.358836,EC,Cotopaxi,no,,SERS,,
+SOCA,large_airport,Cayenne – Félix Eboué Airport,4.819964,-52.361326,GF,Matoury,yes,SOCA,SOCA,CAY,"Cayenne-Rochambeau, Matoury"
+SVMI,large_airport,Maiquetía Simón Bolívar International Airport,10.602214,-66.991174,VE,Maiquetía,yes,SVMI,SVMI,CCS,Caracas
+TH-0006,small_airport,Thung Si Kan Airport,13.94571,100.57441,TH,Don Mueang,no,,,,
+TH-0047,heliport,Ram Inthra Police Heliport,13.860447,100.633909,TH,Bangkok,no,,,,
+TR-0166,heliport,D-Marin Turgutreis Marina Heliport,37.002792,27.258346,TR,Bodrum,no,,,,
+TR-0200,heliport,Kaplankaya Heliport,37.315101,27.400508,TR,Milas,no,,,,
+TW-0009,heliport,CTS (China Television System) Helipad,25.043496,121.556393,TW,Taipei (Da'an),no,,,,"CTS, China Television System, 中國電視系統"
+TW-0018,heliport,Taipei City Police Department Nangang Precinct Heliport,25.055333,121.594626,TW,Taipei,no,,,,"Nan-Gang Police District, 南港警區直升機停機坪"
+TW-0023,heliport,Taipei City Hall Helipad,25.037519,121.564545,TW,Taipei,no,,,,Taipei City Hall
+TW-0024,heliport,Taipei City Hospital Zhongxing Branch Heliport,25.051111,121.508881,TW,Taipei,no,,,,"Taipei City Hospital, 台北市醫院直升機場"
+TW-0026,heliport,Taipei Grand Hyatt Hotel Helipad,25.034933,121.562527,TW,Taipei,no,,,,"Taipei Grand Hyatt Hotel Helipad, 台北貿易中心直升機停機坪"
+TW-0027,heliport,Taipei World Trade Center Helipad,25.033467,121.561098,TW,Taipei,no,,,,"Taipei Trade Center, 台北貿易中心直升機停機坪"
+TW-0028,heliport,Taipei Veterans General Hospital Heliport,25.120309,121.520064,TW,Taipei (Beitou),no,,,,"Taipei Veterans’ General Hospital Helipad, 台北退伍軍人總醫院直升機停機坪"
+TW-0075,heliport,Camp Gaoshanding Heliport,24.9196,121.15372,TW,Taoyuan,no,,,,
+TW-0081,heliport,Taipei City Hospital Renai Branch Heliport,25.03734,121.54546,TW,Taipei,no,,,,
+UGKO,large_airport,David the Builder Kutaisi International Airport,42.177448,42.485353,GE,Kopitnari,yes,UGKO,UGKO,KUT,Kopitnari
+URMO,medium_airport,Vladikavkaz Beslan International Airport,43.205101,44.606602,RU,Beslan,yes,URMO,URMO,OGZ,"УРМО, Beslan Airport, Аэропорт Беслан, Аэропорт Владикавказ"
+US-3434,heliport,Seattle Police Harbor Patrol Heliport,47.64526,-122.33724,US,Seattle,no,,,,
+VE-0038,heliport,Helicópteros del Caribe Heliport,10.59562,-66.997693,VE,Maiquetía,no,,,,
+VE-0451,heliport,Hospital de Clínicas Caracas HLS,10.510195,-66.898877,VE,Caracas,no,,,,
+VE-0452,heliport,Torre Mercantil HLS,10.505339,-66.899893,VE,Caracas,no,,,,
+VE-0453,heliport,Confinanzas HLS,10.505276,-66.89889,VE,Caracas,no,,,,
+VE-0455,heliport,Torre Oeste HLS,10.498771,-66.901984,VE,Caracas,no,,,,
+VE-0457,heliport,Torre Ministerial HLS,10.503415,-66.91176,VE,Caracas,no,,,,
+VE-0458,heliport,BDV Tower Helistop,10.504432,-66.913903,VE,Caracas,no,,,,
+VE-0459,heliport,BCV HLS,10.508177,-66.914978,VE,Caracas,no,,,,
+VE-0460,heliport,Miraflores Heliport,10.508253,-66.920031,VE,Caracas,no,,,,
+VE-0461,heliport,Periférico de Catia HLS,10.513832,-66.94233,VE,Caracas,no,,,,
+VE-0462,heliport,Hospital Militar Caracas HLS,10.497452,-66.938864,VE,Caracas,no,,,,
+VE-0463,heliport,Bloque Dearmas HLS,10.486971,-66.945013,VE,Caracas,no,,,,
+VE-0464,heliport,Pérez Carreño Hospital Heliport,10.480228,-66.95354,VE,Caracas,no,,,,
+VTBD,large_airport,Don Mueang International Airport,13.9126,100.607002,TH,Bangkok,yes,VTBD,VTBD,DMK,"Old Bangkok International Airport, Don Muang Royal Thai Air Force Base"
+VTBS,large_airport,Suvarnabhumi Airport,13.6811,100.747002,TH,Bangkok,yes,VTBS,VTBS,BKK,
+VTSM,large_airport,Samui International Airport,9.54779,100.061996,TH,Na Thon (Ko Samui Island),yes,VTSM,VTSM,USM,
+W55,seaplane_base,Kenmore Air Harbor Seaplane Base,47.629002,-122.338997,US,Seattle,yes,,W55,LKE,"WA57, Lake Union"
+WA53,heliport,Harborview Medical Center Heliport,47.604000091552734,-122.322998046875,US,Seattle,no,,WA53,,
+WA54,heliport,Safeco Plaza Heliport,47.606091,-122.333837,US,Seattle,no,,WA54,,1001 Fourth Avenue Plaza Heliport
+WA55,heliport,Elliott Park Heliport,47.619652,-122.36031,US,Seattle,no,,WA55,,
+WI65,small_airport,Dane Airport,43.222198486328125,-89.46820068359375,US,Dane,no,,WI65,,
+WI93,heliport,Meriter/Park Heliport,43.06560134887695,-89.40180206298828,US,Madison,no,,WI93,,
+WI94,heliport,Army Guard Heliport,43.125932,-89.33966,US,Madison,no,,WI94,,
+WN16,heliport,KOMO TV Heliport,47.619572,-122.348642,US,Seattle,no,,WN16,,
+WS27,heliport,Uw Hospital & Clinics Heliport,43.075801849365234,-89.43289947509766,US,Madison,no,,WS27,,
+WS52,heliport,"SSM Health, St. Marys Hospital - Madison Heliport",43.059129,-89.402404,US,Madison,no,,WS52,,St Marys Hospital Medical Center
+WT22,heliport,Graves Field Heliport,47.658056,-122.298333,US,Seattle,no,,WT22,,
+YBDV,medium_airport,Birdsville Airport,-25.897499084472656,139.34800720214844,AU,,yes,YBDV,YBDV,BVI,
+YNRH,heliport,Newcastle Regional Heliport,-32.87909,151.72803,AU,Newcastle,no,,YNRH,,
+YWLM,large_airport,Newcastle Airport,-32.796114,151.835025,AU,Williamtown,yes,YWLM,YWLM,NTL,"RAAF Base Williamtown, Williamtown Airport"
+YXFV,heliport,Newcastle Westpac Base Heliport,-32.920528,151.729266,AU,Newcastle,no,,YXFV,,
+YXJH,heliport,John Hunter Hospital Helipad,-32.924048,151.693415,AU,Newcastle,no,,YXJH,,
+ZULS,large_airport,Lhasa Gonggar International Airport,29.298001,90.911951,CN,Shannan (Gonggar),yes,ZULS,ZULS,LXA,
