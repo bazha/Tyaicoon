@@ -52,6 +52,21 @@ async function loadCheck() {
   await page.close();
   return result;
 }
+// The board on a phone in the late evening: it fits the page and says where tomorrow begins.
+async function boardCheck() {
+  const page=await browser.newPage({viewport:{width:375,height:667},deviceScaleFactor:2});
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(new URL('/flight-day.html?schedule=week&profile=low',base).href);
+  await page.waitForFunction(()=>window.__flightDemo,undefined,{timeout:10000});
+  await page.evaluate(()=>{window.__flightDemo.show('apron',true); window.__flightDemo.seek(82000);});
+  await page.locator('.next-event-list').click();
+  await page.screenshot({path:output+'/phone-board.png'});
+  const board=await page.evaluate(()=>({width:document.documentElement.scrollWidth,
+    days:[...document.querySelectorAll('.flight-day')].map(e=>e.textContent)}));
+  await page.close();
+  assert.deepEqual(board,{width:375,days:['Tomorrow']});
+  return board;
+}
 try {
   for(const profile of args.includes('--load-only')?[]:['high','low','minimal']) {
     const phone=profile!=='high';
@@ -110,6 +125,7 @@ try {
     }
     await page.close();
   }
+  if(!args.includes('--load-only')) report.board=await boardCheck();
   report.fortyAircraft=await loadCheck();
   assert.deepEqual(errors,[]);
   await writeFile(output+'/flight-check.json',JSON.stringify(report,null,2));

@@ -284,6 +284,8 @@ if (params.has('loadCheck')) {
   renderer.render(scene,camera);
   window.__flightLoadCheck={
     inspect() {
+      // The lamps are counted while a frame is drawn, so the very first frame has none of them yet.
+      renderer.render(scene,camera);
       const {visible,triangles,paintBytes,movements,issues,dropped,aircraft}=fleetLayer.stats();
       const {calls}=renderer.info.render;
       const {textures,geometries}=renderer.info.memory;
