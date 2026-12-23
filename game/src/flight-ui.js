@@ -102,7 +102,7 @@ export function createFlightUI({source,reference,live=()=>null,status=()=>null,d
     const {m}=shown[i], a=aircraftFor(source().service,m,now());
     if(!a) return;
     select(a);
-    if(following && inside(a)) following.start();
+    if(following && inside(a)) { following.start(); card.refresh(); }
     else if(view) goTo(eventView(m,field(),elevation));
   }
   function open(from) {
