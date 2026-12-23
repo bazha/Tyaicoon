@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Readable names for a timetable. `schedule.places` (docs/FLIGHT-DAY.md) lists only the airports the timetable refers to:
-// {columns: [iata, icao, city, country, name, label], rows}. An unknown code or an empty cell is null, never a guess.
-const columns = ['iata', 'icao', 'city', 'country', 'name', 'label'];
+// {columns: [iata, icao, city, country, name, label, basis], rows}. `basis` says where the city comes from (Observed in the
+// source, Derived by rule or Override); a table without that column is accepted. An unknown code or an empty cell is null, never a guess.
+const columns = ['iata', 'icao', 'city', 'country', 'name', 'label', 'basis'];
 // Text that can be shown on a page: no control or format characters (bidirectional overrides among them) and no line or
 // paragraph separators. harness/flight_places.py `printable` is the same rule.
 export const plainText = (v, max = 120) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(v);
 const text = v => plainText(v);
-const patterns = {iata: /^[A-Z]{3}$/, icao: /^[A-Z0-9]{4}$/, country: /^[A-Z]{2}$/};
+const patterns = {iata: /^[A-Z]{3}$/, icao: /^[A-Z0-9]{4}$/, country: /^[A-Z]{2}$/, basis: /^(Observed|Derived|Override)$/};
 
 let regions;
 export function countryName(code) {
@@ -19,11 +20,12 @@ export function countryName(code) {
 
 // Validate a places table and keep the rows whose code is in `codes` (all rows without it). Throws on a malformed table.
 export function cleanPlaces(table, codes = null) {
-  if (!table || !Array.isArray(table.rows) || JSON.stringify(table.columns) !== JSON.stringify(columns))
+  const named = columns.slice(0, table?.columns?.length === columns.length - 1 ? -1 : undefined);
+  if (!table || !Array.isArray(table.rows) || JSON.stringify(table.columns) !== JSON.stringify(named))
     throw Error('Invalid places table');
   const seen = new Set(), rows = [];
   for (const row of table.rows) {
-    if (!Array.isArray(row) || row.length !== columns.length) throw Error('Invalid place');
+    if (!Array.isArray(row) || row.length !== named.length) throw Error('Invalid place');
     row.forEach((value, i) => {
       if (value !== null && !(patterns[columns[i]] ? typeof value === 'string' && patterns[columns[i]].test(value) : text(value)))
         throw Error('Invalid place ' + columns[i]);
@@ -35,7 +37,7 @@ export function cleanPlaces(table, codes = null) {
     own.forEach(code => seen.add(code));
     rows.push([...row]);
   }
-  return {columns: [...columns], rows};
+  return {columns: named, rows};
 }
 
 const lookups = new WeakMap();

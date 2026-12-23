@@ -13,11 +13,12 @@ from harness import municipal
 from harness.flight_places import places_table
 
 FIELDS = ("ident", "type", "name", "latitude_deg", "longitude_deg", "iso_country", "municipality", "scheduled_service",
-          "icao_code", "gps_code", "iata_code")
+          "icao_code", "gps_code", "iata_code", "keywords")
 
 
-def airport(ident, iata, name, town, lat=50.0, lon=1.0, served="yes", kind="large_airport"):
-    return dict(zip(FIELDS, (ident, kind, name, str(lat), str(lon), "ZZ", town, served, ident, ident, iata)))
+def airport(ident, iata, name, town, lat=50.0, lon=1.0, served="yes", kind="large_airport", keywords="", country="ZZ"):
+    return dict(zip(FIELDS, (ident, kind, name, str(lat), str(lon), country, town, served, ident, ident, iata,
+                             keywords)))
 
 
 AIRPORTS = [
@@ -46,7 +47,7 @@ class FlightPlacesTests(unittest.TestCase):
     def test_only_referenced_airports_and_one_row_for_both_codes(self):
         rows, missing = self.rows(("QBA", "ZZBA"), ("QBA", None), (None, "ZZCA"))
         self.assertEqual(sorted(rows), ["QBA", "ZZCA"])
-        self.assertEqual(rows["QBA"], ["QBA", "ZZBA", "Lakeford", "ZZ", "Lakeford Airport", None])
+        self.assertEqual(rows["QBA"], ["QBA", "ZZBA", "Lakeford", "ZZ", "Lakeford Airport", None, "Observed"])
         self.assertEqual(missing, [])
 
     def test_a_city_with_several_airports_gets_labels(self):
@@ -63,9 +64,55 @@ class FlightPlacesTests(unittest.TestCase):
 
     def test_reviewed_overrides(self):
         rows, _ = self.rows(("QBB", None), overrides={"QBB": {"city": "Lakeford", "label": "Lakeford Hill"}})
-        self.assertEqual(rows["QBB"][2:], ["Lakeford", "ZZ", "Lakeford Hill Airport", "Lakeford Hill"])
+        self.assertEqual(rows["QBB"][2:], ["Lakeford", "ZZ", "Lakeford Hill Airport", "Lakeford Hill", "Override"])
         with self.assertRaises(ValueError):
             self.rows(("QBB", None), overrides={"QBB": {"country": "QQ"}})
+        for bad in ("a\u202eb", "a\u2028b", "a\u0085b", "a\nb", "a\u200bb", "x" * 121):
+            with self.assertRaises(ValueError):
+                self.rows(("QBB", None), overrides={"QBB": {"city": bad}})
+
+    def cities(self, *airports):
+        """The name, label and basis of each airport of a fictional country."""
+        table, _ = places_table(schedule(*((a["iata_code"], None) for a in airports if a["iata_code"])), list(airports))
+        return {r[0]: (r[2], r[5], r[6]) for r in table["rows"]}
+
+    def test_a_region_a_person_or_a_suburb_in_the_name_does_not_replace_the_city(self):
+        found = self.cities(
+            # Named for a person that is also a village nearby, for a county, for a volcano and for the suburb it lies in.
+            airport("Z1", "QRA", "Mihal Sample International Airport", "Portville", keywords="Portville"),
+            airport("Z2", None, "Mihal Sample Strip", "Mihal Sample", kind="small_airport"),
+            airport("Z3", "QRB", "Dane County Regional Airport", "Maddock", lat=20),
+            airport("Z4", None, "Dane Strip", "Dane", lat=20.1, kind="small_airport"),
+            airport("Z5", "QRC", "Edgeton International Airport", "Capital (Edgeton)", lat=30),
+            *[airport(f"Z6{i}", None, "Pad", "Edgeton", lat=30, kind="heliport") for i in range(5)],
+            airport("Z7", "QRD", "Millas Bodrun International Airport", "Bodrun", lat=40),
+            *[airport(f"Z8{i}", None, "Pad", "Millas", lat=40, kind="heliport") for i in range(5)])
+        self.assertEqual(found, {"QRA": ("Portville", None, "Observed"), "QRB": ("Maddock", None, "Observed"),
+                                 "QRC": ("Capital", None, "Observed"), "QRD": ("Bodrun", None, "Observed")})
+
+    def test_a_village_gives_way_to_the_city_the_airport_is_named_for(self):
+        found = self.cities(
+            airport("Z1", "QRA", "Zagora Admiral International Airport", "Little Field"),
+            airport("Z2", None, "Pad", "Zagora", kind="heliport"), airport("Z3", None, "Pad", "Zagora", kind="heliport"),
+            # Only the record's other names tell the city.
+            airport("Z4", "QRB", "The Painter International Airport", "Orion (BG)", lat=20, keywords="Orion Airport, Tilan Orion Airport"),
+            airport("Z5", "QRC", "Tilan Airport", "Tilan", lat=20.2), airport("Z6", "QRD", "Quarry Airport", "Quarry", lat=30))
+        self.assertEqual(found["QRA"], ("Zagora", None, "Derived"))
+        self.assertEqual(found["QRB"], ("Tilan", "Tilan Orion", "Derived"))
+        self.assertEqual(found["QRD"], ("Quarry", None, "Observed"))
+
+    def test_two_spellings_are_one_city(self):
+        found = self.cities(
+            airport("Z1", "QRA", "Milan Field International Airport", "Ferro (VA)", country="IT"),
+            airport("Z2", "QRB", "Milano Lake Airport", "Segro (MI)", country="IT", lat=50.1),
+            airport("Z3", None, "Pad", "Milano", country="IT", kind="heliport"),
+            airport("Z4", "QRC", "Venice Sample Airport", "Venezia (VE)", country="IT", lat=52))
+        self.assertEqual(found, {"QRA": ("Milan", "Milan Field", "Override"), "QRB": ("Milan", "Milan Lake", "Override"),
+                                 "QRC": ("Venice", None, "Override")})
+
+    def test_characters_a_page_must_not_get_are_dropped_from_the_source(self):
+        found = self.cities(airport("Z1", "QRA", "Sam\u202eple Airport", "Sam\u200bple\u2028Town"))
+        self.assertEqual(found["QRA"][0], "Sample Town")
 
     def test_command_updates_a_timetable(self):
         with tempfile.TemporaryDirectory() as folder:

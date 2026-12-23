@@ -184,6 +184,11 @@ test('a places table is validated and limited to the timetable', () => {
   assert.throws(change(t => { t.rows[1][0] = t.rows[0][0]; }), /Duplicate/);
   assert.throws(change(t => { t.rows[0][0] = t.rows[0][1] = null; }), /code/);
   assert.throws(change(t => { t.columns.pop(); }), /table/);
+  // Where the city comes from is an optional last column.
+  const named = basis => change(t => { t.columns = [...t.columns.slice(0, 6), 'basis']; t.rows = t.rows.map(r => [...r.slice(0, 6), basis]); });
+  assert.equal(named('Derived')().rows[0][6], 'Derived');
+  assert.equal(placeLookup({columns: [...week.places.columns, 'basis'], rows: week.places.rows.map(r => [...r, null])})('ZQA').city, placeLookup(week.places)('ZQA').city);
+  assert.throws(named('Rumour'), /basis/);
 });
 
 test('board rows and cancelled rows carry the names of the bundled table', () => {
