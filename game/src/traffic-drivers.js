@@ -139,8 +139,11 @@ function neighbors(list,car,lane=car.lane){
   }
   return {ahead,behind};
 }
+const SIDESTEP_M=8,SIDESTEP_S=60;
 export function laneChange(car,rows,net,time,holdingInset=stopInset){
+  // A car that stands goes to the lane beside it only with room to drive on there, and not back again at once.
   const blocked=car.wait>=12 && car.speed<.35;
+  if(blocked && (car.lane.length-car.m<car.length+SIDESTEP_M || time-(car.sidestep??-Infinity)<SIDESTEP_S))return;
   if(car.changing || car.committed || car.turnIn || car.connector && car.m<connectorExit(car.connector.old,car.lane)+car.length/2 ||
       car.m<(blocked?6:10) || car.lane.length-car.m<(blocked?car.length:22) ||
       car.speed<1 && !blocked || time<car.consider)return;
@@ -172,6 +175,7 @@ export function laneChange(car,rows,net,time,holdingInset=stopInset){
     if((blocked ? target.ahead && forward<Math.max(14,car.length*2) || before>1.0 && !car.braking
         : after-before+.28*followerGain<.12) || followerGain<-(car.assertive?4:2.5))continue;
     car.changing={from:car.lane,start:time,indicator:other.offsetM>car.lane.offsetM?'right':'left'};
+    if(blocked)car.sidestep=time;
     car.lane=other;car.next=blocked?move:pickMovement(car,other,net);
     const list=rows.get(other.id)??[];list.push(car);list.sort((a,b)=>b.m-a.m);rows.set(other.id,list);
     return;
