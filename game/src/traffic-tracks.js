@@ -224,6 +224,15 @@ export function busCrossings(tracks,project,{at,level,length,halfWidth=1.275}){
   };
 }
 
+// Where a bus that the timetable puts on the tracks can stand in front of them (metres of its centre).
+export function busOffTracks(metre,length,crossings){
+  for(;;){
+    const on=crossings(metre-length/2,metre+length/2).filter(s=>s.from<metre+length/2 && s.to>metre-length/2);
+    if(!on.length)return metre;
+    metre=Math.min(...on.map(s=>s.from))-WAIT_M-length/2;
+  }
+}
+
 // Where a bus (metres of its centre) has to wait for the tracks before it, or null.
 //  metre, length  the bus now
 //  goal           where it would be after this step
