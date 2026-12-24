@@ -27,7 +27,61 @@ export function reserveTransferFront(parts, gap) {
 // Unprocessed vehicles remain at their previous position. Accepted movements
 // are sampled at the same fractions of the tick, so a following vehicle can
 // advance with its leader without reserving the leader's entire swept area.
-// passes(other) is true for a vehicle that cannot be in this one's way.
+// Records of trams on their own tracks have `rail`. A tram only takes the track in front of its nose: what is at its
+// side or behind it is not in its way, though the straight boxes of two long trams on a bend may touch, and they would
+// wait for each other for good. So two trams are kept apart by the track under them.
+const TRACKS_APART=2.5;  // metres between the middles of two tracks on which trams pass each other
+const NOSE_M=4;        // the front of a tram that is checked against a bus
+const COUPLED=1;       // the nose of one is inside the other: their boxes are compared, as for buses
+
+// Metres from the point p to the track under tram n, at the fraction f of its step.
+function trackGap(p,n,f){
+  if(n.under?.final!==n.final){
+    const points=[],end=n.final+n.length/2;
+    for(let m=n.from-n.length/2;;m=Math.min(end,m+2)){points.push({m,...n.position(m)});if(m>=end)break;}
+    n.under={final:n.final,points};
+  }
+  const middle=n.from+(n.final-n.from)*f,{points}=n.under;
+  let least=Infinity;
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],size=b.m-a.m;
+    const lo=Math.max(0,(middle-n.length/2-a.m)/size),hi=Math.min(1,(middle+n.length/2-a.m)/size);
+    if(!(lo<=hi))continue;
+    const dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
+    const at=Math.max(lo,Math.min(hi,l2 ? ((p.x-a.x)*dx+(p.z-a.z)*dz)/l2 : 0));
+    least=Math.min(least,Math.hypot(a.x+at*dx-p.x,a.z+at*dz-p.z));
+  }
+  return least;
+}
+
+// Where two tracks cross or join, one tram goes and the other waits in front of them, out of its way. Without that both
+// noses get in, and neither can go on. The first is the one already there, or else the nearer one that is not standing.
+const JOIN_M=3, JOIN_AHEAD_M=30, JOIN_STEP_M=2;
+function takeTurns(records) {
+  const rails=records.filter(r=>r.rail && !r.recover && r.origin);
+  const track=r=>{
+    if(r.ahead)return r.ahead;
+    r.ahead=[];
+    for(let at=-r.length;at<=JOIN_AHEAD_M;at+=JOIN_STEP_M)r.ahead.push({at,...r.position(r.from+r.length/2+at)});
+    return r.ahead;
+  };
+  for(let i=0;i<rails.length;i++)for(let j=0;j<i;j++){
+    const a=rails[i],b=rails[j],reach=(a.length+b.length)/2+2*JOIN_AHEAD_M;
+    if(a.to<=a.from && b.to<=b.from)continue;
+    if(Math.hypot(a.origin.x-b.origin.x,a.origin.z-b.origin.z)>reach)continue;
+    let first=Infinity,second=Infinity;
+    for(const p of track(a))for(const q of track(b)){
+      if(p.at>=first && q.at>=second || Math.abs(p.x-q.x)>JOIN_M || Math.hypot(p.x-q.x,p.z-q.z)>JOIN_M)continue;
+      first=Math.min(first,p.at);second=Math.min(second,q.at);
+    }
+    if(first===Infinity || first<=0 && second<=0)continue;
+    const mine=first<=0 || second>0 && (a.standing!==b.standing ? b.standing :
+      first!==second ? first<second : a.id<b.id);
+    const [waits,at]=mine ? [b,second] : [a,first];
+    waits.to=Math.max(waits.from,Math.min(waits.to,waits.from+at-JOIN_STEP_M));
+  }
+}
+
 export function limitTransitAdvances(records) {
   const cells=new Map(), size=64, key=(x,z)=>x+','+z;
   const initialOf=r=>r.sweep??(r.sweep=[r.footprints(r.from)]);
@@ -44,6 +98,7 @@ export function limitTransitAdvances(records) {
         const k=key(x,z);(cells.get(k)??cells.set(k,[]).get(k)).push(r);
       }
   }
+  takeTurns(records);
   const limits=new Map();
   for(const r of [...records].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)){
     if(!r.origin){limits.set(r.id,r.from);continue;}
@@ -53,14 +108,23 @@ export function limitTransitAdvances(records) {
         for(const n of cells.get(key(x,z))??[])
           if(n.owner!==r.id && Math.hypot(n.origin.x-p.x,n.origin.z-p.z)<=r.radius+n.radius)near.add(n);
     near.delete(r);
-    const neighbours=new Set([...near].filter(n=>!r.passes?.(n)));
-    if(!neighbours.size){r.final=r.to;limits.set(r.id,r.to);continue;}
+    // The trams that the track keeps this one from, and how near its nose is to them now.
+    const nose=m=>r.position(m+r.length/2),trams=new Map();
+    if(r.rail && !r.recover)for(const n of near)if(n.rail){
+      const gap=trackGap(nose(r.from),n,0);
+      if(gap>=COUPLED)trams.set(n,Math.min(TRACKS_APART,gap)-.001);
+      // Two that appeared in one place: one of them has to go first.
+      else if(r.id<n.id && trackGap(n.position(n.from+n.length/2),r,0)<COUPLED)trams.set(n,-1);
+    }
+    const neighbours=new Set([...near].filter(n=>!trams.has(n)));
+    if(!near.size){r.final=r.to;limits.set(r.id,r.to);continue;}
     initialOf(r);
     // At a replay's first tick a moving service may start inside a parked
     // vehicle. Place that initial sample on the nearest clear point behind it.
     // Subsequent ticks never rewind an already shown vehicle.
     if(r.recover){
       const clear=m=>{
+        if(r.offTracks && !r.offTracks(m))return false;
         const parts=r.footprints(m);
         for(const n of neighbours)for(const a of parts)for(const b of initialOf(n)[0])
           if(bodyOverlap(a,b,0)>.001)return false;
@@ -74,7 +138,13 @@ export function limitTransitAdvances(records) {
       }
     }
     if(r.to<=r.from){limits.set(r.id,r.from);continue;}
-    const initial=r.sweep[0];
+    // Of a tram only its front, on the track: a bus at its side is not in its way either.
+    const bodyAt=r.rail && !r.recover ? m=>{
+      const a=nose(m-NOSE_M),b=nose(m),length=Math.hypot(b.x-a.x,b.z-a.z);
+      if(length<NOSE_M/2)return r.footprints(m);
+      return [{x:(a.x+b.x)/2,z:(a.z+b.z)/2,dx:(b.x-a.x)/length,dz:(b.z-a.z)/length,length,width:r.sweep[0][0].width}];
+    } : r.footprints;
+    const initial=bodyAt===r.footprints ? r.sweep[0] : bodyAt(r.from);
     const depth=(a,b,physical=false)=>{
       let max=0;
       for(const x of a)for(const y of b)max=Math.max(max,physical ?
@@ -99,10 +169,13 @@ export function limitTransitAdvances(records) {
       return cache.get(f);
     };
     const steps=Math.max(4,Math.ceil(2*Math.abs(r.to-r.from)),
-      ...[...neighbours].map(n=>Math.ceil(2*Math.abs(n.final-n.from))));
+      ...[...near].map(n=>Math.ceil(2*Math.abs(n.final-n.from))));
     const safe=to=>{
       for(let i=1;i<=steps;i++){
-        const f=i/steps, body=r.footprints(r.from+(to-r.from)*f);
+        const f=i/steps, metre=r.from+(to-r.from)*f;
+        for(const [n,gap] of trams)if(trackGap(nose(metre),n,f)<gap)return null;
+        if(!neighbours.size)continue;
+        const body=bodyAt(metre);
         for(const n of neighbours){
           const prior=baseline.get(n);
           const other=atTime(n,f);

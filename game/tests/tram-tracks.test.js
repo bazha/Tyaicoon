@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTrafficState} from '../src/traffic-sim.js';
 import {bodyOverlap} from '../src/traffic-collisions.js';
-import {busCrossings,busTrackHold,insetOffTracks,onTracks,trackCrossings,trackHold} from '../src/traffic-tracks.js';
+import {createFollowTransit} from '../src/transit-follow-traffic.js';
+import {followIndex} from '../src/transit-follow.js';
+import {serviceIndex} from '../src/transit-service.js';
+import {busCrossings,busOffTracks,busTrackHold,insetOffTracks,onTracks,trackCrossings,trackHold} from '../src/traffic-tracks.js';
 
 // Fictional: a one-way street runs east through a node 12 m behind a tram track that crosses it from north to south.
 const xy = (x, z) => [x / 111320, -z / 111132], date = '2026-12-04', TRACK = -14, START = 36000;
@@ -117,6 +120,34 @@ test('a bus does not stop on the tracks behind another bus', () => {
   assert.equal(passed.size, 8, 'every bus gets across');
   assert.equal(stood, 0, `${stood} s on the tracks`);
   assert.equal(met, 0);
+});
+
+test('a bus keeps off the tracks from the moment the map opens', () => {
+  // The first bus stands long at the stop behind the tracks, and the timetable has the second one there as well.
+  const base = withBuses(), data = {...base, trips: base.trips.filter(t => t[2] === 'tram' || t[0] === 'bus0' || t[0] === 'bus1')
+    .map(t => t[2] === 'tram' ? t : [...t.slice(0, 5), t[5].map((s, i) => i < 3 ? s : s + 120)])};
+  const {net} = simulate('tram'), spec = trip => models.find(m => m.id === trip[2]), track = net.project(xy(TRACK, 0))[0];
+  for (let open = 30; open <= 200; open += 5) {
+    const index = followIndex({...serviceIndex(data, null, []), body: spec}, {catchUpMs: 0});
+    const transit = createFollowTransit(index, net, {laneSequences: {pathFor: () => null}}), last = new Map();
+    for (let t = START + open; t < START + open + 60; t++) {
+      transit.advance(t);
+      for (const {trip, st} of transit.snapshot().values()) {
+        if (trip[2] !== 'bus') continue;
+        const x = net.project(st.xy)[0], before = last.get(trip[0]);
+        assert.ok(before === undefined || x - before > .02 || Math.abs(x - track) > 6 + 1.25, `${trip[0]} stands at ${(x - track).toFixed(1)} m, ${open} + ${t - START - open} s`);
+        last.set(trip[0], x);
+      }
+    }
+  }
+});
+
+test('a bus that the timetable puts on the tracks starts in front of them', () => {
+  const two = (from, to) => [{from: 60, to: 64}, {from: 75, to: 79}].filter(s => s.from < to && s.to > from);
+  assert.equal(busOffTracks(50, 12, two), 50);
+  assert.equal(busOffTracks(62, 12, two), 53);
+  assert.equal(busOffTracks(80, 12, two), 53, 'between the two there is no room either');
+  assert.equal(busOffTracks(86, 12, two), 86);
 });
 
 test('a bus finds the tracks of its route, but not under a bridge', () => {
