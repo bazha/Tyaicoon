@@ -75,6 +75,45 @@ test('a car waits in front of the tracks for a tram, or while there is no room b
   assert.equal(hold({m: 60}, {arrival: () => 0}), null, 'on the tracks it goes on');
 });
 
+// Lanes of straight pieces through these points, `offsetM` to the right of them.
+function roadThrough(id, points, offsetM = 0) {
+  let at = 0;
+  const parts = points.slice(1).map(([x, z], i) => {
+    const [a, b] = points[i], length = Math.hypot(x - a, z - b), part = {x: a, z: b, dx: (x - a) / length, dz: (z - b) / length, length, at};
+    at += length;
+    return part;
+  });
+  return {id, parts, length: at, offsetM, next: [], privateTraffic: true};
+}
+const metres = ([lon, lat]) => [lon * 111320, -lat * 111132];
+const crossed = roads => trackCrossings({project: metres, lanes: new Map(roads.map(r => [r.id, r]))}, service('tram'));
+
+test('tracks are found where a lane bends right on them', () => {
+  // On the outer side of the bend the two pieces of the lane lie apart, and the tracks run through the gap.
+  const bend = roadThrough('bend', [[-60, 0], [TRACK - 1.5, 0], [30, 30]], -6);
+  const spans = crossed([bend]).lanes.get(bend);
+  assert.equal(spans?.length, 1);
+  assert.ok(Math.abs((spans[0].from + spans[0].to) / 2 - (60 + TRACK - 1.5)) < 1, JSON.stringify(spans));
+});
+
+test('a car does not cross the tracks to wait on a short turn that lies on them', () => {
+  const cross = roadThrough('cross', [[-60, 0], [TRACK + 1, 0]]), turn = roadThrough('turn', [[TRACK, 0], [TRACK, 11]]);
+  const street = roadThrough('street', [[TRACK, 11], [TRACK, 200]]), side = roadThrough('side', [[TRACK + 1, 0], [TRACK + 12, 0]]);
+  cross.next = [{lane: turn}, {lane: side}];
+  turn.next = [{lane: street}];
+  const found = crossed([cross, turn, street, side]);
+  assert.deepEqual([...found.links.keys()].map(l => l.id), ['turn']);
+  const way = [cross, turn, street], state = (k, rest) => ({...rest, lane: way[k], k, next: way[k + 1] && {lane: way[k + 1]}});
+  const stopFor = other => trackHold(state(0, {id: 'car', m: 35, length: 4.6, speed: 5}), found, 0, {advance: s => state(s.k + 1, s),
+    rowsOn: l => other && l === other.lane ? [{id: 'other', m: other.m, length: 4.6, speed: 0}] : [], standing: l => l.length - 3,
+    lamp: () => null, open: () => true, arrival: (l, span) => l === other?.tram ? 0 : Infinity, gap: 1.6});
+  const front = found.lanes.get(cross)[0].from - 1 - 2.3;
+  assert.equal(stopFor(null), null);
+  assert.equal(stopFor({lane: street, m: 5}), front, 'no room behind the turn');
+  assert.equal(stopFor({lane: street, m: 20}), null);
+  assert.equal(stopFor({tram: turn}), front, 'a tram on the turn');
+});
+
 test('a stop line close behind the tracks moves up only as far as a car needs', () => {
   const short = {length: 72}, zones = {lanes: new Map([[short, [{from: 60, to: 63}]]])};
   assert.equal(insetOffTracks(zones, short, 4.6, 7), 72 - (63 + .3 + 2.3));

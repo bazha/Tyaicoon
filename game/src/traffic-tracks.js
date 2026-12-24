@@ -5,12 +5,14 @@
 import {LANE_OFFSET} from './transit-follow.js';
 import {pointAlong} from './transit-service.js';
 import {bodyOverlap} from './traffic-collisions.js';
+import {sampleLane} from './traffic-network.js';
 
 const TRAM_HALF_M=1.25;
 const CAR_HALF_M=.95;
 const CLEAR_M=.3;            // between the body of a tram and a waiting car, on each side
 const ALONG_COS=.86;         // under 30 degrees a lane runs along the track and shares the street with it
 const NO_ROOM_M=7;           // two tracks closer than this are crossed in one go: no car fits between them
+const LINK_M=18;             // a road this short between two others inside a junction
 const CELL_M=32;
 
 function* cells(x0,z0,x1,z1){
@@ -19,6 +21,7 @@ function* cells(x0,z0,x1,z1){
 }
 
 // {lanes: Map(lane => [{from, to}]), trams: Set of trip ids}, in lane metres, in driving order; null without trams.
+// `links` has the short lanes behind such tracks that lie on tracks from end to end: nobody can wait on them either.
 // `across` finds the tracks a bus route crosses (busCrossings).
 export function trackCrossings(net,service){
   const trams=new Set(),shapes=new Set();
@@ -70,12 +73,18 @@ export function trackCrossings(net,service){
     if(!lane.privateTraffic || lane.bridge || lane.tunnel || lane.layer)continue;
     const spans=[];
     let start=0;
-    for(const part of lane.parts){
-      const x=part.x-part.dz*lane.offsetM,z=part.z+part.dx*lane.offsetM;
-      for(const {at,half} of across(x,z,part.dx*part.length,part.dz*part.length,CAR_HALF_M))
+    lane.parts.forEach((part,i)=>{
+      const beside=p=>[p.x-p.dz*lane.offsetM,p.z+p.dx*lane.offsetM],next=lane.parts[i+1];
+      const [x,z]=beside(part),ex=part.dx*part.length,ez=part.dz*part.length;
+      for(const {at,half} of across(x,z,ex,ez,CAR_HALF_M))
         spans.push({from:start+at*part.length-half,to:start+at*part.length+half});
       start+=part.length;
-    }
+      if(!next || !lane.offsetM)return;
+      // Beside the middle of the road the pieces do not meet on a bend, and the tracks can run through the gap.
+      const [u,v]=beside(next);
+      if(Math.hypot(u-x-ex,v-z-ez)>.01)for(const {half} of across(x+ex,z+ez,u-x-ex,v-z-ez,CAR_HALF_M))
+        spans.push({from:start-half,to:start+half});
+    });
     if(!spans.length)continue;
     spans.sort((a,b)=>a.from-b.from);
     const merged=[spans[0]];
@@ -85,7 +94,23 @@ export function trackCrossings(net,service){
     }
     lanes.set(lane,merged);
   }
-  return {lanes,trams,across};
+  // Whether a car at this place, heading this way, is on a track that runs along with it.
+  function along({x,z,dx,dz}){
+    for(const track of grid.get(Math.floor(x/CELL_M)+':'+Math.floor(z/CELL_M))??[]){
+      const size=Math.hypot(track.dx,track.dz);
+      if(!size || Math.abs(dx*track.dx+dz*track.dz)/size<=ALONG_COS)continue;
+      const at=((x-track.x)*track.dx+(z-track.z)*track.dz)/size**2;
+      if(at>=0 && at<=1 && Math.abs((x-track.x)*track.dz-(z-track.z)*track.dx)/size<TRAM_HALF_M+CAR_HALF_M-CLEAR_M)return true;
+    }
+    return false;
+  }
+  const links=new Map();
+  for(const [lane,spans] of lanes)if(lane.length-spans.at(-1).to<NO_ROOM_M)for(const {lane:link} of lane.next){
+    if(links.has(link) || link.length>=LINK_M || lanes.has(link) || !link.privateTraffic || link.bridge || link.tunnel || link.layer)continue;
+    const steps=Math.ceil(link.length/2);
+    if(Array.from({length:steps+1},(_,i)=>sampleLane(link,link.length*i/steps)).every(along))links.set(link,{from:0,to:link.length});
+  }
+  return {lanes,links,trams,across};
 }
 
 export const onTracks=(tracks,lane,m,length)=>
@@ -142,6 +167,8 @@ export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,open,arriva
   function together(state,base,span){
     const group=[{state,base,span,to:base+span.to}];
     for(let hop=0;hop<HOPS;hop++){
+      const link=hop && tracks.links?.get(state.lane);
+      if(link)group.push({state,base,span:link,to:base+link.to});
       for(const other of tracks.lanes.get(state.lane)??[]){
         const last=group.at(-1).to;
         if(base+other.to<=last)continue;
