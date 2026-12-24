@@ -5,7 +5,7 @@ import {bodyOverlap} from '../src/traffic-collisions.js';
 import {createFollowTransit} from '../src/transit-follow-traffic.js';
 import {followIndex} from '../src/transit-follow.js';
 import {serviceIndex} from '../src/transit-service.js';
-import {busCrossings,busOffTracks,busTrackHold,insetOffTracks,onTracks,trackCrossings,trackHold} from '../src/traffic-tracks.js';
+import {busCrossings,busOffTracks,busTrackHold,insetOffTracks,onTracks,tracksTaken,trackCrossings,trackHold} from '../src/traffic-tracks.js';
 
 // Fictional: a one-way street runs east through a node 12 m behind a tram track that crosses it from north to south.
 const xy = (x, z) => [x / 111320, -z / 111132], date = '2026-12-04', TRACK = -14, START = 36000;
@@ -96,6 +96,13 @@ test('tracks are found where a lane bends right on them', () => {
   assert.ok(Math.abs((spans[0].from + spans[0].to) / 2 - (60 + TRACK - 1.5)) < 1, JSON.stringify(spans));
 });
 
+test('tracks right behind the end of a lane count, also for a car that turns along them', () => {
+  const before = roadThrough('before', [[-60, 0], [TRACK - 1, 0]]), far = roadThrough('far', [[-60, 0], [TRACK - 4, 0]]);
+  const {lanes} = crossed([before, far]);
+  assert.ok(Math.abs((lanes.get(before)[0].from + lanes.get(before)[0].to) / 2 - (60 + TRACK)) < .1);
+  assert.equal(lanes.has(far), false);
+});
+
 test('a car does not cross the tracks to wait on a short turn that lies on them', () => {
   const cross = roadThrough('cross', [[-60, 0], [TRACK + 1, 0]]), turn = roadThrough('turn', [[TRACK, 0], [TRACK, 11]]);
   const street = roadThrough('street', [[TRACK, 11], [TRACK, 200]]), side = roadThrough('side', [[TRACK + 1, 0], [TRACK + 12, 0]]);
@@ -103,6 +110,7 @@ test('a car does not cross the tracks to wait on a short turn that lies on them'
   turn.next = [{lane: street}];
   const found = crossed([cross, turn, street, side]);
   assert.deepEqual([...found.links.keys()].map(l => l.id), ['turn']);
+  assert.equal(crossed([cross, {...turn, signal: {}}].map((road, _, [a, b]) => road === a ? {...a, next: [{lane: b}]} : b)).links.size, 0, 'at a light it waits');
   const way = [cross, turn, street], state = (k, rest) => ({...rest, lane: way[k], k, next: way[k + 1] && {lane: way[k + 1]}});
   const stopFor = other => trackHold(state(0, {id: 'car', m: 35, length: 4.6, speed: 5}), found, 0, {advance: s => state(s.k + 1, s),
     rowsOn: l => other && l === other.lane ? [{id: 'other', m: other.m, length: 4.6, speed: 0}] : [], standing: l => l.length - 3,
@@ -116,7 +124,7 @@ test('a car does not cross the tracks to wait on a short turn that lies on them'
 
 test('a stop line close behind the tracks moves up only as far as a car needs', () => {
   const short = {length: 72}, zones = {lanes: new Map([[short, [{from: 60, to: 63}]]])};
-  assert.equal(insetOffTracks(zones, short, 4.6, 7), 72 - (63 + .3 + 2.3));
+  assert.equal(insetOffTracks(zones, short, 4.6, 7), 72 - (63 + .7 + 2.3));
   assert.equal(insetOffTracks(zones, short, 4.6, 4), 4, 'clear of them already');
   assert.equal(insetOffTracks(zones, short, 8.6, 7), 7, 'no room for a truck');
 });
@@ -187,6 +195,16 @@ test('a bus that the timetable puts on the tracks starts in front of them', () =
   assert.equal(busOffTracks(62, 12, two), 53);
   assert.equal(busOffTracks(80, 12, two), 53, 'between the two there is no room either');
   assert.equal(busOffTracks(86, 12, two), 86);
+});
+
+test('a bus takes the tracks it goes onto and those it cannot wait before', () => {
+  const spans = [{from: 60, to: 64}, {from: 66, to: 70}, {from: 100, to: 104}], near = (from, to) => spans.filter(s => s.from < to && s.to > from);
+  const taken = (from, to) => tracksTaken(from, to, 12, near).map(s => s.from);
+  assert.deepEqual(taken(45, 50), [], 'still in front of them');
+  assert.deepEqual(taken(50, 56), [60, 66]);
+  assert.deepEqual(taken(68, 70), [60, 66]);
+  assert.deepEqual(taken(76.5, 80), []);
+  assert.deepEqual(tracksTaken(50, 56, 18, near).map(s => s.from), [60, 66], 'a long bus has room before the third');
 });
 
 test('a bus finds the tracks of its route, but not under a bridge', () => {

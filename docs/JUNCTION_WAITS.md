@@ -35,6 +35,7 @@ In the car bubble:
 
 - **Where a car waits.** At a junction without a mapped stop line its front stays clear of the turns of the others (`clearOfMovements`). This is static geometry, worked out once per lane when a car first needs it.
 - **When it may go.** It is let in only if its way through does not touch the way of a car already committed to the junction, or a car standing there. This looks at the junction in front of the car and no further. A committed car keeps its way claimed for 20 s of waiting, then only the ground it stands on.
+- **Lights close together.** Two lights with less than 7.5 m between them are one junction with one timer. A car does not fit between them, and on timers of their own it would have to meet both on green at once.
 - **Narrow streets.** On a two-way street mapped narrower than two cars, each keeps 1 m from the middle.
 
 ## Tram tracks
@@ -45,9 +46,9 @@ A car does not stop on tram tracks and lets the tram pass (`traffic-tracks.js`).
 - there is no room for the car behind them;
 - the next light, too close behind the tracks to wait at, is not green.
 
-Tracks too close together to stand between are crossed in one go. The same holds for a junction without a light right behind the tracks: the car takes its way through before it goes onto the tracks and keeps it until it is through. After 16 s of waiting the others are held back for up to 10 s so that the junction empties.
+Tracks too close together to stand between are crossed in one go. So is a short turn behind them that lies on tracks from end to end, unless there is a light at its end. The same holds for a junction without a light right behind the tracks: the car takes its way through before it goes onto the tracks and keeps it until it is through. After 16 s of waiting the others are held back for up to 10 s so that the junction empties.
 
-A bus follows the same rule for the tracks across its route. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 240 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.
+A bus follows the same rule for the tracks across its route, and a trip that starts between standing cars comes on when its place is free. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 480 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.
 
 Limits: only trams with `tram` as their mode and streets at ground level count. Where a street runs along the track, cars and trams share it as before. A long tram section cuts a tight curve and can still touch a car that waits in front of it.
 

@@ -34,6 +34,7 @@ const SMOOTH_S = 4;  // a vehicle is shown where it was on average over this man
 const STAND_S = 10;  // the least a vehicle stands at a stop, with slowing down and setting off
 const QUEUE_AT_STOP_M = 40;
 const SETTLE_S = 16;  // and over fewer in the first and the last seconds of its trip
+const TURN_ROOM_M = 2;  // a bus that turns behind a crossing swings out towards the waiting tram
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
@@ -584,6 +585,11 @@ export function createTransitFollow(index, options = {}) {
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
+      // A trip comes on only where no car stands. It has waited when the timetable has it on its way already.
+      if (!was && !prev.has(trip[0]) && previousShown.size && o.startBlocked) {
+        e.metre = Math.min(metre, firstMetre(trip) + o.maxStep);
+        if (t < depart(trip) + o.carBudget && o.startBlocked(e, t)) continue;
+      }
       standAtStop(e, was);
       // A seek starts from the timetable, which knows nothing of the tracks a bus must not stand on.
       if (o.trackStart && !previousShown.size) e.metre = Math.min(e.metre, Math.max(firstMetre(trip), o.trackStart(e)));
@@ -924,7 +930,7 @@ export function createTransitFollow(index, options = {}) {
       }
     }
     // A bus stays in front of tram tracks until it can cross them (traffic-tracks.js), as long as a queue may hold it.
-    const ticked = {entries: [...previousShown.values()], was: trip => previousShown.get(trip[0]),
+    const ticked = {entries: [...previousShown.values()], landsIn: landing === null ? Infinity : landing - t, was: trip => previousShown.get(trip[0]),
       speed: e => e?.step ?? 0,
       pose(e) {
         const path = e.transfer ? null : entryPath(e);
@@ -938,6 +944,26 @@ export function createTransitFollow(index, options = {}) {
       if (stop == null || stop >= e.metre) continue;
       const metre = Math.max(stop, was.metre, index.state(e.trip, t - o.carBudget)?.meter ?? -Infinity);
       if (metre < e.metre) { e.metre = metre; stats.trackHolds++; }
+    }
+    // A tram waits in front of a crossing with a bus on it. Drawn up to the bus itself it would stand in its way.
+    if (o.tracksTaken) {
+      const taken = new Map();
+      for (const e of entries) {
+        const was = actual.get(e.trip[0]);
+        if (e.kind !== 'move' || e.trip[2] === 'tram' || !was) continue;
+        for (const [shape, at, half] of o.tracksTaken(e, was.metre)) {
+          if (!taken.has(shape)) taken.set(shape, []);
+          taken.get(shape).push([at, half]);
+        }
+      }
+      if (taken.size) for (const e of entries) {
+        const was = actual.get(e.trip[0]);
+        if (e.kind !== 'move' || e.trip[2] !== 'tram' || !was) continue;
+        for (const [at, half] of taken.get(String(data.patterns[e.trip[4]].shape)) ?? []) {
+          const stop = at - half - TURN_ROOM_M - e.length / 2;
+          if (was.metre <= stop + .5 && e.metre > stop) e.metre = Math.max(was.metre, stop);
+        }
+      }
     }
     // Positions on the centreline (for leaders) and a grid.
     const grid = new Map(), cellOf = (x, z) => Math.floor(x / o.cell) + ',' + Math.floor(z / o.cell);
@@ -1220,7 +1246,9 @@ export function createTransitFollow(index, options = {}) {
   // A seek restarts from the timetable and replays to k. It is a generator like a tick, so the same ticks run in the
   // same order whether it is run to the end at once (advance) or in slices (ready): the result is the same.
   let seek = null;
+  let landing = null;
   function* seekSteps(k, replay) {
+    landing = k + 1;
     actual.clear(); previousShown = new Map(); previousKeys = null;   // a new map: the shown ticks stay intact meanwhile
     let s = yield* tickSteps(k - replay);
     for (let t = k - replay + 1; t <= k; t++) s = yield* tickSteps(t);
@@ -1232,7 +1260,7 @@ export function createTransitFollow(index, options = {}) {
     const replay = jumped ? o.fastReplay : o.replay; jumped++;
     seek = {k, gen: seekSteps(k, replay)};
   }
-  function endSeek(result) { ticks = result; lastTick = seek.k; seek = null; }
+  function endSeek(result) { ticks = result; lastTick = seek.k; seek = null; landing = null; }
   const reachable = k => ticks && k >= ticks.a.t && k <= ticks.a.t + o.stepLimit && k >= lastTick - 0;
   // One slice of the running seek, at most catchUpMs of main-thread time (the deadline is checked between units, so
   // aim at 60 %); true when the seek has finished.

@@ -53,3 +53,11 @@ test('a time to stand in the timetable is kept', () => {
   const s = stands(at, 'one', 105, 270, 400);
   assert.ok(s >= 24 && s <= 32, `${s} s`);
 });
+
+test('a trip comes on at its first stop when no car stands there any more', () => {
+  const free = follow([['one', 100], ['before', 20]], {carBudget: 480, startBlocked: (e, t) => e.trip[0] === 'one' && t < 140});
+  let first = null;
+  for (let t = 90; t < 200; t++) if (free('one', t) && first === null) first = {t, metre: free('one', t).meter};
+  assert.ok(first.t >= 139 && first.t <= 142, `at ${first.t} s`);
+  assert.ok(first.metre <= 20, `at ${first.metre} m, not where the timetable has it by then`);
+});

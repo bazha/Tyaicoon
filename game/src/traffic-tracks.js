@@ -21,7 +21,8 @@ function* cells(x0,z0,x1,z1){
 }
 
 // {lanes: Map(lane => [{from, to}]), trams: Set of trip ids}, in lane metres, in driving order; null without trams.
-// `links` has the short lanes behind such tracks that lie on tracks from end to end: nobody can wait on them either.
+// `links` has the short lanes behind such tracks that lie on tracks from end to end: nobody can wait on them either,
+// unless there is a light at their end.
 // `across` finds the tracks a bus route crosses (busCrossings).
 export function trackCrossings(net,service){
   const trams=new Set(),shapes=new Set();
@@ -79,6 +80,11 @@ export function trackCrossings(net,service){
       for(const {at,half} of across(x,z,ex,ez,CAR_HALF_M))
         spans.push({from:start+at*part.length-half,to:start+at*part.length+half});
       start+=part.length;
+      if(!next){
+        // Tracks right behind the end of the lane: a car that turns along them there never crosses their middle.
+        const on=TRAM_HALF_M+CLEAR_M;
+        for(const {at,half} of across(x+ex,z+ez,part.dx*on,part.dz*on,CAR_HALF_M))spans.push({from:start+at*on-half,to:start+at*on+half});
+      }
       if(!next || !lane.offsetM)return;
       // Beside the middle of the road the pieces do not meet on a bend, and the tracks can run through the gap.
       const [u,v]=beside(next);
@@ -106,7 +112,7 @@ export function trackCrossings(net,service){
   }
   const links=new Map();
   for(const [lane,spans] of lanes)if(lane.length-spans.at(-1).to<NO_ROOM_M)for(const {lane:link} of lane.next){
-    if(links.has(link) || link.length>=LINK_M || lanes.has(link) || !link.privateTraffic || link.bridge || link.tunnel || link.layer)continue;
+    if(links.has(link) || link.signal || link.length>=LINK_M || lanes.has(link) || !link.privateTraffic || link.bridge || link.tunnel || link.layer)continue;
     const steps=Math.ceil(link.length/2);
     if(Array.from({length:steps+1},(_,i)=>sampleLane(link,link.length*i/steps)).every(along))links.set(link,{from:0,to:link.length});
   }
@@ -117,7 +123,7 @@ export const onTracks=(tracks,lane,m,length)=>
   Boolean(tracks?.lanes.get(lane)?.some(s=>m+length/2>s.from && m-length/2<s.to));
 
 const WAIT_M=1;              // the front of a waiting car stands this far from the tracks
-const BEHIND_M=.3;           // and its rear this far beyond them after crossing
+const BEHIND_M=.7;            // and its rear this far beyond them after crossing: a long tram swings out on a bend
 const NOSE_M=.2;             // at the least between its front and the end of its lane
 const MARGIN_S=2;
 const HOPS=5;
@@ -260,6 +266,19 @@ export function busOffTracks(metre,length,crossings){
   }
 }
 
+// The tracks a bus is on, or goes onto in this step, with those behind them that it crosses in one go.
+export function tracksTaken(from,to,length,crossings){
+  const tail=from-length/2,close=length+BEHIND_M+WAIT_M,taken=[];
+  let end=to+length/2;
+  for(const span of crossings(tail,end+2*close)){
+    if(span.to<=tail)continue;
+    if(span.from>=(taken.length ? end+close : end))break;
+    taken.push(span);
+    end=Math.max(taken.length>1 ? end : -Infinity,span.to);
+  }
+  return taken;
+}
+
 // Where a bus (metres of its centre) has to wait for the tracks before it, or null.
 //  metre, length  the bus now
 //  goal           where it would be after this step
@@ -267,7 +286,8 @@ export function busOffTracks(metre,length,crossings){
 //  poseAt         the box of a piece of the road, for its metre and length
 //  obstacles      the vehicles near a box, as bodies with a speed
 //  trams          the trams around: {shape, metre, length, speed, held}
-export function busTrackHold({metre,length,speed,goal},{crossings,poseAt,obstacles,trams,gap}){
+//  closed         nobody may go onto the tracks now
+export function busTrackHold({metre,length,speed,goal},{crossings,poseAt,obstacles,trams,gap,closed=false}){
   const nose=metre+length/2,tail=metre-length/2,close=length+BEHIND_M+WAIT_M;
   const spans=crossings(tail-1,nose+Math.max(12,goal-metre+WAIT_M)+3*length);
   // On some of them already: go on, also over those behind them where it could not stand in between.
@@ -283,7 +303,7 @@ export function busTrackHold({metre,length,speed,goal},{crossings,poseAt,obstacl
     let to=spans[i].to;
     for(i++;i<spans.length && spans[i].from-to<close;i++){group.push(spans[i]);to=Math.max(to,spans[i].to);}
     const need=to+BEHIND_M+length/2;
-    if(tramComing(group,need) || !room(start,need+length/2+gap))return Math.max(metre,start-WAIT_M-length/2);
+    if(closed || tramComing(group,need) || !room(start,need+length/2+gap))return Math.max(metre,start-WAIT_M-length/2);
   }
   return null;
 

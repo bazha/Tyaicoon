@@ -12,14 +12,15 @@ import {laneSequenceState} from './transit-lane-path-v2.js';
 import {transitFootprints,transitStaticFootprints} from './transit-footprints.js';
 import {sampleLane} from './traffic-network.js';
 import {laneOccupancy} from './traffic-transit-occupancy.js';
-import {busCrossings,busOffTracks,busTrackHold} from './traffic-tracks.js';
+import {busCrossings,busOffTracks,busTrackHold,tracksTaken} from './traffic-tracks.js';
 
 // The follow index is made here when `follow` (options for createTransitFollow) is given, so that inside the bubble a
 // car stopped ahead on the vehicle's lane is its leader too, under a separate queue budget (buses do not sail through
 // queues at red signals; their lateness stays bounded).
+const LANDING_S = 10;
 const NEAR_M = 200;  // a tram further from a bus than this does not reach the tracks before it in time to matter
 
-export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres = 4, carsLead = true, carBudget = 240, laneSequences = null} = {}) {
+export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres = 4, carsLead = true, carBudget = 480, laneSequences = null} = {}) {
   let states = new Map(), sampleTime = null, carsOf = () => [], field, fieldTime;
   const stands = laneSequences && index.follow
     ? terminalWindows(index.data, index.follow.layovers, laneSequences) : null;
@@ -90,6 +91,8 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
     if (seen) readCars(t);
     return busTrackHold({metre, length: e.length, speed: seen ? own.st.speed ?? 0 : ticked.speed(ticked.was(e.trip)), goal: e.metre}, {
       crossings: road.across, trams: other.trams, gap: index.follow.options.gap,
+      // A seek knows no cars. A bus that went onto the tracks in its last seconds could find them right in front of it.
+      closed: !seen && ticked.landsIn < LANDING_S,
       poseAt(m, length) {
         const xy = road.at(Math.min(m, e.shape.at(-1)[2])), [x, z] = net.project(xy);
         return {x, z, dx: Math.cos(xy[2]), dz: -Math.sin(xy[2]), length, width: 2.2};
@@ -97,7 +100,21 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
       obstacles: box => [...(seen ? field.nearby(box) : []), ...[...other.bodies.nearby(box)].filter(b => b.id !== e.trip[0])],
     });
   };
+  // [tram shape, metre of the crossing on it, metres to each side] of the tracks that a bus takes in this step.
+  if (index.follow) index.follow.options.tracksTaken = (e, from) => {
+    const road = roadOf(e.trip);
+    return road ? tracksTaken(from, e.metre, e.length, road.across).flatMap(span =>
+      [...span.trams].flatMap(([shape, metres]) => metres.map(at => [shape, at, span.half]))) : [];
+  };
   if (carsLead && index.follow) index.follow.options.carBudget = carBudget;
+  if (carsLead && index.follow) index.follow.options.startBlocked = (e, t) => {
+    if (Math.abs(t - sampleTime) > 2) return false;
+    readCars(t);
+    const xy = laneSequences?.pathFor(String(index.data.patterns[e.trip[4]].shape), e.shape)?.xyAt(e.metre) ??
+      pointAlong(e.shape, e.metre, index.follow.options.side);
+    const [x, z] = net.project(xy), body = {x, z, dx: Math.cos(xy[2]), dz: -Math.sin(xy[2]), length: e.length + 1, width: index.body(e.trip)?.width ?? 2.55};
+    return field.nearby(body).some(car => bodyOverlap(body, car, 0) > 0);
+  };
   if (carsLead && index.follow) index.follow.options.externalAhead = (e, t, from = e.metre, approach) => {
     readCars(t);
     const path = laneSequences?.pathFor(String(index.data.patterns[e.trip[4]].shape),e.shape);
