@@ -44,6 +44,7 @@ export function sampleLane(lane,m,offset=lane.offsetM) {
   return {x:p.x+d*p.dx-offset*p.dz,z:p.z+d*p.dz+offset*p.dx,dx:p.dx,dz:p.dz};
 }
 const halfLane=1.6;
+const ONE_JUNCTION_M=7.5;  // a car and the gap before it do not fit between two lights this close
 const stopControl=lane=>Boolean(lane.signal || lane.crossings.length ||
   lane.controls.some(control=>control.kind==='stop' || control.kind==='yield'));
 
@@ -279,8 +280,20 @@ function* buildNetworkSteps(raw,profile,date,limits={},geometryOnly=false){
     }
   }
   yield;
+  // Two lights with less than a car's room between them are one junction. On timers of their own a car would have to
+  // meet both on green at once, and that can take many minutes.
+  const joined = new Map(), first = id => { while (joined.has(id)) id = joined.get(id); return id; };
+  for (const lane of lanes.values()) if (lane.signalId != null && !raw.signalPlans?.[lane.signalId]) {
+    for (const {lane: next} of lane.next) {
+      if (next.signalId == null || next.length >= ONE_JUNCTION_M || raw.signalPlans?.[next.signalId]) continue;
+      const [a, b] = [first(lane.signalId), first(next.signalId)].sort();
+      if (a !== b) joined.set(b, a);
+    }
+  }
+  for (const id of joined.keys()) for (const lane of signals.get(id)) signals.get(first(id)).add(lane);
   for (const [id, controlled] of signals) {
     if ((++work & 7) === 0) yield;
+    if (joined.has(id)) continue;
     const paths = [...controlled];
     const crosswalks = [...new Set(paths.flatMap(lane => lane.crossings))];
     const controller = makeController({
@@ -291,6 +304,7 @@ function* buildNetworkSteps(raw,profile,date,limits={},geometryOnly=false){
     signals.set(id, controller);
     for (const lane of paths) lane.signal = controller;
   }
+  for (const id of joined.keys()) signals.set(id, signals.get(first(id)));
   yield;
   for(const lane of lanes.values()){
     if((++work&63)===0)yield;
