@@ -12,6 +12,7 @@
 // - three.js checks every program for link errors on its first draw (renderer.debug.checkShaderErrors). Those
 //   calls wait for the GPU process, which is busy with the frame's other new pipelines, and made up most of
 //   the remaining first-use stalls. The check runs here instead, in idle time, with the same console error.
+import {inTurns, turns} from './turns.js';
 import {BackSide, DoubleSide, FrontSide, MeshDepthMaterial, RGBADepthPacking, Scene, WebGLRenderTarget} from 'three';
 
 const jobs = [];
@@ -81,10 +82,11 @@ export function depthMaterial(object, material) {
 
 // Compile the programs of objects just added to the scene (a tile, a feature batch) now, without blocking.
 // Only the first object of each new (material, variant) pair is passed on, so a call costs one traversal.
-export function warmObjects(root) {
+// submitted() is called when all are with the driver.
+export function warmObjects(root, submitted = () => {}) {
   if (!target || !root) return Promise.resolve();
   const {renderer, scene, camera, alternates, shadowScene, shadowTarget} = target;
-  const fresh = [], casters = [];
+  const fresh = [], casters = [], forget = new Map();
   root.traverse(object => {
     if (!(object.isMesh || object.isLine || object.isPoints || object.isSprite) || !object.material) return;
     const key = variant(object);
@@ -99,25 +101,53 @@ export function warmObjects(root) {
       // only their depth program is needed.
       if (object.layers.test(camera.layers) || object.userData?.warmWhenHidden) {
         fresh.push(material === object.material ? object : proxy(object, material));
+        forget.set(fresh.at(-1), () => variants.delete(key));
       }
-      if (object.castShadow && object.isMesh) casters.push(proxy(object, depthMaterial(object, material)));
+      if (object.castShadow && object.isMesh) {
+        casters.push(proxy(object, depthMaterial(object, material)));
+        forget.set(casters.at(-1), () => variants.delete(key));
+      }
     }
   });
-  if (!fresh.length && !casters.length) return Promise.resolve();
   // compile() walks `scene.traverse` of its first argument (and `traverseVisible` for extra lights): hand
   // it just the fresh objects.
-  const main = fresh.length
-    ? renderer.compileAsync({traverse: callback => fresh.forEach(callback), traverseVisible() {}}, camera, scene)
-    : Promise.resolve();
-  if (!casters.length) return main;
+  const main = (objects, compile = 'compileAsync') =>
+    renderer[compile]({traverse: callback => objects.forEach(callback), traverseVisible() {}}, camera, scene);
   // Shadow pass: drawn into a render target (no tone mapping, linear output) with an empty scene (no fog),
   // and the lights of the real scene.
-  const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(shadowTarget);
-  const depth = renderer.compileAsync({traverse: callback => casters.forEach(callback),
-    traverseVisible: callback => scene.traverseVisible(object => { if (object.isLight) callback(object); })}, camera, shadowScene);
-  renderer.setRenderTarget(previous);
-  return Promise.all([main, depth]);
+  const depth = (objects, compile = 'compileAsync') => {
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(shadowTarget);
+    const compiled = renderer[compile]({traverse: callback => objects.forEach(callback),
+      traverseVisible: callback => scene.traverseVisible(object => { if (object.isLight) callback(object); })}, camera, shadowScene);
+    renderer.setRenderTarget(previous);
+    return compiled;
+  };
+  const passes = [[main, fresh], [depth, casters]].filter(([, objects]) => objects.length);
+  if (inTurns() && passes.length) return compileInTurns(renderer.getContext(), passes, forget, submitted);
+  const compiled = passes.map(([pass, objects]) => pass(objects));
+  submitted();
+  return Promise.all(compiled);
+}
+
+// Handing a program over takes a few milliseconds, and a first scene has dozens: one object at a time (turns.js).
+// Only then compileAsync() asks about them all: asked between two of them, the driver would finish the first ones first.
+// An object that has left its scene meanwhile is passed over, and what it stood for waits for the next one like it.
+const topOf = object => { while (object.parent) object = object.parent; return object; };
+let handedOver = Promise.resolve();   // idle templates (schedule) wait for it: the objects on the screen come first
+async function compileInTurns(gl, passes, forget, submitted) {
+  let finished;
+  handedOver = new Promise(resolve => { finished = resolve; });
+  const turn = turns(), tops = new Map(passes.flatMap(([, objects]) => objects.map(object => [object, topOf(object)])));
+  const stays = object => topOf(object) === tops.get(object);
+  for (const [pass, objects] of passes) for (const object of objects) {
+    await turn();
+    if (stays(object) && !gl.isContextLost()) pass([object], 'compile');
+  }
+  const compiled = passes.map(([pass, objects]) => pass(objects.filter(object => stays(object) || void forget.get(object)())));
+  submitted();
+  finished();
+  await Promise.all(compiled);
 }
 
 // The object as compile() sees it, drawn with another material.
@@ -148,6 +178,7 @@ async function schedule() {
   while (jobs.length) {
     // Several templates per idle period while it lasts, else one per task.
     if (budget < 10) budget = await idle();
+    await handedOver;
     const started = performance.now();
     const {label, make} = jobs.shift();
     try {

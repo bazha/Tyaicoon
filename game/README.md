@@ -97,6 +97,14 @@ Trees use conservative bounds for blocks of 64 instances. Parts touching a view 
 
 To check smoothness, repeat a sideways pan at the same camera distance and viewport size. Record long frame intervals separately for the first pass and the return. The first pass can include new tile builds, uploads and shader compilation. The return often reuses already prepared data.
 
+### Answer a touch first
+
+A touch is answered when the next frame is on the screen. While the map loads, a long task keeps that frame waiting. In the game view [turns.js](src/turns.js) splits such work: `await turn()` goes on at once until 8 ms are used up, then lets the browser run. After a press, a release or a key every pause waits for the next frame. The moves of a drag do not count, or the city would load slowly under the finger. Survey mode, captures and benchmarks never call `answerFirst()` and load as before.
+
+The viewer is assembled in several tasks, and shader programs are handed to the driver one object at a time ([warmup.js](src/warmup.js)). Do not ask the driver about a program between two of them: it answers only after finishing the ones before.
+
+To measure it, slow the processor down in Chrome (`Emulation.setCPUThrottlingRate`), send the page a press every 130 ms while it loads and take the time from the moment it is due to the task after the next animation frame. Compare the longest answer of each visit.
+
 ### Tiles that a long street reaches
 
 A tile owns the streets that start in its square, and a long street can run far beyond it. When the manifest carries `content_bounds` for a tile, the viewer also wants that tile when the box of its content comes within 250 m of the eye (`REACH_M` in [tiles.js](src/tiles.js)), so a road does not stop at the edge of the square under the camera.

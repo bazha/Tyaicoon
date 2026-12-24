@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {tileFrame, computeTile, indexOutput, statuses, courtMaterial, deckWay, streetBlind} from './geometry.js';
 import {geometryReady} from './geometry-optimize.js';
+import {pauseFrame} from './turns.js';
 import {ROOF_DETAILS} from './fabric-roofs.js';
 import {makeStreetSpace, createStreetMaterials, paintStreetTextures, streetInstanceGeometry} from './street-space.js';
 import {warmStart, watchStart} from './worker-start.js';
@@ -314,8 +315,6 @@ export function makeTile(computed, tile, shared, options = {}) {
     if (step.value === FABRIC) shared.fabric.finish();
   }
 }
-
-export const pauseFrame = () => globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise(resolve => setTimeout(resolve, 0));
 
 // scheduler.yield() can run a whole chain of continuations between two paints.
 // Share one assembly turn per frame across arriving tiles during a pan. At

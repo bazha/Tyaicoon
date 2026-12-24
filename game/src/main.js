@@ -66,7 +66,8 @@ import { GUARD_KEY, PROFILES, crashGuard, onPageDiscard, drawingHeight, hazeFor,
 import { graphicsSettings, motionMeter, readGraphics, withoutMassing } from './graphics.js';
 import { BUILD, buildLabel } from './build-id.js';
 import { carryOver, decide, fetchLatest, reloadUrl, restoreHop } from './version-check.js';
-import { pauseFrame, setLeanTiles, workerCount } from './tile-build.js';
+import { setLeanTiles, workerCount } from './tile-build.js';
+import { answerFirst, inTurns, pauseFrame } from './turns.js';
 import { fadePartner } from './hlod-fade.js';
 import { deferCreatives } from './outdoor-advertising.js';
 import './style.css';
@@ -677,6 +678,8 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
 }
 
 async function loadViewer(data, baseUrl) {
+  // Loading goes in turns in the game view only, so a capture or a benchmark runs as it always did (turns.js).
+  if (!surveyMode && !perfFlags.shots && !perfFlags.loop) answerFirst();
   if (!data.base?.file || data.base.version !== 1 || params.get('base') === '0') withoutMassing(graphics);
   const incomingTicket=sharedCamera ? null : ticket;
   const travel = travelEnabled && !surveyMode && params.get('hud')!=='0' && data.airfield_network
@@ -923,6 +926,7 @@ async function loadViewer(data, baseUrl) {
   // on screen that long before the viewer takes over, as on a phone whose tile workers are slower than the base
   // file. No effect without the parameter.
   if (early && params.has('holdViewer')) await new Promise(resolve => setTimeout(resolve, Number(params.get('holdViewer')) || 0));
+  if (inTurns()) await pauseFrame();   // the opening tiles, the viewer and its loop are assembled in tasks of their own
   const model = streaming.model;
   const experience = resolveExperience(data, model.project, {aspect: innerWidth / Math.max(1, innerHeight)});
   const sceneData = streaming.v1Scene ?? data;
@@ -1332,11 +1336,15 @@ async function loadViewer(data, baseUrl) {
   // Vegetation makes its per-cascade shadow copies when updateVegetation first sees a group in the scene
   // (vegetation.js attach); run it first so their depth programs are compiled too. It runs before every
   // render anyway.
-  const warmScene = () => { model.updateVegetation(camera); return warmObjects(scene); };
+  const warmScene = submitted => { model.updateVegetation(camera); return warmObjects(scene, submitted); };
   // With a base layer the viewer draws its first frame once the base is ready too, so no frame shows the sky where
   // tiles are not loaded yet (docs/MUNICIPAL.md R8); the early base frame covers the wait.
-  const warmed = warmScene();
-  mark('shaders-submitted');
+  let warmed;
+  const submitted = new Promise(resolve => { warmed = warmScene(() => { mark('shaders-submitted'); resolve(); }); });
+  if (inTurns()) {
+    await Promise.race([submitted, warmed]);   // then the driver links them beside the rest of the assembly
+    if (discarded) return;
+  }
   // Without a base layer the first frame waits for the nearest tiles instead (openTiles), and for their programs.
   const wave = streaming.firstWaveBuilt()?.then(() => { mark('first-wave'); return warmScene(); });
   const firstCompile = Promise.all([warmed.then(() => mark('shaders-linked')), base?.ready.catch(() => {}), wave])
