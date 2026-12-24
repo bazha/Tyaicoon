@@ -17,9 +17,11 @@ function shape(points) {
 const bend = [[0, 0], [150, 0], [172, 5], [190, 16], [290, 120]];
 const line = {out: shape(bend), back: shape([...bend].reverse()), across: shape([[172, 160], [172, -160]]),
   // Two lines share a street, and at its end one turns left across the track of the other.
-  left: shape([[145, 17], [74, 15], [83, 99], [162, 75], [146, 152]]), straight: shape([[221, 154], [146, 152], [83, 159], [83, 99], [74, 15]])};
+  left: shape([[145, 17], [74, 15], [83, 99], [162, 75], [146, 152]]), straight: shape([[221, 154], [146, 152], [83, 159], [83, 99], [74, 15]]),
+  // Two lines join and go on as one.
+  main: shape([[0, 0], [150, 0], [330, 0]]), side: shape([[20, 90], [150, 0], [330, 0]])};
 const body = {length: 30, width: 2.4, joint: true};
-function run(ids, start = {}) {
+function run(ids, start = {}, seconds = 50) {
   const stops = {}, patterns = ids.map(id => {
     const s = line[id];
     stops[id + 'A'] = [id, s[0][0], s[0][1]];
@@ -27,11 +29,11 @@ function run(ids, start = {}) {
     return {shape: id, stops: [id + 'A', id + 'B'], matches: [[0, 0], [s.at(-1)[2], 0]]};
   });
   const data = {version: 1, date: '2026-12-04', stops, routes: {}, shapes: line, patterns,
-    trips: ids.map((id, i) => [id, String(i), 'tram', 'End', i, [0, 0, 50, 50].map(s => s + (start[id] ?? 100))])};
+    trips: ids.map((id, i) => [id, String(i), 'tram', 'End', i, [0, 0, 50, seconds].map(s => s + (start[id] ?? 100))])};
   const index = {...serviceIndex(data, null, []), body: () => body};
   const follow = createTransitFollow(index, {catchUpMs: 0, laneSequences: {pathFor: () => null}});
   const shown = new Map(ids.map(id => [id, []]));
-  for (let t = 100; t < 150; t++) {
+  for (let t = 100; t < 100 + seconds; t++) {
     follow.advance(t);
     for (const id of ids) shown.get(id).push(follow.state(index.byId.get(id), t)?.meter);
   }
@@ -57,6 +59,21 @@ test('a tram does not turn left through an oncoming one', () => {
         .map(([id, meter]) => transitFootprints({meter, xy: pointAlong(line[id], meter, 1.75), shape: line[id], trip: [id]}, body, p => [p[0] * 111320, -p[1] * 111132]));
       if (bodies.length < 2) return;
       for (const a of bodies[0]) for (const b of bodies[1]) assert.ok(bodyOverlap(a, b, 0) < 3, `${later} s: ${bodyOverlap(a, b, 0)} m at ${i} s`);
+    });
+  }
+});
+
+test('of two trams that meet where their lines join one goes and the other follows', () => {
+  for (let later = -8; later <= 8; later++) {
+    const shown = run(['main', 'side'], {main: 100 + Math.max(0, later), side: 100 + Math.max(0, -later)}, 100);
+    for (const id of ['main', 'side']) assert.ok(shown.get(id).some(metre => metre > 220), `${id} gets through, ${later} s`);
+    shown.get('main').forEach((metre, i) => {
+      const other = shown.get('side')[i];
+      if (metre === undefined || other === undefined) return;
+      const under = (id, middle) => Array.from({length: 31}, (_, k) => middle - 15 + k).filter(m => m >= 0 && m <= line[id].at(-1)[2])
+        .map(m => pointAlong(line[id], m, 1.75)).map(p => [p[0] * 111320, -p[1] * 111132]);
+      const mine = under('main', metre), near = Math.min(...under('side', other).flatMap(p => mine.map(q => Math.hypot(p[0] - q[0], p[1] - q[1]))));
+      assert.ok(near > 1.5, `${later} s: ${near} m apart at ${i} s`);
     });
   }
 });
