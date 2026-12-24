@@ -61,3 +61,20 @@ test('a trip comes on at its first stop when no car stands there any more', () =
   assert.ok(first.t >= 139 && first.t <= 142, `at ${first.t} s`);
   assert.ok(first.metre <= 20, `at ${first.metre} m, not where the timetable has it by then`);
 });
+
+test('of two trips that a seek finds at one stop the second comes on after the first', () => {
+  const asked = [];
+  const at = follow([['one', 100], ['two', 100]], {carBudget: 480, startBlocked: (e, t, others) => {
+    const near = others.filter(o => Math.abs(o.metre - e.metre) < 14).map(o => o.trip[0]);
+    if (near.length) asked.push(e.trip[0]);
+    return near.length > 0;
+  }});
+  let both = null;
+  for (let t = 101; t < 300; t++) {
+    const one = at('one', t), two = at('two', t);
+    if (!one || !two) continue;
+    if (both === null) assert.ok(Math.abs(one.meter - two.meter) > 11, `${one.meter} and ${two.meter} at ${t} s`);
+    both ??= t;
+  }
+  assert.ok(asked.length > 0 && both !== null, 'one waits and comes on later');
+});

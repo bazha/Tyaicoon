@@ -585,10 +585,12 @@ export function createTransitFollow(index, options = {}) {
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
-      // A trip comes on only where no car stands. It has waited when the timetable has it on its way already.
-      if (!was && !prev.has(trip[0]) && previousShown.size && o.startBlocked) {
-        e.metre = Math.min(metre, firstMetre(trip) + o.maxStep);
-        if (t < depart(trip) + o.carBudget && o.startBlocked(e, t)) continue;
+      // A trip comes on only where no car and no other service stands. It has waited when the timetable has it on its
+      // way already. A seek leaves out one of two at the same place: the other one comes on when the first has left.
+      if (!was && !prev.has(trip[0]) && o.startBlocked) {
+        if (previousShown.size) e.metre = Math.min(metre, firstMetre(trip) + o.maxStep);
+        if (e.metre <= firstMetre(trip) + o.maxStep && t < depart(trip) + o.carBudget &&
+          o.startBlocked(e, t, [...previousShown.values(), ...entries.filter(other => other.first)])) continue;
       }
       standAtStop(e, was);
       // A seek starts from the timetable, which knows nothing of the tracks a bus must not stand on.
@@ -1142,7 +1144,9 @@ export function createTransitFollow(index, options = {}) {
           e.kind==='drive' && prior && prior.kind==='slot' ? 'drive' : null;
         return {id:e.trip[0],length:e.length,from,to:e.metre,recover,
           rail:e.trip[2]==='tram' && e.kind==='move' && !path,
+          turns:e.kind==='move' && (e.trip[2]!=='tram' || !path),
           standing:prior?.step<.05,
+          jam:prior?.jam ?? 0,keptBy:prior?.keptBy,
           minimum:recover==='start'?
             Math.max(firstMetre(e.trip),index.state(e.trip,t-o.carBudget)?.meter??0,e.metre-3*o.maxStep):from,
           // Pushed back behind another vehicle it must not stand on tram tracks either.
@@ -1157,9 +1161,14 @@ export function createTransitFollow(index, options = {}) {
           }};
       });
       const limits=limitTransitAdvances(records.concat(arrivalReservations));
+      const keeps=new Map(records.filter(r=>r.keeps).map(r=>[r.id,r.keeps]));
       for(const e of entries){
         const m=limits.get(e.trip[0]);
+        e.keptBy=keeps.get(e.trip[0]);
         if(m<e.metre){
+          // Seconds that other services have kept this one where it is.
+          const was=previousShown.get(e.trip[0]);
+          e.jam=e.kind==='move' && was && m-was.metre<.05 ? (was.jam ?? 0)+1 : 0;
           e.metre=m;
           const path=e.kind==='move' || e.entering ? o.laneSequences.pathFor(String(data.patterns[e.trip[4]].shape),e.shape) : null;
           const xy=path?.xyAt(m) ?? pointAlong(e.shape,m,lateralAt(e,m));

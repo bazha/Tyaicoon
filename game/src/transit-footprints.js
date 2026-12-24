@@ -32,6 +32,8 @@ export function reserveTransferFront(parts, gap) {
 // wait for each other for good. So two trams are kept apart by the track under them.
 const TRACKS_APART=2.5;  // metres between the middles of two tracks on which trams pass each other
 const NOSE_M=4;        // the front of a tram that is checked against a bus
+const GRAZE_M=.6;      // a bus on a turn may touch a standing one by this much
+const JAM_S=10;        // seconds that two buses keep each other waiting before one goes on past the other
 const COUPLED=1;       // the nose of one is inside the other: their boxes are compared, as for buses
 
 // Metres from the point p to the track under tram n, at the fraction f of its step.
@@ -54,31 +56,54 @@ function trackGap(p,n,f){
   return least;
 }
 
-// Where two tracks cross or join, one tram goes and the other waits in front of them, out of its way. Without that both
-// noses get in, and neither can go on. The first is the one already there, or else the nearer one that is not standing.
+// Where two ways cross or join, one vehicle goes and the other waits in front of that place, out of its way. Without
+// that both noses get in, and neither can go on. The first is the one already there, or else the nearer one that is not
+// standing. Trams and buses take turns among their own kind: a bus and a tram meet at tracks (traffic-tracks.js).
 const JOIN_M=3, JOIN_AHEAD_M=30, JOIN_STEP_M=2;
+const BUS_AHEAD_M=20, ALONG_M=2.6, ALONG_COS=.7;  // buses in lanes side by side pass each other
+const SWING_M=3;  // the nose of a long bus swings out of its way on a tight turn
 function takeTurns(records) {
-  const rails=records.filter(r=>r.rail && !r.recover && r.origin);
-  const track=r=>{
+  const going=records.filter(r=>r.turns && !r.recover && r.origin);
+  const way=r=>{
     if(r.ahead)return r.ahead;
     r.ahead=[];
-    for(let at=-r.length;at<=JOIN_AHEAD_M;at+=JOIN_STEP_M)r.ahead.push({at,...r.position(r.from+r.length/2+at)});
+    let last=r.position(r.from-r.length/2-JOIN_STEP_M);
+    for(let at=-r.length;at<=(r.rail ? JOIN_AHEAD_M : BUS_AHEAD_M);at+=JOIN_STEP_M){
+      const p=r.position(r.from+r.length/2+at),size=Math.hypot(p.x-last.x,p.z-last.z)||1;
+      r.ahead.push({at,...p,dx:(p.x-last.x)/size,dz:(p.z-last.z)/size});
+      last=p;
+    }
     return r.ahead;
   };
-  for(let i=0;i<rails.length;i++)for(let j=0;j<i;j++){
-    const a=rails[i],b=rails[j],reach=(a.length+b.length)/2+2*JOIN_AHEAD_M;
+  const meet=(p,q,rails)=>{
+    if(Math.abs(p.x-q.x)>JOIN_M)return false;
+    const apart=Math.hypot(p.x-q.x,p.z-q.z);
+    if(rails || apart>JOIN_M)return apart<=JOIN_M;
+    const cos=p.dx*q.dx+p.dz*q.dz;
+    // Behind another bus on the same way the ordinary following distance holds.
+    if(cos>ALONG_COS && (p.at<=0 || q.at<=0))return false;
+    return Math.abs(cos)<=ALONG_COS || apart<=ALONG_M;
+  };
+  for(let i=0;i<going.length;i++)for(let j=0;j<i;j++){
+    const a=going[i],b=going[j],rails=Boolean(a.rail);
+    if(rails!==Boolean(b.rail))continue;
+    const reach=(a.length+b.length)/2+2*(rails ? JOIN_AHEAD_M : BUS_AHEAD_M);
     if(a.to<=a.from && b.to<=b.from)continue;
+    // Whose turn it is did not help these two: only their bodies count now.
+    if(!rails && a.jam>=JAM_S-1 && b.jam>=JAM_S-1)continue;
     if(Math.hypot(a.origin.x-b.origin.x,a.origin.z-b.origin.z)>reach)continue;
     let first=Infinity,second=Infinity;
-    for(const p of track(a))for(const q of track(b)){
-      if(p.at>=first && q.at>=second || Math.abs(p.x-q.x)>JOIN_M || Math.hypot(p.x-q.x,p.z-q.z)>JOIN_M)continue;
+    for(const p of way(a))for(const q of way(b)){
+      if(p.at>=first && q.at>=second || !meet(p,q,rails))continue;
       first=Math.min(first,p.at);second=Math.min(second,q.at);
     }
     if(first===Infinity || first<=0 && second<=0)continue;
     const mine=first<=0 || second>0 && (a.standing!==b.standing ? b.standing :
       first!==second ? first<second : a.id<b.id);
-    const [waits,at]=mine ? [b,second] : [a,first];
-    waits.to=Math.max(waits.from,Math.min(waits.to,waits.from+at-JOIN_STEP_M));
+    const [waits,at,goes,there]=mine ? [b,second,a,first] : [a,first,b,second];
+    // A bus held elsewhere, at a stop or a light, keeps nobody waiting until it is there.
+    if(!rails && there>0 && goes.to<=goes.from)continue;
+    waits.to=Math.max(waits.from,Math.min(waits.to,waits.from+at-JOIN_STEP_M-(rails ? 0 : SWING_M)));
   }
 }
 
@@ -168,20 +193,26 @@ export function limitTransitAdvances(records) {
       if(!cache.has(f))cache.set(f,n.footprints(n.from+(n.final-n.from)*f));
       return cache.get(f);
     };
+    // A bus on a turn swings out at both ends and may graze one that stands still beside its way. The other one waits
+    // for it, and neither would ever go on.
+    const passesBy=(metre,n)=>r.turns && n.turns && !r.rail && !n.rail && n.final===n.from &&
+      [0,2,4].every(on=>trackGap(nose(metre+on),n,0)>=ALONG_M);
+    // Two that have kept each other waiting for some time: one goes on past the other.
+    const squeezes=n=>r.id<n.id && r.jam>=JAM_S && n.jam>=JAM_S && Boolean(r.keptBy?.has(n.id) && n.keptBy?.has(r.id));
     const steps=Math.max(4,Math.ceil(2*Math.abs(r.to-r.from)),
       ...[...near].map(n=>Math.ceil(2*Math.abs(n.final-n.from))));
+    const meets=(n,f,metre,body)=>{
+      const prior=baseline.get(n), other=atTime(n,f), over=depth(body,other);
+      if(over<=.001 || over<GRAZE_M && passesBy(metre,n) || squeezes(n))return false;
+      return over>Math.max(.001,prior)+.001 || prior>0 && depth(body,other,true)>Math.max(.001,contacts.get(n))+.001;
+    };
     const safe=to=>{
       for(let i=1;i<=steps;i++){
         const f=i/steps, metre=r.from+(to-r.from)*f;
         for(const [n,gap] of trams)if(trackGap(nose(metre),n,f)<gap)return null;
         if(!neighbours.size)continue;
         const body=bodyAt(metre);
-        for(const n of neighbours){
-          const prior=baseline.get(n);
-          const other=atTime(n,f);
-          if(depth(body,other)>Math.max(.001,prior)+.001)return null;
-          if(prior>0 && depth(body,other,true)>Math.max(.001,contacts.get(n))+.001)return null;
-        }
+        for(const n of neighbours)if(meets(n,f,metre,body))return null;
       }
       return true;
     };
@@ -192,6 +223,12 @@ export function limitTransitAdvances(records) {
       to=lo;sweep=safe(to);
     }
     r.final=to;limits.set(r.id,to);
+    // Who keeps it where it is, for squeezes() in the next step.
+    r.keeps=null;
+    if(!r.rail && r.jam>=JAM_S-1 && to-r.from<.05 && r.to>to+.05){
+      const metre=Math.min(r.to,r.from+.5),body=bodyAt(metre);
+      r.keeps=new Set([...neighbours].filter(n=>meets(n,1,metre,body)).map(n=>n.id));
+    }
   }
   return limits;
 }
