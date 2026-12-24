@@ -471,6 +471,9 @@ def main(argv=None, *, build_fn=None):
     from .heritage_gaps import add_command as add_heritage_gaps
 
     add_heritage_gaps(commands)
+    from .calendar_release import add_command as add_calendar_areas
+
+    add_calendar_areas(commands, host.CITY)
     massing = commands.add_parser(
         "massing",
         help="Build the city-wide massing level (M) from the cache (docs/MUNICIPAL.md, docs/MUNICIPAL.md).",
@@ -850,6 +853,10 @@ def main(argv=None, *, build_fn=None):
             from .heritage_gaps import command as heritage_gaps
 
             heritage_gaps(args)
+        elif args.command == "calendar-areas":
+            from .calendar_release import command as calendar_areas
+
+            calendar_areas(args)
         elif args.command == "street-coverage":
             from .street_coverage import build_coverage
 
