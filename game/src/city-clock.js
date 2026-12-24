@@ -65,12 +65,13 @@ export function startLight(data, {search = globalThis.location?.search ?? '', st
   try { saved = JSON.parse(storage?.getItem(clockStorageKey(spec.timeZone, spec.date))); } catch {}
   const start = startInstant({spec, search, saved, openAt: data.openAt, transit: Boolean(data.liveTransit), now});
   const radiation = radiationAt(bundled?.rows, start.instant) ?? radiationAt(profile?.rows, start.instant);
-  return {...lightAt(start.instant, latitude, longitude, radiation), instant: start.instant, source: start.source,
+  return {...lightAt(start.instant, latitude, longitude, radiation), instant: start.instant, source: start.source, formatter: start.formatter,
     date: civilParts(start.instant, start.formatter).date, time: buildingTime(start.instant, start.formatter)};
 }
 
-// `cascades` is the sun from cascades.js (setSun / setLight); `sky` the hemisphere light.
-export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate, decorations) {
+// `cascades` is the sun from cascades.js (setSun / setLight); `sky` the hemisphere light; `calendar` the city calendar
+// (city-calendar.js), whose boundaries are painted when they are reached.
+export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate, decorations, calendar) {
   const {latitude, longitude, bundled, profile, spec} = clockSite(data);
   if (!spec) return null;
   const get = (id) => document.getElementById(id);
@@ -96,6 +97,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
   get('clock-panel').hidden = false;
   select.value = String(speed);
   let midnight, shownDate, eventsLabel, serviceOrigin, localOffset;
+  let nextChange = Infinity, lampPower = 0;
   let live = start.live && !saved;
   const illuminate=scene?makeLighting():null;
   function makeLighting(){
@@ -133,6 +135,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       setBuildingTime(new Date(local.date + 'T12:00:00Z').getUTCDay(), hour, power);
       const dim = 1 - 0.18 * smooth(0, 1, hour) * (1 - smooth(4, 5, hour));
       const lamps = get('street-lights-on').checked ? power * dim : 0;
+      lampPower = lamps;
       lighting.setIntensity(lamps);
       decorations?.setLamps(lamps);
       advertising?.setNight(power);
@@ -152,7 +155,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     if (shownDate !== local.date) {
       shownDate = local.date;
       onDate?.(shownDate);
-      decorations?.setDate(shownDate);
+      decorations?.setDate(shownDate, instant);
       midnight = civilInstant(local.date, '00:00', formatter);
       const table = data.liveTransit;
       serviceOrigin = table?.date === local.date && table.serviceTimeZone === spec.timeZone &&
@@ -162,6 +165,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       const display = t => t === undefined ? '—' : civilParts(t, formatter).time;
       eventsLabel = 'Sunrise ' + display(events.rise) + ' · Sunset ' + display(events.set);
     }
+    decorations?.setInstant(instant);
+    nextChange = calendar?.nextChange(instant) ?? Infinity;
     const radiation = radiationAt(bundled?.rows, instant) ?? radiationAt(profile?.rows, instant);
     get('city-daylight').textContent = eventsLabel + ' · ' + (radiation
       ? Math.round(radiation[0]) + ' W/m² · Satellite estimate (Open-Meteo)'
@@ -234,6 +239,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       paint();
     },
     goLive,
+    // The same instant again, paused or not: what the calendar covers has changed (calendar-areas.js), and with it the next boundary.
+    refresh: paint,
     get railReplay() { return datedReplay; },
     get live() { return live; },
     // For the time control (hud/time-of-day.js): the local time, and the sun of the shown day by local minute.
@@ -252,6 +259,9 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
           return {elevation: sun.elevation, sky: skyState(sun.elevation).sky};
         }};
     },
+    // The instant the clock is at, and the power of the street lamps at the last paint.
+    get instant() { return instant; },
+    get lamps() { return lampPower; },
     get paused() { return speed === 0; },
     seconds:()=> (instant-serviceOrigin)/1000,
     serviceDate:()=>shownDate,
@@ -267,9 +277,10 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       }
       previous = now;
       // Keep the on-demand viewer idle when the clock is paused.
+      // A boundary of the calendar is painted by the tick that reaches it, however many a fast clock passes at once.
       // Midnight paints at once: serviceDate() and localSeconds() always name the same day.
       const local = instant / 1000 + localOffset;
-      if (speed && (Math.abs(instant - lastPaint) >= 5000 || local < 0 || local >= dayMs / 1000)) paint();
+      if (speed && (instant >= nextChange || Math.abs(instant - lastPaint) >= 5000 || local < 0 || local >= dayMs / 1000)) paint();
     },
   };
 }

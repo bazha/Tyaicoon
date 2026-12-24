@@ -177,9 +177,10 @@
       "from": "12-06",
       "to": "01-06",
       "homes": {
-        "note": "Invented: which home has lights follows from the seed and the id of the building.",
+        "note": "Invented: what a home has follows from the seed and the id of the building.",
         "seed": "alder",
         "share": 0.8,
+        "windows": {"share": 0.8},
         "neighbourhoods": [
           {
             "note": "Along the shore everyone chose white.",

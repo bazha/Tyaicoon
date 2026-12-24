@@ -21,7 +21,7 @@ from pathlib import Path
 from shapely import STRtree, get_parts, union_all
 from shapely.geometry import LineString, Point, box, mapping, shape
 
-from deploy.scene_assets import decoration_references
+from deploy.scene_assets import calendar_area_files, decoration_references
 
 from . import tile_binary, tile_trim
 from .atlas_io import read_detail
@@ -895,9 +895,17 @@ def store_pair(directory, cell, entry, render, props, ground=None, binary=None):
 class Source:
     """One version 1 scene taking part in an export."""
 
-    def __init__(self, scene, index, key=None):
-        self.scene = scene
+    def __init__(self, scene, index, key=None, folder=None, calendar_sources=()):
+        """`calendar_sources`: those of the scene's sources that it has only for its decorations and its calendar."""
+        rest = list(scene.get("sources", ()))
+        self.calendar_sources = []
+        for record in calendar_sources:
+            if record in rest:  # once: another stage may have added the same record for itself
+                rest.remove(record)
+                self.calendar_sources.append(record)
+        self.scene = dict(scene, sources=rest) if self.calendar_sources else scene
         self.key = key
+        self.folder = folder  # of the files the scene names
         self.lattice = None
         if scene.get("terrain", {}).get("rows", 0) >= 2:
             edge_margin = scene.get("atlas_join", {}).get("terrain_edge_margin_m", 0)
@@ -1723,6 +1731,7 @@ def export(
     if writer:
         writer.finish()
 
+    joined = bool(details) or len(sources) > 1
     manifest = {
         k: v
         for k, v in first.items()
@@ -1736,6 +1745,8 @@ def export(
             "terrain_detail_normal",
             "terrain_detail_height",
             "version",
+            # Those of the first district only. A joined city has them all in its calendar areas.
+            *(("decorations", "calendar") if joined else ()),
         }
     }
     if len(sources) > 1:
@@ -1795,6 +1806,15 @@ def export(
         )
         if city_lattice:
             manifest["terrain"]["city_lattice"] = city_lattice.describe()
+    if joined:
+        from .calendar_areas import compile_areas
+
+        def ground(lon, lat):
+            return terrain_welds[frame.cell(lon, lat)](lon, lat) - lattices[0].datum_m
+
+        # Without a city lattice the bundle keeps the one ground of its district, or has none.
+        if areas := compile_areas(sources, directory, manifest, ground if city_lattice else None):
+            manifest["calendar_areas"] = areas
     # Views placed on a bridge deck need the deck's tile (roadDecks / monumentDecks) before the camera moves.
     requires = {}
     for key in (
@@ -1913,6 +1933,8 @@ GLOBAL_REASONS = {
     "trafficNetwork": "reference to an offline lane network copied next to the manifest",
     "transitSetbacks": "reference to derived transit hold setbacks copied next to the manifest",
     "decorations": "references to the decorations of some days of the year, with their first and last day, copied next to the manifest",
+    "calendar": "when installations and activities stand, are lit, are open and perform; rules only, no geometry",
+    "calendar_areas": "one row per district with decorations or a calendar: its bounds and its file, read when the camera comes near",
     "sources": "attribution and terms",
     "metrics": "build reports; the viewer does not read them",
     "details": "merged district scenes and their checksums (provenance)",
@@ -1987,13 +2009,19 @@ def layer_index(manifest):
     return {"tiled": tiled, "global": global_layers}
 
 
+def record_key(item, by):
+    """What tells a record of the manifest from the others. Two sources without a URL are two sources, unless they are the same."""
+    return item.get(by) or encode(item)
+
+
 def merged_manifest(sources):
-    def unique(key, by):
+    def unique(section, by):
         out, seen = [], set()
         for source in sources:
-            for item in source.scene.get(key, []):
-                if item.get(by) not in seen:
-                    seen.add(item.get(by))
+            for item in source.scene.get(section, []):
+                key = record_key(item, by)
+                if key not in seen:
+                    seen.add(key)
                     out.append(item)
         return out
 
@@ -2034,6 +2062,7 @@ def merged_manifest(sources):
 
 
 TILE_NAME = re.compile(r"^(tile|props|unplaced|pack)-(-?\d+--?\d+-)?[0-9a-f]{16}\.(json|ctb)$")
+AREA_NAME = re.compile(r"^(calendar-area|decorations)-[0-9a-f]{16}\.json$")
 
 
 def prune(directory, manifest):
@@ -2042,8 +2071,12 @@ def prune(directory, manifest):
     keep = {t["file"] for t in manifest["tiles"]} | {t["props"] for t in manifest["tiles"]} | pack_names(manifest)
     if "unplaced" in manifest:
         keep.add(manifest["unplaced"]["file"])
+    named = TILE_NAME
+    if manifest.get("details"):  # a joined city writes these files itself (calendar_areas.py)
+        keep |= calendar_area_files(directory, manifest)
+        named = re.compile(rf"{TILE_NAME.pattern}|{AREA_NAME.pattern}")
     for path in Path(directory).iterdir():
-        if TILE_NAME.match(path.name) and path.name not in keep and path.is_file():
+        if named.match(path.name) and path.name not in keep and path.is_file():
             path.unlink()
 
 
@@ -2200,7 +2233,11 @@ def sources_for(path, scene=None):
         sources, details = [], []
         for index, detail in enumerate(scene["details"]):
             detail_scene = read_detail(Path(path).parent, detail)
-            sources.append(Source(detail_scene, index, detail["id"]))
+            carried = [k for k in ("decorations", "calendar") if detail_scene.get(k)]
+            if (any(detail.get(k) != detail_scene.get(k) for k in ("decorations", "calendar"))
+                    or carried and "calendar_sources" not in detail):
+                raise ValueError(f"The atlas does not carry the decorations or the calendar of {detail['id']!r}. Build it again")
+            sources.append(Source(detail_scene, index, detail["id"], Path(path).parent, detail.get("calendar_sources", ())))
             details.append(
                 dict(id=detail["id"], title=detail["title"], bbox=detail["bbox"], sha256=detail["sha256"])
             )

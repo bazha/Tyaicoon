@@ -18,9 +18,11 @@ from shapely import STRtree, get_parts, make_valid, prepare
 from shapely.geometry import LineString, Point, Polygon, box, mapping, shape
 from shapely.ops import unary_union
 
+from deploy.scene_assets import decoration_references
+
 from .atlas_review import district_review
 from .atlas_transit import journey
-from .context import area, digest, write_json
+from .context import area, digest, write_bytes, write_json
 from .control_placement import place_controls, stack_signs
 from .detail_owners import apply as apply_owners
 from .detail_owners import kept_outlines, seam_counts, uncovered
@@ -34,6 +36,7 @@ from .street_graph import direction_masks, node_mask, turn_rules
 from .street_signs import matched_faces, register_signs, way_signs
 from .street_space import StreetIndex, street_properties
 from .traffic_controls import municipal_signals, osm_controls, point_feature
+from .validation import checked_bytes
 
 # Closing width of the municipal boundary in degrees (about 0.5 m). The district polygons leave hairline gaps where
 # two districts meet along the river; clipping a way to their bare union cut it at each gap (the Karaliaus Mindaugo
@@ -505,9 +508,17 @@ def build_atlas(context, args):
 
 
 def _build_atlas(context, args):
+    from .calendar_areas import refuse_homes, refuse_profile
+    from .context import BuildContext
     from .municipal import build
 
     config = context.config
+    refuse_profile(config)
+    for key in config["details"]:      # before the districts are built, which takes long
+        district = area(str(context.reference(f"{key}.json")))
+        if name := district.get("decorations_file"):
+            document = json.loads(BuildContext(district, args.cache, True).reference(name).read_text(encoding="utf-8"))
+            refuse_homes(key, document.get("groups", ()))
     inventory = json.loads(context.reference(config["inventory"]).read_text())
     sources = inventory["sources"]
     paths = {k: context.fetch(v["key"], v["url"]) for k, v in sources.items()}
@@ -739,6 +750,15 @@ def _build_atlas(context, args):
                 network_file = reference["file"]
                 copyfile(local / network_file, directory / network_file)
                 extra["trafficNetwork"] = reference
+            for reference in decoration_references(local_scene):
+                write_bytes(
+                    directory / reference["file"],
+                    checked_bytes(local, reference["file"], reference["sha256"]),
+                )
+            # The row names the files, so prune() keeps them, and the export knows which district they belong to.
+            extra.update({k: local_scene[k] for k in ("decorations", "calendar") if local_scene.get(k)})
+            if extra.keys() & {"decorations", "calendar"}:
+                extra["calendar_sources"] = manifest.get("calendar_sources", [])
             details.append(
                 dict(
                     id=key,

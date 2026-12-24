@@ -73,7 +73,9 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
+import {START_WAIT_S, createCalendarAreas} from './calendar-areas.js';
 import {createDecorations} from './decorations.js';
+import {appendSource, createAreaCredits, sourceNode} from './map-credits.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
 import {onWeatherChange} from './weather.js';
@@ -354,25 +356,13 @@ function createRenderer() {
 clearSelection.addEventListener('click', () => selectMesh(null));
 window.addEventListener('keydown', event => { if (event.key === 'Escape') selectMesh(null); });
 
-function sourceNode(value) {
-  const name = typeof value === 'string' ? value : value?.name ?? value?.id ?? value?.url;
-  const link = typeof value === 'object' && value?.url ? value.url : name;
-  if (typeof link === 'string' && /^https?:\/\//i.test(link)) {
-    const anchor = document.createElement('a');
-    anchor.href = link;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.textContent = name;
-    return anchor;
-  }
-  return document.createTextNode(name ?? 'Unavailable');
-}
 // The default point of a point weather provider (snow-report.js): the centre of the scene's box.
 function sceneCentre(data) {
   const [west, south, east, north] = data.bbox ?? [];
   return Number.isFinite(west + south + east + north) ? {lat: (south + north) / 2, lon: (west + east) / 2} : null;
 }
 
+// Returns the sources it has credited.
 function creditsFor(data) {
   const credits = element('credits');
   const mapCredits = element('map-credits');
@@ -393,27 +383,8 @@ function creditsFor(data) {
     if (existing) sources[sources.indexOf(existing)] = {...existing, name: imagery.name};
     else sources.push({...imagery, url});
   }
-  for (const source of sources) {
-    if (/openstreetmap/i.test(`${source.name} ${source.url}`)) {
-      for (const target of [credits, mapCredits]) {
-        if (target.querySelector('a[href="https://www.openstreetmap.org/copyright"]')) continue;
-        target.append(sourceNode({name:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'}));
-      }
-      continue;
-    }
-    if (source.status === 'Synthetic' && !element('map-credits').textContent)
-      mapCredits.textContent = 'Fictional district · ' + citySettings.title;
-    const line = document.createElement('p');
-    line.append(sourceNode(source));
-    if (source.attribution) line.append(` · ${source.attribution}`);
-    if (source.license) line.append(' · ', sourceNode({name: source.license, url: source.license_url}));
-    credits.append(line);
-    if (source.map_credit) {
-      const mapCredits = element('map-credits');
-      mapCredits.append(' · ', sourceNode({name: source.map_credit, url: source.url}));
-      if (source.license_url) mapCredits.append(' (', sourceNode({name: source.license, url: source.license_url}), ')');
-    }
-  }
+  for (const source of sources) appendSource(source, {credits, mapCredits, title: citySettings.title});
+  return sources;
 }
 function updateInspection(feature, sources, modeledRoof, architecture, partial = false) {
   const inspection = element('inspection');
@@ -1189,11 +1160,23 @@ async function loadViewer(data, baseUrl) {
     seasonButton('water-season', 'Open summer ferry scene', hydro.view);
   }
   streaming.onVisualChange(render);
-  // Decorations of some days of the year (decorations.js): the clock tells them the date and the power of the street lamps.
-  const decorations = data.decorations?.length ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
-    project: streaming.sceneFrame.project, changed: () => { cascades.invalidate('all'); render(); },
-    drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
-  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations);
+  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
+  // A city joined from districts has a file for each, loaded while the camera is near (calendar-areas.js).
+  const calendarAreas = data.calendar_areas ?? [], dressed = Boolean(data.decorations?.length || calendarAreas.length);
+  let areaCredits = null;   // the sources of the districts in reach, once those of the manifest stand
+  const calendar = firstLight && (data.calendar || dressed) ? createCalendarAreas({areas: calendarAreas,
+    inline: data.calendar || data.decorations?.length ? {calendar: data.calendar, decorations: data.decorations} : null,
+    baseUrl, formatter: firstLight.formatter, project: streaming.sceneFrame.project, reach: profile.decorationMetres, keep: profile.calendarAreas,
+    onChange: () => { decorations?.setGroups(calendar.groups()); areaCredits?.show(calendar.sources()); clock?.refresh(); }}) : null;
+  // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
+  const decorations = dressed ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
+    project: streaming.sceneFrame.project, calendar, groupReach: profile.decorationMetres, limit: profile.decorationGroups,
+    changed: () => { cascades.invalidate('all'); render(); }, drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
+  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
+  const followCalendar = () => {
+    decorations?.update(camera.position);   // first: the groups of a district that comes into reach are measured from here
+    calendar?.update(camera.position);
+  };
   if (clock) citySettings.clockReady?.({clock, sceneUrl, surveyMode});
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
@@ -1282,6 +1265,8 @@ async function loadViewer(data, baseUrl) {
     operatingTraffic?.dispose?.();
     base?.stopWorker();
     nearGround?.stopWorkers();
+    decorations?.dispose();
+    calendar?.dispose();
     releasePickBVH();
     streaming.builder.dispose();
     streaming.manager.dispose();
@@ -1524,6 +1509,7 @@ async function loadViewer(data, baseUrl) {
       } else streaming.frame(camera, controls.target, loadRadius(), surveyMode ? null : controls.flightGoal());
       base?.frame(camera, camera.position.distanceTo(controls.target), {target: controls.target});
       nearGround?.update(camera.position);
+      followCalendar();
       massing?.frame(camera, controls.target);
       introRun?.frame();
       sky?.update(scene.background, sunVector);
@@ -1743,7 +1729,7 @@ async function loadViewer(data, baseUrl) {
   // ?hud=0 leaves the interface out (comparisons and budgets): the city alone, as the HUD finds it.
   if (!surveyMode && params.get('hud') !== '0') {
     hud = createHud({data, params, element, controls, camera, canvas: renderer.domElement, model, streaming, clock, graphics, motion,
-      goTo: goToPlace, sceneUrl, requestRender: () => render(), reducedMotion: reducedMotion || perfFlags.shots || perfFlags.bench});
+      areaSources: () => areaCredits?.sources() ?? [], goTo: goToPlace, sceneUrl, requestRender: () => render(), reducedMotion: reducedMotion || perfFlags.shots || perfFlags.bench});
     // The weather button and panel, only for a city with a weather report (experience.weather.report, docs/WEATHER.md).
     const centre = sceneCentre(data);
     if (reportSettings(data.experience, centre)) {
@@ -2811,7 +2797,11 @@ async function loadViewer(data, baseUrl) {
     note.textContent = 'River and bridge elevations are modeled.';
     element('credits').append(note);
   }
-  creditsFor(data);
+  const credited = creditsFor(data);
+  if (calendar && calendarAreas.length) {
+    areaCredits = createAreaCredits({credits: element('credits'), mapCredits: element('map-credits'), title: citySettings.title, sources: credited});
+    areaCredits.show(calendar.sources());
+  }
   resizeCanvas();
   if (deferFleet) {
     await firstPlayable;
@@ -2852,11 +2842,17 @@ async function loadViewer(data, baseUrl) {
     render();
   }
   fleetPending = false;
+  if (calendarAreas.length) followCalendar();   // asked for now, so that the waits below are not added to its own
   loadStep('Loading the tiles in view');
   await settleView({keepMoved: true});
   await waterInstalled;
   loadStep('Loading advertising');
   await streaming.advertising.ready();
+  if (calendarAreas.length) {
+    loadStep('Loading the city calendar');
+    followCalendar();
+    await calendar?.settled(START_WAIT_S);
+  }
   loadStep('Compiling shaders');
   await firstCompile;
   // Tree impostors (docs/MUNICIPAL.md): their GPU bake finishes before ready; screenshots
@@ -2935,6 +2931,11 @@ async function loadViewer(data, baseUrl) {
     airfieldObjects: () => streaming.airfieldObjects.stats(),
     // Decorations of some days of the year: which groups are loaded, visible and lit, and their draw calls (decorations.js).
     decorations: () => decorations?.stats() ?? [],
+    // The city calendar at the instant shown: presence, light, opening and running shows of every entry (city-calendar.js).
+    // In a city joined from districts only of those in reach, with `counts`: none of them may grow with the city but `index`.
+    calendar: () => calendar && clock ? {instant: clock.instant, date: clock.date(), time: clock.time(), lamps: clock.lamps,
+      nextChange: calendar.nextChange(clock.instant), entries: calendar.snapshot(clock.instant, clock.lamps),
+      ...(calendarAreas.length && {counts: {...calendar.stats(), decorations: decorations?.totals() ?? null}})} : null,
     loadSteps: () => loadSteps.map(entry => ({...entry})),
     // Where a stop's marker belongs on the screen (CSS px, page coordinates): over its own shelter or sign, whatever stands in front of it.
     stopAnchor: id => {

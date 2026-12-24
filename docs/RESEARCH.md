@@ -32,7 +32,7 @@ Translate queries into the local language. Search the city and district first, t
 | [Water](WATER.md) | Catchment and navigation authorities, ferry operators | Look for river surfaces and axes, lakes, ponds, canals, culverts, islands, piers and dated seasonal service. |
 | Landscape | Parks department and public works | Tree inventory, ground cover and ornamental fountains. Check dry and operating views. |
 | Lighting | City lighting operator, bridge drawings, dated street views | Compare supports with bridge outlines and above-ground footprints. Separate poles, attached lights and unresolved positions. |
-| Places | Education registers, operator directories, municipal inventories | Kindergartens, schools, campuses, shops, public art and fuel networks. Retain wings and courts. Check storefronts, canopy, pumps and signs from a typical viewing distance. |
+| Places | Education registers, operator directories, municipal inventories | Kindergartens, schools, campuses, shops, public art and fuel networks. Dated event programmes and opening hours for the [city calendar](BUILD.md#city-calendar). Retain wings and courts. Check storefronts, canopy, pumps and signs from a typical viewing distance. |
 | Airports | Airport operator, civil aviation authority, [OurAirports](https://ourairports.com/data/), OSM `aeroway=*` | ICAO and IATA codes, runway designators, thresholds, elevations, stands, navigation aids, tower, windsocks and fence. See the [airport guide](AIRPORTS.md). |
 | Imagery | National orthophotos, local archives, [Wikimedia Commons](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia) | Viewpoint, capture date, author, licence and permissible use for each image. Record which details the view actually supports. |
 
