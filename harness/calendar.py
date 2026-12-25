@@ -348,7 +348,6 @@ def schedule(context, scene):
     text = context.reference(context.config["calendar_file"]).read_text(encoding="utf-8")
     document = json.loads(text, object_pairs_hook=unique)
     calendar = compile_calendar(document, scene)
-    check_bindings(calendar, scene)
     for record in (*document["rules"].values(), *document["entries"]):
         credit(scene, record.get("source"))
     if calendar["entries"]:
@@ -366,4 +365,7 @@ def furnish(context, config, scene, directory):
         decorate(context, scene, directory)
     if config.get("calendar_file"):
         schedule(context, scene)
+        # Here and not in schedule: calendar_release.py puts a calendar on a city without the water of its district.
+        if "calendar" in scene:
+            check_bindings(scene["calendar"], scene)
     return scene.get("sources", [])[others:]

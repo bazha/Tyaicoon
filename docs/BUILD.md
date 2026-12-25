@@ -664,6 +664,8 @@ The build refuses unknown keys, days that are not in the calendar and places out
 
 A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the decorations of all of them. Name the file in the profile of each district, not in that of the city. There the game loads only the groups near the camera, within a distance that depends on the device, so decorations farther away are not drawn. In a district opened on its own they are drawn at any distance.
 
+For a city that is already released, [put a new season on it](DEPLOY.md#change-the-season-of-a-released-city) without building it again. Build and check the district on its own first.
+
 ### Lights on homes
 
 A group may have `homes`: strings of lights along the roofs of ordinary homes, small things in their windows and an ornament at their door, with nothing to draw or to place. Which home has them is invented. It follows from the `seed` and the building's id, so it is the same in every build, and the file is marked `Synthetic`.
@@ -759,6 +761,8 @@ The calendar travels inside `scene.json` and holds no geometry. Only the instant
 [Lantern Fairground](../examples/fairground/calendar.json) is a small fictional example. Its stalls stay from 1 December 2026 to 6 January 2027, with a garland until 23:00, short hours on 24 December and a day off on the 25th. The hall has a projection over New Year and a lantern show on the Saturdays from 1 December to 6 January and on 13 December, every year. All of it is marked `Synthetic`. Four lanterns beside them come back every winter. Run `./city play fairground`, open the game with `?date=2026-12-24&time=22:59`, then with `time=23:00`: the garland goes out and the lanterns stay lit. The shows exist only as a schedule, so nothing is drawn on the hall.
 
 A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) has the calendars of all of them, each named as `calendar_file` in the profile of its district. Two districts may use the same IDs. In a district opened on its own the whole calendar is part of the scene file, so keep it to the entries a visitor can meet.
+
+New opening hours or a new edition of a fair need no new export of a released city either. See [Change the season of a released city](DEPLOY.md#change-the-season-of-a-released-city).
 
 ## Check open water
 

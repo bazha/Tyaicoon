@@ -144,6 +144,36 @@ python3 deploy/scene_assets.py fetch --source output/rehearsal --lock output/reh
 
 Substitute the real bundle and a fresh destination. The packer selects runtime assets from the manifest, verifies content hashes and keeps the optional transit junction reference. It can include a facts bundle, far traffic, ground images, near-ground maps and baked parents. The lock records the archive name, SHA-256, byte count and target. Review the build for stale references and redistribution rights before uploading. Keep the release source separate from credentials. A traffic-only update must target the exact base scene. The overlay tool validates the input hashes before installation. The rehearsal never publishes the site.
 
+### Change the season of a released city
+
+A [city joined from districts](MUNICIPAL.md#decorations-and-calendars-of-the-districts) gets its decorations and calendars from the full atlas build. When only those change, put them on the released city instead and keep its scene archive:
+
+```sh
+./city municipal calendar-areas path/to/site/generated/alder-tiles --city configs/alder.json
+```
+
+`--city` is the profile of the city. The profiles of its districts are read beside it, as in the atlas build. The command takes the districts from the released scene, so a district that is only in the profile is not added.
+
+| What changed | Use |
+| --- | --- |
+| Days, opening hours, shows, models or places in the `decorations_file` or `calendar_file` of a district, or a district that has them for the first time or no longer | `calendar-areas` |
+| Buildings, streets, squares, terrain, the bounds of a district or the list of districts | A full atlas build with `--tiles`, which writes the calendar areas too |
+
+It reads the ground and the squares from the tiles of the release and never writes a tile or the traffic network. It writes the [area files](SCENES.md#calendar-areas), replaces `calendar_areas` and its row in `layers` in the manifest, and removes the area files of the last season. The same input gives the same bytes, so a repeat changes nothing.
+
+Run it on the unpacked scene, after any traffic overlay and before the startup step below. The traffic overlay checks the manifest of the original archive and refuses one that has changed.
+
+It stops, and leaves the folder as it was, when
+
+- the manifest or an area file is a link, or the scene is not a tiled city joined from districts,
+- a group of a district has [`homes`](BUILD.md#lights-on-homes),
+- a district has another time zone than the city, or other bounds than in the release,
+- a file of a district is wrong in any way that the district build refuses, or a tile it reads was altered. Only the district build checks that the `fountains` and `boats` of a calendar exist.
+
+Against a full export of the same city, the days, calendars, sources and positions are the same and heights differ by a millimetre or two from rounding. Strings between posts can differ by more. The export hangs them on the ground of their own district, which is not in a release, and moves them as a whole. This command hangs them on the ground of the city, so each end meets the post drawn there. The difference is that between the two grounds along the string: centimetres in the middle of a district, more near a seam where the grounds of two districts are blended.
+
+Afterwards run `./city verify` on the folder and open the city at a date of the season, for example with `?date=2026-12-24&time=20:00`. A page that was open before the release may still ask for the area files of the last season, so [keep them for one more release](#4-repeat-releases-safely) on the host.
+
 ### Prepare a smaller first load
 
 After restoring a verified tiled scene and installing any traffic overlay, run
