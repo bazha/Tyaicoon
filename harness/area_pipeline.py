@@ -215,6 +215,14 @@ def architecture(context, slots, args):
     slots.absorb(scene)
 
 
+@stage("front-doors", version=1, reads=("bbox", "buildings", "geography"), writes=("buildings",),
+       attributes={"fabric.door": ("Derived", "a wall that faces the nearest road, where the longest wall does not")})
+def front_doors(context, slots, args):
+    from .front_doors import turn_doors
+
+    print(f"Front doors: {turn_doors(slots)} turned to a road")
+
+
 @stage("traffic", version=2, reads=("geography",), writes=("_lanes",))
 def traffic(context, slots, args):
     if context.config.get("traffic", False):
