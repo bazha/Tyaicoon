@@ -30,7 +30,6 @@ import {arrivalReservation,bodyFootprints,transitRig,limitTransitAdvances,reserv
 const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 export const LANE_OFFSET = 1.75;
-const TRACKS_APART = 3;  // metres between the middles of two tracks on which trams pass each other
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
@@ -193,15 +192,6 @@ export function createTransitFollow(index, options = {}) {
       best = q; at = m;
     }
     return at;
-  }
-
-  // Whether two trams stay on tracks of their own for this step: nowhere under them, nor where they go now, do the tracks
-  // come near each other. The straight boxes of two long trams that meet on a bend touch all the same, and they would
-  // wait for each other for good.
-  function ownTracks(a, b) {
-    if (!a.track || !b.track) return false;
-    const other = b.track();
-    return a.track().every(p => other.every(q => Math.hypot(p.x - q.x, p.z - q.z) > TRACKS_APART));
   }
 
   // Through roads at terminals: a slot box (centreline position, length, a bus width plus margin) is "on a through
@@ -1094,16 +1084,8 @@ export function createTransitFollow(index, options = {}) {
         const recover=e.kind==='move' && !prior ? 'start' :
           e.kind==='drive' && prior && prior.kind==='slot' ? 'drive' : null;
         return {id:e.trip[0],length:e.length,from,to:e.metre,recover,
-          passes(n){return ownTracks(this,n);},
-          track:e.trip[2]==='tram' && e.kind==='move' && !path ? function(){
-            if(this.under)return this.under;
-            this.under=[];
-            const end=e.shape.at(-1)[2],last=Math.min(end,e.metre+e.length/2);
-            for(let m=Math.max(0,from-e.length/2);;m=Math.min(last,m+2)){
-              this.under.push(this.position(m));
-              if(m>=last)return this.under;
-            }
-          } : null,
+          rail:e.trip[2]==='tram' && e.kind==='move' && !path,
+          standing:prior?.step<.05,
           minimum:recover==='start'?
             Math.max(firstMetre(e.trip),index.state(e.trip,t-o.carBudget)?.meter??0,e.metre-3*o.maxStep):from,
           position:m=>{const xy=at(m),[x,z]=xz(xy[0],xy[1]);return {x,z};},
@@ -1141,6 +1123,8 @@ export function createTransitFollow(index, options = {}) {
     for (const e of entries) {
       if (e.kind === 'move') {
         const id = e.trip[0], space = movingSpace(e.metre, actual.get(id));
+        const before = previousShown.get(id);
+        if (before?.kind === 'move' && before.shape === e.shape && !before.transfer) e.step = e.metre - before.metre;  // metres in this second
         actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space});
         seen.add(id);
       }
