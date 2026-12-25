@@ -88,6 +88,37 @@ function roadThrough(id, points, offsetM = 0) {
 const metres = ([lon, lat]) => [lon * 111320, -lat * 111132];
 const crossed = roads => trackCrossings({project: metres, lanes: new Map(roads.map(r => [r.id, r]))}, service('tram'));
 
+test('a car stays before its turn when it could only stand in the middle of it', () => {
+  // The tracks leave room for a car on the short road, but its stop line is kept back to where the turn ends.
+  const link = {id: 'link', length: 20, next: []}, from = {id: 'from', length: 50, next: []};
+  const crossing = {lanes: new Map([[link, [{from: 10, to: 13}]]]), trams: new Set()};
+  const wait = (line, rules = {}, m = 45) => trackHold({id: 'car', lane: from, m, length: 4.6, speed: 5, next: {lane: link}}, crossing, 0, {
+    advance: car => ({...car, lane: link, m: 0, next: null}), rowsOn: () => [], standing: lane => lane === link ? line : 47,
+    lamp: () => null, open: () => true, arrival: () => 2, gap: 1.6, ...rules});
+  assert.equal(wait(6), 50 + 10 - 1 - 2.3);
+  assert.equal(wait(1.5), 47);
+  assert.equal(wait(1.5, {arrival: () => Infinity}), null);
+  // It is let into the junction some way before it, when the tracks are still far off.
+  assert.equal(wait(1.5, {}, 38), 47);
+  assert.equal(wait(6, {}, 38), null);
+});
+
+test('a car goes to tracks with a light close behind them only if it makes it in time', () => {
+  const far = {id: 'far', length: 6, next: []}, close = {id: 'close', length: 20, next: []}, from = {id: 'from', length: 50, next: []};
+  const crossing = {lanes: new Map([[close, [{from: 10, to: 13}]]]), trams: new Set()};
+  const wait = (at, exitLamp) => trackHold({id: 'car', length: 4.6, speed: 5, ...at}, crossing, 0, {
+    advance: car => car.lane === from ? {...car, lane: close, m: 0, next: {lane: far}} : {...car, lane: far, m: 0, next: null},
+    rowsOn: () => [], standing: lane => ({from: 47, close: 1.5, far: 3})[lane.id],
+    lamp: () => null, exitLamp, open: () => true, arrival: () => Infinity, gap: 1.6});
+  const before = {lane: from, m: 45, next: {lane: close}}, inTurn = {lane: close, m: 1.5, next: {lane: far}};
+  const changing = (_, at) => at > 2 ? 'amber' : 'green';
+  for (const free of [() => 'green', () => null]) for (const at of [before, inTurn]) assert.equal(wait(at, free), null);
+  assert.equal(wait(before, () => 'red'), 47);
+  assert.equal(wait(before, changing), 47);
+  assert.equal(wait(inTurn, () => 'red'), 10 - 1 - 2.3);
+  assert.equal(wait(inTurn, changing), null);        // it stands in everybody's way there
+});
+
 test('tracks are found where a lane bends right on them', () => {
   // On the outer side of the bend the two pieces of the lane lie apart, and the tracks run through the gap.
   const bend = roadThrough('bend', [[-60, 0], [TRACK - 1.5, 0], [30, 30]], -6);
