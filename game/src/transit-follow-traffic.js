@@ -18,6 +18,8 @@ import {busCrossings,busOffTracks,busTrackHold,tracksTaken} from './traffic-trac
 // car stopped ahead on the vehicle's lane is its leader too, under a separate queue budget (buses do not sail through
 // queues at red signals; their lateness stays bounded).
 const LANDING_S = 10;
+const SIDE_M = .45;  // the room a bus or tram keeps to a car
+const RAIL_STEP_M = 4, SWING_M = .3;  // a tram looks along its rails; its straight body may touch a car by this much on a bend
 const NEAR_M = 200;  // a tram further from a bus than this does not reach the tracks before it in time to matter
 
 export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres = 4, carsLead = true, carBudget = 480, laneSequences = null} = {}) {
@@ -127,6 +129,16 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
     readCars(t);
     return field.nearby(body).some(hits);
   };
+  // The track under the front half of a tram in short pieces, or null for a bus and on a terminal drive.
+  function railsAhead(e, at, metre, approach) {
+    if (approach || e.trip[2] !== 'tram' || !(e.length > 2 * RAIL_STEP_M)) return null;
+    const end = Math.min(metre + e.length / 2 + 1, e.shape.at(-1)[2]), boxes = [];
+    for (let m = metre; m < end; m += RAIL_STEP_M) {
+      const length = Math.min(RAIL_STEP_M, end - m), xy = at(m + length / 2), [x, z] = net.project(xy);
+      boxes.push({x, z, dx: Math.cos(xy[2]), dz: -Math.sin(xy[2]), length, width: index.body(e.trip)?.width ?? 2.4});
+    }
+    return boxes;
+  }
   if (carsLead && index.follow) index.follow.options.externalAhead = (e, t, from = e.metre, approach) => {
     readCars(t);
     const path = laneSequences?.pathFor(String(index.data.patterns[e.trip[4]].shape),e.shape);
@@ -152,8 +164,12 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
         nose.layer=lane.layer ?? (lane.bridge?1:lane.tunnel?-1:0);
         nose.deck=lane.deck;
       }
+      // The middle of a tram is on its track and its front half goes where the rails go, not straight on: at a bend
+      // that line leads into the queue in the next lane.
+      const rails=railsAhead(e,at,Math.min(e.metre,m),approach);
+      const touches=p=>rails ? rails.some(box=>bodyOverlap(box,p,SIDE_M)>0) || bodyOverlap(nose,p,0)>SWING_M : bodyOverlap(nose,p,SIDE_M)>0;
       for(const p of near){
-        if(!bodyOverlap(nose,p,.45) || (p.x-u)*dx+(p.z-v)*dz<e.length*.12 || dx*p.dx+dz*p.dz<.75 && p.car.wait>=20)continue;
+        if(!touches(p) || (p.x-u)*dx+(p.z-v)*dz<e.length*.12 || dx*p.dx+dz*p.dz<.75 && p.car.wait>=20)continue;
         p.car.holdsBus=t;
         return {ahead:Math.max(from,Math.min(m-1.5,e.metre))-e.metre+(e.length+p.length)/2+index.follow.options.gap,length:p.length,car:p.car};
       }

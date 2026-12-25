@@ -53,6 +53,8 @@ Tracks too close together to stand between are crossed in one go. So is a short 
 
 A bus follows the same rule for the tracks across its route, and a trip that starts between standing cars comes on when its place is free. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 480 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.
 
+A tram in its turn looks for cars along its rails, up to its nose. A car beside them does not hold it, also where the rails turn away from the street.
+
 Limits: only trams with `tram` as their mode and streets at ground level count. Where a street runs along the track, cars and trams share it as before. A long tram section cuts a tight curve and can still touch a car that waits in front of it.
 
 ## When they block one another all the same

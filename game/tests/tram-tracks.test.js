@@ -284,3 +284,25 @@ test('a bus waits each time a tram trip comes by the same crossing', () => {
   for (const metre of [150, 1150]) assert.ok(Math.abs(tram(metre) - 52.7) < .1, `${metre}: ${tram(metre)}`);
   for (const metre of [20, 230, 1000, 1230]) assert.equal(tram(metre), null, `${metre}: no tram is near`);
 });
+
+test('a tram looks for cars along its rails, not straight on past a bend', () => {
+  // The rails run east and turn away to the north 6 m before the middle of the junction. The road goes straight on.
+  const at = [[-100, 0], [-6, 0], [0, -2], [4, -7], [6, -13], [6, -100]], points = [];
+  let metre = 0;
+  at.forEach(([x, z], i) => {
+    if (i) metre += Math.hypot(x - at[i - 1][0], z - at[i - 1][1]);
+    points.push([...xy(x, z), metre]);
+  });
+  const base = service('tram'), data = {...base, shapes: {line: points}, trips: base.trips.slice(0, 1),
+    patterns: [{shape: 'line', stops: ['n', 's'], matches: [[0, 0], [metre, 0]]}]};
+  const {net} = simulate('tram'), index = followIndex({...serviceIndex(data, null, []), body: () => models[0]}, {catchUpMs: 0});
+  const transit = createFollowTransit(index, net, {laneSequences: {pathFor: () => null}}), {options} = index.follow;
+  options.side = 0;
+  const car = (lane, m) => ({id: 'car', lane: net.lanes.get(lane), m, length: 4.6, width: 1.9, speed: 0, wait: 60});
+  const held = car => {
+    transit.attachCars(() => [car]);
+    return Boolean(options.externalAhead({trip: data.trips[0], shape: points, metre: 90.5, length: 30}, START, 90));
+  };
+  assert.equal(held(car('west', 297)), true, 'on the rails in front of it');
+  assert.equal(held(car('east', 8.6)), false, 'on the road straight on, right behind the bend');
+});
