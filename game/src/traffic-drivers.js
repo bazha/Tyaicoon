@@ -4,7 +4,7 @@ import {trafficBody} from './road-flow.js';
 import {prepareTripRoutes,tripOptions} from './traffic-demand.js';
 import {createAccessDemand} from './traffic-access.js';
 import {receivingSpace} from './traffic-queues.js';
-import {approachConflict,bodyOverlap,clearAdvance,privateAdvance,clearOfMovements,collisionIndex,connectorExit,crossingClaimBlocked,junctionBlocked,junctionBodies,junctionMovement,longitudinalObstacle,movementSweep,privateBody,scheduledBodies,scratchBody,bodyArena,sweptBusIndex} from './traffic-collisions.js';
+import {approachConflict,bodyOverlap,clearAdvance,privateAdvance,clearOfMovements,collisionIndex,connectorExit,crossingClaimBlocked,junctionBlocked,junctionBodies,junctionMovement,longitudinalObstacle,turnShortcut,movementSweep,privateBody,scheduledBodies,scratchBody,bodyArena,sweptBusIndex} from './traffic-collisions.js';
 
 const intentStart=scratchBody();
 import {createTransitMotion} from './traffic-transit-motion.js';
@@ -1023,6 +1023,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       // Use start-of-step snapshots for the leader even when it has just left the lane.
       const prev=front?history.get(front.id):null;
       let gap=front?(prev?.m??front.m)-c.m-(front.length+c.length)/2:Infinity, lead=prev?.speed??front?.speed??0;
+      if(bubbleOn && front?.history && c.connector)gap-=turnShortcut(c.connector.old,c.lane,c.m,prev?.m??front.m);
       let limit='leader',ahead=front?.busId??front?.id;  // what sets the gap (diagnostics)
       const end=lane.length,controlled=lane.signal || lane.controls.length || lane.crossings.length || lane.next.length>1;
       const stopMargin=yieldToBus.has(c)?Math.max(driverStopInset(lane,c.length),c.length/2+busYieldSetback):driverStopInset(lane,c.length);
@@ -1046,7 +1047,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         const tail=laneTail(c.next.lane,c.width);
         if(watchKnots)c.tailBus=tail?.busId??null;
         if(tail && tail!==c){
-          const g=end-c.m+tail.m-(c.length+tail.length)/2;
+          const g=end-c.m+tail.m-(c.length+tail.length)/2-(bubbleOn && tail.history?turnShortcut(lane,c.next.lane,c.m-end,tail.m):0);
           if(g<gap){gap=g;lead=tail.speed;limit='leader';ahead=tail.busId??tail.id;}
         }
       }

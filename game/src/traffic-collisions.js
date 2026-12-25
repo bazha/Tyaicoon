@@ -171,6 +171,27 @@ export function clearOfMovements(lane,movements){
 
 export function connectorExit(old,lane){return connector(old,lane).exit;}
 
+// A car cuts the corner of a turn: its way from `a` to `b` (metres of `lane`, negative on `old` before it) is shorter
+// than b-a, on sharp turns by several metres. Returns by how much. Two cars on the turn are that much closer together.
+const turnSteps=16;
+export function turnShortcut(old,lane,a,b){
+  const link=connector(old,lane),reach=link.entry+link.exit;
+  if(!link.lost){
+    const lost=link.lost=new Float32Array(turnSteps+1),at={x:0,z:0,dx:0,dz:0};
+    connectorPose(old,lane,-link.entry,at);
+    for(let i=1;i<=turnSteps;i++){
+      const {x,z}=at;
+      connectorPose(old,lane,reach*i/turnSteps-link.entry,at);
+      lost[i]=lost[i-1]+reach/turnSteps-Math.hypot(at.x-x,at.z-z);
+    }
+  }
+  const upTo=m=>{
+    const f=clamp((m+link.entry)/reach,0,1)*turnSteps,i=Math.min(turnSteps-1,Math.floor(f));
+    return link.lost[i]+(link.lost[i+1]-link.lost[i])*(f-i);
+  };
+  return reach>0?Math.max(0,upTo(b)-upTo(a)):0;
+}
+
 export function connectorPose(old,lane,m,out={x:0,z:0,dx:0,dz:0}) {
   const {entry,exit,x,z,ux,uz,bx,bz,cx,cz}=connector(old,lane);
   const f=clamp((m+entry)/(entry+exit),0,1);
