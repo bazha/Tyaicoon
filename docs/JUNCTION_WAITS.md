@@ -33,6 +33,7 @@ The recorder (`explainWaits` in `traffic-drivers.js`, `traffic-waits.js`) is off
 
 In the car bubble:
 
+- **Queues in a turn.** A car cuts the corner of a turn, so two cars there are closer together than the metres of the lane say, on sharp turns by several metres. The gap to the car in front is measured along the way they drive (`turnShortcut`).
 - **Where a car waits.** At a junction without a mapped stop line its front stays clear of the turns of the others (`clearOfMovements`). This is static geometry, worked out once per lane when a car first needs it.
 - **When it may go.** It is let in only if its way through does not touch the way of a car already committed to the junction, or a car standing there. This looks at the junction in front of the car and no further. A committed car keeps its way claimed for 20 s of waiting, then only the ground it stands on.
 - **Lights close together.** Two lights with less than 7.5 m between them are one junction with one timer. A car does not fit between them, and on timers of their own it would have to meet both on green at once.
