@@ -5,8 +5,8 @@
 // milliseconds, and after a press, a release or a key every pause waits until the frame that answers it has been drawn.
 import {requestFrame, soon} from './gpu-upload.js';
 
-let on = false, unanswered = false;
-// Loading goes in turns only after answerFirst(): Survey mode, captures and benchmarks never call it.
+let on = false, unanswered = false, unlisten = () => {};
+// Loading goes in turns only between answerFirst() and loadingOver(): Survey mode, captures and benchmarks never start it.
 export const inTurns = () => on;
 
 // Behind the next frame, in a task of its own. A hidden page draws none (requestFrame), and a browser that holds its
@@ -27,7 +27,16 @@ export function answerFirst(target = globalThis) {
     unanswered = true;
     drawn().then(() => { unanswered = false; });
   };
-  for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) target.addEventListener(type, press, {capture: true, passive: true});
+  const types = ['pointerdown', 'pointerup', 'click', 'keydown'];
+  for (const type of types) target.addEventListener(type, press, {capture: true, passive: true});
+  unlisten = () => { for (const type of types) target.removeEventListener(type, press, {capture: true}); };
+}
+
+// From here on tiles, programs and pauses take the plain path again, so panning costs what it did without turns. Work
+// that is already in turns goes on to its end, and whoever waits for a frame still gets it (drawn).
+export function loadingOver() {
+  on = unanswered = false;
+  unlisten();
 }
 
 // Let the browser run: whatever waits, or the frame that answers a touch.

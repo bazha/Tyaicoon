@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
-import {answerFirst} from '../src/turns.js';
+import {answerFirst, loadingOver} from '../src/turns.js';
 import {installShaderCompile} from '../src/shader-compile.js';
 
 function setup() {
@@ -159,4 +159,7 @@ test('in turns a compile asks its programs for their uniforms before the first d
   answerFirst(new EventTarget());
   await renderer.compileAsync(scene);
   assert.deepEqual(asked, ['walls', 'roofs']);
+  loadingOver();
+  await renderer.compileAsync(scene);
+  assert.deepEqual(asked, ['walls', 'roofs']);   // a tile of a later pan leaves them to its first draw again
 });

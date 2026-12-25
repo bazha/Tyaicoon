@@ -101,6 +101,8 @@ To check smoothness, repeat a sideways pan at the same camera distance and viewp
 
 A touch is answered when the next frame is on the screen. While the map loads, a long task keeps that frame waiting. In the game view [turns.js](src/turns.js) splits such work: `await turn()` goes on at once until 8 ms are used up, then lets the browser run. After a press, a release or a key every pause waits for the next frame. The moves of a drag do not count, or the city would load slowly under the finger. Survey mode, captures and benchmarks never call `answerFirst()` and load as before.
 
+This is for loading only. `loadingOver()` ends it once everything is ready (`scene-ready`), when the loading fails or the page is left, and when the WebGL context is lost. Tiles that arrive during a later pan are compiled and assembled without turns, and a press no longer holds them back.
+
 The viewer is assembled in several tasks, and shader programs are handed to the driver one object at a time ([warmup.js](src/warmup.js)). Do not ask the driver about a program between two of them: it answers only after finishing the ones before.
 
 To measure it, slow the processor down in Chrome (`Emulation.setCPUThrottlingRate`), send the page a press every 130 ms while it loads and take the time from the moment it is due to the task after the next animation frame. Compare the longest answer of each visit.

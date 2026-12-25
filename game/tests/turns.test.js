@@ -4,7 +4,7 @@ import test from 'node:test';
 // A page with frames that the test draws itself.
 let frames = [];
 globalThis.requestAnimationFrame = callback => frames.push(callback);
-const {answerFirst, inTurns, pauseFrame, turns} = await import('../src/turns.js');
+const {answerFirst, inTurns, loadingOver, pauseFrame, turns} = await import('../src/turns.js');
 const draw = () => { for (const callback of frames.splice(0)) callback(0); };
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
 const page = new EventTarget(), press = (type = 'pointerdown') => page.dispatchEvent(new Event(type));
@@ -60,4 +60,27 @@ test('neither a hidden page nor a browser that draws no frames stops the loading
   await new Promise(resolve => setTimeout(resolve, 20));
   frames = [];
   assert.equal(await finished(pauseFrame()), true);
+});
+
+test('once loading is over a press holds nothing back, and work already in turns goes on to its end', async () => {
+  press();
+  const waiting = pauseFrame(), work = turns(1000)();
+  loadingOver();
+  assert.equal(inTurns(), false);
+  const asked = frames.length;
+  assert.equal(await finished(pauseFrame()), true);   // the press before it is forgotten
+  press();
+  assert.equal(await finished(pauseFrame()), true);   // and nobody listens for the next
+  assert.equal(frames.length, asked);
+  await Promise.all([waiting, work]);   // no draw(): given up after a quarter of a second
+  loadingOver();   // a failed load can end twice
+});
+
+test('loading that is over leaves no listener behind', () => {
+  const listeners = new Set(), key = (type, listener, {capture}) => `${type} ${capture}`;
+  const target = {addEventListener: (...args) => listeners.add(key(...args)), removeEventListener: (...args) => listeners.delete(key(...args))};
+  answerFirst(target);
+  assert.equal(listeners.size, 4);
+  loadingOver();
+  assert.equal(listeners.size, 0);
 });

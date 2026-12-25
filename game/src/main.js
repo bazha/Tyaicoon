@@ -67,7 +67,7 @@ import { graphicsSettings, motionMeter, readGraphics, withoutMassing } from './g
 import { BUILD, buildLabel } from './build-id.js';
 import { carryOver, decide, fetchLatest, reloadUrl, restoreHop } from './version-check.js';
 import { setLeanTiles, workerCount } from './tile-build.js';
-import { answerFirst, inTurns, pauseFrame } from './turns.js';
+import { answerFirst, inTurns, loadingOver, pauseFrame } from './turns.js';
 import { fadePartner } from './hlod-fade.js';
 import { deferCreatives } from './outdoor-advertising.js';
 import './style.css';
@@ -288,7 +288,7 @@ function showDeviceNotice(kind) {
 }
 function watchContext(renderer) {
   const canvas = renderer.domElement;
-  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); showDeviceNotice('lost'); });
+  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); showDeviceNotice('lost'); loadingOver(); });
   canvas.addEventListener('webglcontextrestored', () => {
     if (element('device-notice').dataset.kind === 'lost') element('device-notice').hidden = true;
     shownNotices.delete('lost');
@@ -1257,6 +1257,7 @@ async function loadViewer(data, baseUrl) {
   // the next view starts. Neither a background tab nor a cached page is leaving permanently.
   if (!surveyMode && profile.leanTiles) onPageDiscard(() => {
     discarded = true;
+    loadingOver();
     visitEffect?.(controls.target, true, performance.now());
     visitEffect = null;
     rail?.dispose();
@@ -3246,4 +3247,6 @@ try {
   statusStep.append(again);
   mapStatus.querySelector('.street-pair').hidden = true;
   mapStatus.hidden = false;
+} finally {
+  loadingOver();   // everything is ready, or the loading failed (turns.js)
 }
