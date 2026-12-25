@@ -47,6 +47,8 @@ A car does not stop on tram tracks and lets the tram pass (`traffic-tracks.js`).
 - there is no room for the car behind them;
 - the next light, too close behind the tracks to wait at, is not green.
 
+It waits before the junction in front of the tracks where the road between them is too short to stand on. That goes by the place where the car may really stand there: a stop line kept back from the turns of trams and buses can leave it in the middle of its own turn, across the way of the others and of the tram. If a light it cannot wait at follows right behind the junction after the tracks, that has to stay green too until the car is there.
+
 Tracks too close together to stand between are crossed in one go. The same holds for a junction without a light right behind the tracks: the car takes its way through before it goes onto the tracks and keeps it until it is through. After 16 s of waiting the others are held back for up to 10 s so that the junction empties.
 
 A bus follows the same rule for the tracks across its route. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 240 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.

@@ -112,21 +112,25 @@ export function insetOffTracks(tracks,lane,length,inset){
 //  rowsOn     the vehicles on a lane
 //  standing   where on a lane a car stops for its end (metres of its centre)
 //  lamp       the aspect a lane's signal shows, null without one
+//  exitLamp   the aspect of the light behind the junction at the end of the lane, if the car cannot wait there
 //  open       lets the car through the junction at the end of the lane for the next seconds, or says that it is taken
 //  arrival    seconds until a tram reaches this stretch of lane, 0 while one stands on it
-export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,open,arrival,gap}){
+export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,exitLamp,open,arrival,gap}){
   const reach=car.m+car.length/2+Math.max(12,car.speed**2/3+8);
   let state=car,base=0;
   for(let hop=0;hop<HOPS && base<reach;hop++){
     for(const span of tracks.lanes.get(state.lane)??[]){
       const from=base+span.from;
       if(car.m+car.length/2>from)continue;      // on them already, or past them: go on
-      if(from>reach)return null;
+      const stop=from-WAIT_M-car.length/2;
+      // It cannot stand between the junction and the tracks: it decides before the junction and waits at the line there.
+      // The place where the lane lets it stand can be farther back than the tracks ask for, with the car still in the
+      // turn onto the lane.
+      const noRoom=hop && !car.committed && Math.min(stop-base,standing(state.lane,car.length))<car.length/2+1;
+      if((noRoom ? base : from)>reach)return null;
       const group=together(state,base,span),need=group.at(-1).to+BEHIND_M+car.length/2;
       if(!blocked(group,from,need))continue;
-      const stop=from-WAIT_M-car.length/2;
-      // It cannot stand between the junction and the tracks: it waits at the junction's own line.
-      if(hop && !car.committed && stop-base<car.length/2+1){
+      if(noRoom){
         const line=standing(car.lane,car.length);
         if(line>=car.m-.5)return Math.max(car.m,line);
       }
@@ -171,7 +175,13 @@ export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,open,arriva
       // It cannot wait between the tracks and the next junction: it goes when it can cross both.
       if(base+standing(lane,car.length)<need-.01){
         const now=lamp(lane,t);
-        if(!now)unlit??=state;
+        if(!now){
+          unlit??=state;
+          // The light may stand right behind that junction, with no room to wait for it there. A car that is still
+          // before the lane has to make it in time. One that stands on it is in the way, so it goes as soon as it can.
+          const red=at=>(exitLamp?.(state,at)??'green')!=='green';
+          if(red(t) || state.lane!==car.lane && red(t+clear))return true;
+        }
         else if(lane.signal.id!==car.enteredSignal && (now!=='green' || lamp(lane,t+clear)!=='green'))return true;
       }
       if(end>=need+car.length/2+gap)return go();
