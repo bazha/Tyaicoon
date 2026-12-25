@@ -3,13 +3,13 @@ import json
 import math
 import unittest
 
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 
 from harness import festive_homes as homes
 from harness.context import ROOT
 
 METRE = 1 / 111320
-FIXTURE = ROOT / "game/tests/fixtures/festive-roofs.json"
+FIXTURES = ROOT / "game/tests/fixtures"
 
 
 def house(number, x, y, w=11, d=8.5, hole=(), **changes):
@@ -25,13 +25,21 @@ def scene(features, **more):
                 geography=dict(features=[street]), **more)
 
 
+def windows(spec, features, **more):
+    return strings(dict(share=0, windows=spec), features, "windows", **more)
+
+
+def doors(spec, features, **more):
+    return strings(dict(share=0, doors=spec), features, "doors", **more)
+
+
 ROW = [house(k, -390 + 19 * k, 12) for k in range(40)]
 
 
-def strings(spec, features, **more):
-    """{(x, y, z, way, ...)} of all strings, in centimetres."""
+def strings(spec, features, layer="strings", **more):
+    """{(x, y, z, way, ...)} of all strings or things in windows, in centimetres."""
     _, files, _ = homes.compile_homes(spec, scene(features, **more), "homes")
-    rows = [tuple(content["strings"][i:i + 9]) for _, content in files for i in range(0, len(content["strings"]), 9)]
+    rows = [tuple(content[layer][i:i + 9]) for _, content in files if layer in content for i in range(0, len(content[layer]), 9)]
     return set(rows)
 
 
@@ -85,6 +93,91 @@ class FestiveHomesTests(unittest.TestCase):
         yard = [[(4, 4), (4, 11), (11, 11), (11, 4), (4, 4)]]
         self.assertEqual(len(strings(dict(share=1, things=dict(outline=1)), [house(1, 0, 12, 15, 15, yard, fabric=dict(family="brick", roof="hipped"))])), 4)
 
+    def test_windows_are_chosen_apart_and_leave_the_strings_as_they_were(self):
+        spec = dict(seed="a", share=0.5)
+        self.assertEqual(strings(spec, ROW, "windows"), set())
+        self.assertEqual(strings(spec, ROW), strings(dict(spec, windows={}), ROW))
+        few, many, every = (windows(dict(share=share), ROW) for share in (0.3, 0.7, 1))
+        self.assertTrue(set() < few < many < every)
+        self.assertEqual(windows(dict(share=0), ROW), set())
+        self.assertEqual(many, windows(dict(share=0.7), ROW[::-1]))
+        self.assertEqual(homes.compile_homes(dict(share=0, windows=dict(share=1)), scene(ROW), "homes")[2], 40)
+        self.assertEqual({r[7] for r in windows(dict(share=1, things=dict(star=1, tree=0)), ROW)}, {1})
+        zone = [[x * METRE, y * METRE] for x, y in ((-450, -99), (0, -99), (0, 99), (-450, 99))]
+        west = strings(dict(share=0, neighbourhoods=[dict(polygon=zone, windows=dict(share=1))]), ROW, "windows")
+        self.assertEqual(west, {r for r in every if r[0] < 0} & west)
+        self.assertGreater(len(west), 15)
+
+    def test_things_stand_in_panes_that_face_the_street(self):
+        town = homes.Town(scene([house(1, 0, 12)]))
+        self.assertEqual(len(town.windows(0)), 5)                                # two storeys of three, the door in one
+        self.assertEqual(len(homes.Town(scene([house(1, 0, 12, fabric=dict(family="plaster", roof="flat"))])).windows(0)), 5)
+        town = homes.Town(scene(ROW))
+        panes = [[100 * v for v in (a[0], b[0], a[1], a[1] + high, a[2])] for k in range(len(ROW)) for a, b, high, _ in town.windows(k)]
+        for x, y, z, dx, high, dz, _, thing, _ in windows(dict(share=1), ROW):
+            self.assertTrue(any(left < x and x + dx < right and low - 1 < y and y + high < top and abs(z - wall - 2) < 1.1
+                                for left, right, low, top, wall in panes), (x, y, z))
+            self.assertEqual(dz, 0)
+            self.assertAlmostEqual(dx, high * list(homes.WINDOW_THINGS.values())[thing][1], delta=2)
+        for gap, seen in ((0.1, 0), (4, 0), (9, 5)):                              # another house in front
+            self.assertEqual(len(homes.Town(scene([house(1, 0, 12), house(2, 0, 3.5 - gap)])).windows(0)), seen)
+
+    def test_homes_without_a_window_for_it(self):
+        one = lambda **changes: windows(dict(share=1), [house(1, 0, 12, **changes)])  # noqa: E731
+        fabric = lambda family, roof="gabled", **more: dict(fabric=dict(family=family, roof=roof, **more))  # noqa: E731
+        for changes in ({}, dict(w=25, d=12), fabric("shopfront"), fabric("plaster", "flat"), fabric("plaster", "dome"), dict(floors=None)):
+            with self.subTest(changes=changes):
+                self.assertTrue(one(**changes))
+        for changes in (fabric("hall"), fabric("panel-loggia"), dict(fabric=dict(roof="flat")), dict(use="public"),
+                        fabric("brick", apartment_entrances=[1]), dict(w=1.2, d=30), dict(w=40, d=30), dict(floors=5), fabric("shopfront") | dict(floors=1),
+                        fabric("rendered", "flat") | dict(height_m=8), dict(height_m=2.6, floors=3), dict(vacant_treatment="dormant")):
+            with self.subTest(changes=changes):
+                self.assertEqual(one(**changes), set())
+
+    def test_doors_are_chosen_apart_and_leave_the_rest_as_it_was(self):
+        spec = dict(seed="a", share=0.5, windows=dict(share=0.5))
+        self.assertEqual(strings(spec, ROW, "doors"), set())
+        for layer in ("strings", "windows"):
+            self.assertEqual(strings(spec, ROW, layer), strings(dict(spec, doors=dict(share=1)), ROW, layer))
+        few, many, every = (doors(dict(share=share), ROW) for share in (0.3, 0.7, 1))
+        self.assertTrue(set() < few < many < every)
+        self.assertEqual((doors(dict(share=0), ROW), len(every), {r[7] for r in every}), (set(), 40, {3, 4, 5}))
+        self.assertEqual(many, doors(dict(share=0.7), ROW[::-1]))
+        self.assertEqual({r[7] for r in doors(dict(share=1, things=dict(wreath=1, lights=0)), ROW)}, {3})
+        zone = [[x * METRE, y * METRE] for x, y in ((-450, -99), (0, -99), (0, 99), (-450, 99))]
+        west = strings(dict(share=0, doors=dict(share=1), neighbourhoods=[dict(polygon=zone, doors=dict(share=0))]), ROW, "doors")
+        self.assertEqual(west, {r for r in every if r[0] > 0})
+
+    def test_an_ornament_is_on_the_door(self):
+        # In the middle of the first of the two long walls of the ring, which are equally long.
+        [[x, y, z, dx, high, dz, *_]] = doors(dict(share=1, things=dict(garland=1)), [house(1, 0, 12)])
+        self.assertEqual((dx, y, high, dz), (165, 0, 245, 0))
+        self.assertAlmostEqual(x, 550 - 165 / 2, delta=1)
+        self.assertAlmostEqual(z, -1200 + 10, delta=5)
+        [[x1, y1, z1, dx, high, *_]] = doors(dict(share=1, things=dict(wreath=1)), [house(1, 0, 12)])
+        for found, wanted in ((dx, 55), (high, 55), (x1 + dx / 2, x + 165 / 2), (z1, z)):
+            self.assertAlmostEqual(found, wanted, delta=1)
+        self.assertAlmostEqual(y1 + high / 2, (100 + 245 - 32) / 2, delta=1)
+        # Another house against it or close in front, also one that covers half of it only; a low wall does not count.
+        for front, seen in ((dict(y=3.5), 0), (dict(y=2), 0), (dict(y=-1), 0), (dict(y=-3), 1), (dict(y=3.5, x=6), 0), (dict(y=3.5, x=6.6), 1), (dict(y=3.5, height_m=0.9), 1)):
+            other = {**dict(x=0, use="public"), **front}
+            with self.subTest(front=front):
+                self.assertEqual(len(doors(dict(share=1), [house(1, 0, 12), house(2, **other)])), seen)
+
+    def test_homes_without_a_door_for_it(self):
+        one = lambda **changes: doors(dict(share=1), [house(1, 0, 12, **changes)])  # noqa: E731
+        fabric = lambda family, roof="gabled", **more: dict(fabric=dict(family=family, roof=roof, **more))  # noqa: E731
+        yard = [[(4, 4), (4, 11), (11, 11), (11, 4), (4, 4)]]
+        for changes in ({}, dict(floors=None), dict(floors=1), fabric("plaster", "flat"), fabric("rendered", "flat") | dict(height_m=8), dict(w=15, d=15, hole=yard)):
+            with self.subTest(changes=changes):
+                self.assertEqual(len(one(**changes)), 1)
+        for changes in (fabric("shopfront"), fabric("panel-loggia"), fabric("hall"), fabric("brick", apartment_entrances=[1]), dict(fabric=dict(roof="flat")),
+                        dict(height_m=2.6), dict(w=40, d=30), dict(floors=5), dict(use="public"), dict(vacant_treatment="dormant")):
+            with self.subTest(changes=changes):
+                self.assertEqual(one(**changes), set())
+        square = Polygon([(0, 0), (4, 0), (4, 4), (0, 4)])
+        self.assertIsNone(homes.door_of(square, house(1, 0, 0)["properties"], 0, lambda x, z: 0))
+
     def test_the_first_neighbourhood_that_holds_a_home_counts(self):
         square = lambda x0, x1: [[x * METRE, y * METRE] for x, y in ((x0, -99), (x1, -99), (x1, 99), (x0, 99))]  # noqa: E731
         spec = dict(share=1, neighbourhoods=[dict(polygon=square(-450, 0), share=0), dict(polygon=square(-450, 200), palettes=dict(cool=1))])
@@ -104,19 +197,37 @@ class FestiveHomesTests(unittest.TestCase):
         bow = [[0, 0], [METRE, METRE], [METRE, 0], [0, METRE]]
         for spec, message in ((dict(shares=1), "unknown keys: shares"), (dict(share=1.1), "from 0 to 1"), (dict(share=-1), "at least 0"),
                               (dict(share=True), "finite"), (dict(things=dict(rocket=1)), "unknown keys: rocket"), (dict(palettes=["warm"]), "object"),
-                              (dict(palettes=dict(warm=0)), "weight above 0"), (dict(palettes=dict(warm=1, cool=-1)), "at least 0"), (dict(seed=7), "text"), (dict(without=["house-x"]), "No building has the id house-x"),
+                              (dict(palettes=dict(warm=0)), "weight above 0"), (dict(palettes=dict(warm=1, cool=-1)), "at least 0"), (dict(seed=7), "text"),
+                              (dict(windows=dict(shares=1)), "windows of .* unknown keys: shares"), (dict(windows=dict(share=2)), "windows of .* from 0 to 1"),
+                              (dict(windows=dict(things=dict(eaves=1))), "unknown keys: eaves"), (dict(windows=None), "object"), (dict(doors=dict(things=dict(star=1))), "doors of .* unknown keys: star"),
+                              (dict(doors=dict(share=-1)), "doors of .* at least 0"), (dict(without=["house-x"]), "No building has the id house-x"),
                               (dict(neighbourhoods=[dict(share=1)]), "needs polygon"), (dict(neighbourhoods=[dict(polygon=bow)]), "crosses itself")):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 homes.compile_homes(spec, scene(ROW), "homes")
 
     def test_the_roof_edges_are_those_the_game_is_tested_with(self):
-        for case in json.loads(FIXTURE.read_text()):
+        for case in json.loads((FIXTURES / "festive-roofs.json").read_text()):
             edges = list(homes.roof_edges(Polygon(case["rings"][0], case["rings"][1:]), 6.4, case["roof"]))
             self.assertEqual(len(edges), len(case["edges"]), case["roof"])
             for (a, b, out, _), known in zip(edges, case["edges"]):
                 self.assertLess(math.dist([*a, *b], known), 0.01, case["roof"])
                 middle = (a[0] + b[0]) / 2 + 0.1 * out[0], (a[2] + b[2]) / 2 + 0.1 * out[1]
                 self.assertFalse(Polygon(case["rings"][0]).covers(Polygon([middle, (middle[0] + 1e-3, middle[1]), (middle[0], middle[1] + 1e-3)])))
+
+    def test_the_windows_are_those_the_game_is_tested_with(self):
+        for case in json.loads((FIXTURES / "festive-windows.json").read_text()):
+            found = [[*a, *b, high] for a, b, high, _ in homes.panes(Polygon(case["rings"][0], case["rings"][1:]), case["properties"])]
+            self.assertEqual(len(found), len(case["windows"]), case["properties"])
+            for row, known in zip(found, case["windows"]):
+                self.assertLess(math.dist(row, known), 0.01, case["properties"])
+
+    def test_the_doors_are_those_the_game_is_tested_with(self):
+        for case in json.loads((FIXTURES / "festive-doors.json").read_text()):
+            ground = lambda x, z: case["slope"][0] * x + case["slope"][1] * z  # noqa: B023, E731
+            polygon = Polygon(case["rings"][0], case["rings"][1:])
+            a, b, high, out = homes.door_of(polygon, case["properties"], max(ground(*p) for p in case["rings"][0]), ground)
+            self.assertLess(math.dist([*a, *b, high], case["door"]), 0.01, case["properties"])
+            self.assertFalse(polygon.contains(Point((a[0] + b[0]) / 2 + 0.1 * out[0], (a[2] + b[2]) / 2 + 0.1 * out[1])))
 
 
 if __name__ == "__main__":

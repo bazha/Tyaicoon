@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Strings of lights on ordinary homes (docs/BUILD.md, Lights on homes).
+"""Lights on ordinary homes: strings along the roof, things in the windows and at the door (docs/BUILD.md, Lights on homes).
 
-A neighbourhood says how common they are, along which edges of the roof they hang and in which colours. Which home has them is
-invented: it follows from a seed and the building's id and says nothing about the people who live there. They hang on the roof
-that the game draws for the building (game/src/fabric-roofs.js), so there is nothing to place by hand."""
+A neighbourhood says how common they are, what they are and in which colours. Which home has them is invented: it follows from a
+seed and the building's id and says nothing about the people who live there. The strings hang on the roof that the game draws for
+the building (game/src/fabric-roofs.js) and the things stand inside the panes of its walls and on its door (building-fabric.js,
+fabric-materials.js), so there is nothing to place by hand."""
 
 import hashlib
 import math
@@ -12,7 +13,7 @@ from collections import defaultdict
 from shapely import STRtree, affinity
 from shapely.geometry import LineString, Point, Polygon
 
-from .city_roofs import CROSS_SECTIONS, ENVELOPES, roof_mesh
+from .city_roofs import CROSS_SECTIONS, ENVELOPES, Frame, rise_for, roof_mesh
 from .decorations import fields, number, points
 from .geo import LocalFrame
 from .scene_tiles import elevation
@@ -29,7 +30,30 @@ PALETTES = {
 }
 # Where the lights hang: along the level edges of the street side, up its gable, or around the whole roof.
 THINGS = ("eaves", "gable", "outline")
-DEFAULTS = dict(share=0.4, things=dict(eaves=5, gable=3, outline=1), palettes=dict(warm=9, amber=3, cool=2, mixed=3))
+# What stands in a window: its largest height in metres and its width for each metre of height. A study without `windows` has none.
+WINDOW_THINGS = {"tree": (1.0, 0.72), "star": (0.8, 1), "candles": (0.55, 1.7)}
+WINDOWS = dict(share=0.4, things=dict(tree=3, star=5, candles=4))
+# What is at a door, with its number for the game, which goes on from those of the windows: a wreath on the leaf, a garland of
+# twigs or a bare string of lights around the frame. A study without `doors` has none.
+DOOR_THINGS = {"wreath": 3, "garland": 4, "lights": 5}
+DOORS = dict(share=0.3, things=dict(wreath=4, garland=2, lights=2))
+PLACES = dict(windows=(WINDOWS, WINDOW_THINGS), doors=(DOORS, DOOR_THINGS))
+DEFAULTS = dict(share=0.4, things=dict(eaves=5, gable=3, outline=1), palettes=dict(warm=9, amber=3, cool=2, mixed=3), windows=None, doors=None)
+# How the game draws an ordinary wall: the width of a bay in metres (bayWidths), then the glass in 128ths of a bay and of a storey:
+# width, distance from the top, height (paintFacade). Where BALCONY is set, every third bay has a balcony or a box, and is left out.
+PANES = {
+    "plaster": (3.2, 54, 31.5, 65),
+    "brick": (3.0, 54, 38.5, 51),
+    "timber": (2.8, 38, 38.5, 51),
+    "panel": (3.3, 54, 38.5, 51),
+    "rendered": (3.4, 66, 37, 56),
+    "shopfront": (4, 46, 33, 58),           # above the shop, which has no window of a home
+}
+BALCONY = {"panel", "rendered"}
+# The door of the game: the width of its frame, its top above the foot of the building and the shortest wall that gets one. Below
+# LOW_M it is a hatch. The pane of its leaf starts at 1 m and ends 0.32 m below the top.
+DOOR_M, DOOR_TOP_M, DOOR_WALL_M, LOW_M, WREATH_M = 1.65, 2.45, 4, 1.9, 0.55
+SAME_M = 0.01                # walls closer in length than this are equally long, and the first one gets the door
 
 
 def dice(seed, target, question):
@@ -43,14 +67,20 @@ def ranking(weights, roll):
     return sorted((name for name in weights if weights[name] > 0), key=lambda name: (-math.log(1 - roll(name)) / weights[name], name))
 
 
-def rules_of(record, where, inherited=DEFAULTS):
-    rules = {key: record.get(key, inherited[key]) for key in DEFAULTS}
+def rules_of(record, where, inherited=DEFAULTS, things=THINGS):
+    rules = {key: record.get(key, inherited[key]) for key in inherited}
     if number(rules["share"], f"The share of {where}", 0) > 1:
         raise ValueError(f"The share of {where} is a number from 0 to 1, got {rules['share']!r}")
-    for key, known in (("things", THINGS), ("palettes", PALETTES)):
+    for key, known in (("things", things), ("palettes", PALETTES)):
+        if key not in rules:
+            continue
         fields(rules[key], f"The {key} of {where}", optional=known)
         if not sum(number(weight, f"The {key} of {where}", 0) for weight in rules[key].values()):
             raise ValueError(f"The {key} of {where} need a weight above 0. Use a share of 0 for no lights")
+    for place, (usual, known) in PLACES.items():
+        if place in record:
+            there = f"the {place} of {where}"
+            rules[place] = rules_of(fields(record[place], there, optional=usual), there, inherited[place] or usual, known)
     return rules
 
 
@@ -67,6 +97,67 @@ def roof_edges(polygon, height, roof):
         if length > 0.3 and low is not None and high is not None:
             out = (b[1] - a[1]) / length, (b[0] - a[0]) / length
             yield (a[0], low, -a[1]), (b[0], high, -b[1]), out, abs(low - high) < 0.05 * length
+
+
+def wall_top(polygon, props):
+    """Where the wall ends below the trim of the eave, in metres above the foot (appendOrdinaryBuilding)."""
+    fabric, height = props["fabric"], props["height_m"]
+    return height - rise_for(fabric["roof"], height, Frame(polygon)) - min(0.3 if fabric["family"] == "rendered" else 0.25, height * 0.06)
+
+
+def door_of(polygon, props, foot, ground):
+    """(left end of the threshold, right end, height of the door, unit normal pointing out) as seen from outside, each end as
+    (x, height, z), or None where the game draws no door of a home or a very low one. `foot` is the height the building stands
+    on and `ground(x, z)` that of the terrain, where the door starts."""
+    fabric = props["fabric"]
+    if fabric.get("family") not in PANES or fabric["family"] == "shopfront" or fabric.get("apartment_entrances"):
+        return None
+    ring, length = list(polygon.exterior.coords), -1
+    for p, q in zip(ring, ring[1:]):
+        if math.dist(p, q) > length + SAME_M:
+            a, b, length = p, q, math.dist(p, q)
+    if length <= DOOR_WALL_M:
+        return None
+    bays = max(1, math.floor(length / PANES[fabric["family"]][0] + 0.5))
+    middle, along = (bays // 2 + 0.5) / bays, ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+    x, z = (p + middle * (q - p) for p, q in zip(a, b))
+    low, top = ground(x, z), foot + min(wall_top(polygon, props), DOOR_TOP_M)
+    if top - max(low, foot) < LOW_M:
+        return None
+    turn = 1 if polygon.exterior.is_ccw else -1
+    left, right = ((x + s * along[0], low, z + s * along[1]) for s in (turn * DOOR_M / 2, -turn * DOOR_M / 2))
+    return left, right, top - low, (turn * along[1], -turn * along[0])
+
+
+def panes(polygon, props):
+    """(left end of the sill, right end, height of the glass, unit normal pointing out) of the windows in the outer walls, as seen
+    from outside, each end as (x, height above the foot, z). The storeys and bays are those of appendOrdinaryBuilding."""
+    fabric, height = props["fabric"], props["height_m"]
+    family, shop = fabric["family"], fabric["family"] == "shopfront"
+    bay_m, wide, top, high = PANES[family]
+    sill, top_m = min(height * 0.08, 0.48), wall_top(polygon, props)
+    levels = max(1, props.get("floors") or math.floor((top_m - sill - (0.8 if shop else 0)) / (fabric.get("storey_m") or 3.25) + 0.5))
+    storey = ground = (top_m - sill) / levels
+    if shop and levels > 1:
+        ground = max(storey, min(storey * 1.25, 4.2, top_m - sill - 2.7 * (levels - 1)))
+        storey = (top_m - sill - ground) / (levels - 1)
+    ring = list(polygon.exterior.coords)
+    walls = [(a, b, math.dist(a, b)) for a, b in zip(ring, ring[1:])]
+    longest, turn = max(length for *_, length in walls), 1 if polygon.exterior.is_ccw else -1
+    for a, b, length in walls:
+        if length < 1.4:
+            continue
+        bays = max(1, math.floor(length / bay_m + 0.5))
+        along = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+        for floor in range(shop, int(levels)):
+            low = sill + ground + storey * (floor - (top + high) / 128)
+            for bay in range(bays):
+                # The door is on the longest wall. All that are about as long are left free.
+                if (family in BALCONY and bay % 3 == 2) or (low < DOOR_TOP_M and length > longest - 0.02 and (shop or bay == bays // 2)):
+                    continue
+                ends = [(bay + 0.5 + side * wide / 256) * length / bays for side in (turn, -turn)]
+                left, right = ((a[0] + along[0] * s, low, a[1] + along[1] * s) for s in ends)
+                yield left, right, storey * high / 128, (turn * along[1], -turn * along[0])
 
 
 class Town:
@@ -89,23 +180,46 @@ class Town:
         first, *holes = ([self.frame.project(*c[:2]) for c in ring] for ring in rings)
         return first, holes
 
+    def ground(self, x, z):
+        return 0 if self.datum is None else elevation(self.terrain, self.datum, *self.frame.unproject(x, z))
+
     def foot(self, polygon):
         """The game sets a building on the highest ground under its outline."""
-        if self.datum is None:
-            return 0
-        return max(elevation(self.terrain, self.datum, *self.frame.unproject(x, z)) for x, z in polygon.exterior.coords)
+        return max(self.ground(x, z) for x, z in polygon.exterior.coords)
 
-    def can_carry(self, index):
-        """An ordinary home with a pitched roof. In a large or tall house nobody decorates the whole roof, and a flat one has no
-        eaves. A hand-made model has a roof of its own, which this does not read yet."""
+    def is_home(self, index):
+        """An ordinary home. In a large or tall house nobody decorates the whole roof, and what stands in its windows is for each
+        flat to say. A hand-made model has a roof and windows of its own, which this does not read yet."""
         feature, polygon = self.features[index], self.polygons[index]
         props = feature["properties"]
         fabric, height = props.get("fabric") or {}, props.get("height_m") or 0
         return (props.get("use") == "residential" and feature["id"] not in self.modelled and not props.get("roof_plan")
-                and not props.get("vacant_treatment")
-                and fabric.get("roof") in {*CROSS_SECTIONS, *ENVELOPES} and fabric.get("family") != "canopy"
+                and not props.get("vacant_treatment") and fabric.get("roof") and fabric.get("family") != "canopy"
                 and 2.5 <= height <= TALL_M and (props.get("floors") or 0) <= 3
                 and polygon.is_valid and SMALL_M2 <= polygon.area <= LARGE_M2)
+
+    def windows(self, index):
+        """The panes of a home that face the street, in the open and large enough for a thing. A flat panel or rendered building over
+        7 m may have a unit on its roof (fabric-roofs.js finds the place), which lowers its storeys, so it is left out."""
+        polygon, props = self.polygons[index], self.features[index]["properties"]
+        fabric = props["fabric"]
+        if (fabric.get("family") not in PANES or fabric.get("apartment_entrances")
+                or (fabric["roof"] == "flat" and props["height_m"] > 7 and fabric["family"] in ("panel", "rendered"))):
+            return []
+        street = self.to_street(polygon)
+        return [(a, b, high, out) for a, b, high, out in panes(polygon, props) if high > 0.6 and math.dist(a, b) > 0.5
+                and (not street or out[0] * street[0] + out[1] * street[1] > 0.45)
+                and all(self.in_the_open(index, a, (b[0], b[1] + high, b[2]), out, away) for away in (0.5, 3, 6))]
+
+    def door(self, index):
+        """The door of a home (see door_of), or None if it has none or another building stands against it or close in front."""
+        polygon = self.polygons[index]
+        door = door_of(polygon, self.features[index]["properties"], self.foot(polygon), self.ground)
+        if door:
+            a, b = ((x, 1, z) for x, _, z in door[:2])
+            if all(self.in_the_open(index, *ends, door[3], away) for ends in ((a, a), (a, b), (b, b)) for away in (0.5, 2, 4, 6)):
+                return door
+        return None
 
     def to_street(self, polygon):
         """The unit vector to the nearest road, or None."""
@@ -118,9 +232,9 @@ class Town:
         away = middle.distance(spot)
         return ((spot.x - middle.x) / away, (spot.y - middle.y) / away) if away else None
 
-    def in_the_open(self, index, a, b, out):
-        """Whether no other building of this height stands against the edge, as in a terrace."""
-        spot = Point((a[0] + b[0]) / 2 + 0.5 * out[0], (a[2] + b[2]) / 2 + 0.5 * out[1])
+    def in_the_open(self, index, a, b, out, away=0.5):
+        """Whether no other building of this height stands against the edge, as in a terrace, or `away` metres in front of it."""
+        spot = Point((a[0] + b[0]) / 2 + away * out[0], (a[2] + b[2]) / 2 + away * out[1])
         return not any(i != index and (self.features[i]["properties"].get("height_m") or 0) > (a[1] + b[1]) / 2
                        for i in self.near_buildings.query(spot, predicate="within"))
 
@@ -128,6 +242,8 @@ class Town:
 def strings_of(town, index, things, roll):
     """The strings of one home as (a, b): the first of its things that its roof has room for."""
     polygon, props = town.polygons[index], town.features[index]["properties"]
+    if props["fabric"]["roof"] not in {*CROSS_SECTIONS, *ENVELOPES}:
+        return []                           # a flat roof has no eaves, and a dome has no edges
     edges = [e for e in roof_edges(polygon, props["height_m"], props["fabric"]["roof"]) if town.in_the_open(index, *e[:3])]
     street = town.to_street(polygon)
     front = [e for e in edges if not street or e[2][0] * street[0] + e[2][1] * street[1] > 0.45]
@@ -135,6 +251,36 @@ def strings_of(town, index, things, roll):
     chosen = next((choices[thing] for thing in ranking(things, roll) if choices[thing]), ())
     foot = town.foot(polygon)
     return [[(p[0] + OFF_M * out[0], foot + p[1] - 0.02, p[2] + OFF_M * out[1]) for p in (a, b)] for a, b, out, _ in chosen]
+
+
+def things_of(town, index, things, roll):
+    """(left end of the foot, right end, height, number of the thing) in one to three windows of a home."""
+    windows = [w for _, w in sorted(enumerate(town.windows(index)), key=lambda row: roll(f"window {row[0]}"))]
+    thing, foot = ranking(things, lambda name: roll(f"{name} in a window"))[0], town.foot(town.polygons[index])
+    most, shape = WINDOW_THINGS[thing]
+    for a, b, high, out in windows[: (1, 1, 2, 3)[int(4 * roll("windows with things"))]]:
+        pane = math.dist(a, b)
+        tall = min(most, 0.9 * high, 0.9 * pane / shape)
+        lift = 0.55 * (high - tall) if thing == "star" else 0           # a star hangs, the others stand on the sill
+        part = 0.5 * tall * shape / pane
+        ends = ([a[k] + s * (b[k] - a[k]) for k in range(3)] for s in (0.5 - part, 0.5 + part))
+        left, right = ((x + 0.02 * out[0], foot + y + lift, z + 0.02 * out[1]) for x, y, z in ends)
+        yield left, right, tall, list(WINDOW_THINGS).index(thing)
+
+
+def ornament_of(town, index, things, roll):
+    """The same for the door of a home, as a list of one or none. What hangs around the frame has the size of the frame."""
+    if not (door := town.door(index)):
+        return []
+    a, b, high, out = door
+    thing = ranking(things, lambda name: roll(f"{name} at the door"))[0]
+    part, y = 0.5, a[1]
+    if thing == "wreath":                   # in the middle of the pane
+        part, top = 0.5 * WREATH_M / DOOR_M, y + high
+        y, high = (town.foot(town.polygons[index]) + 1 + top - 0.32 - WREATH_M) / 2, WREATH_M
+    ends = ([a[k] + s * (b[k] - a[k]) for k in range(3)] for s in (0.5 - part, 0.5 + part))
+    left, right = ((x + 0.1 * out[0], y, z + 0.1 * out[1]) for x, _, z in ends)
+    return [(left, right, high, DOOR_THINGS[thing])]
 
 
 def compile_homes(spec, scene, name):
@@ -155,29 +301,40 @@ def compile_homes(spec, scene, name):
     without = set(spec.get("without", ()))
     if missing := sorted(without - {f["id"] for f in scene["buildings"]["features"]}):
         raise ValueError(f"No building has the id {', '.join(missing)}, left out in {where}. Did the map change it?")
-    cells, lit = defaultdict(list), 0
+    cells, lit = defaultdict(lambda: ([], [], [])), 0
     for index, feature in enumerate(town.features):
-        if feature["id"] in without or not town.can_carry(index):
+        if feature["id"] in without or not town.is_home(index):
             continue
         polygon = town.polygons[index]
         spot = polygon.representative_point()
         rules = next((rules for zone, rules in zones if zone.covers(spot)), base)
         roll = lambda question: dice(seed, feature["id"], question)  # noqa: B023, E731  used within this turn only
-        if roll("lights") >= rules["share"]:
-            continue
-        strings = strings_of(town, index, rules["things"], roll)
-        look = [list(PALETTES).index(ranking(rules["palettes"], roll)[0]), (22, 34, 50)[int(3 * roll("gap"))], int(256 * roll("phase"))]
-        cells[round(spot.x / CELL_M), round(spot.y / CELL_M)] += [(a, b, look) for a, b in strings]
-        lit += bool(strings)
+        palette, strings, things, doors = list(PALETTES).index(ranking(rules["palettes"], roll)[0]), [], [], []
+        if roll("lights") < rules["share"]:
+            look = [palette, (22, 34, 50)[int(3 * roll("gap"))], int(256 * roll("phase"))]
+            strings = [(a, b, 0, look) for a, b in strings_of(town, index, rules["things"], roll)]
+        if rules["windows"] and roll("windows") < rules["windows"]["share"]:
+            things = [(a, b, high, [palette, thing, int(256 * roll(f"thing {k}"))])
+                      for k, (a, b, high, thing) in enumerate(things_of(town, index, rules["windows"]["things"], roll))]
+        if rules["doors"] and roll("doors") < rules["doors"]["share"]:
+            doors = [(a, b, high, [palette, thing, int(256 * roll("door"))]) for a, b, high, thing in ornament_of(town, index, rules["doors"]["things"], roll)]
+        for rows, more in zip(cells[round(spot.x / CELL_M), round(spot.y / CELL_M)], (strings, things, doors)):
+            rows += more
+        lit += bool(strings or things or doors)
     files = []
-    for (east, south), rows in sorted(cells.items()):
-        if not rows:
+    for (east, south), layers in sorted(cells.items()):
+        if not any(layers):
             continue
         x0, z0 = east * CELL_M, south * CELL_M      # the first cell is around the middle of the scene
-        flat = []
-        for a, b, look in rows:
-            start, end = ([round(100 * v) for v in (p[0] - x0, p[1], p[2] - z0)] for p in (a, b))
-            flat += [*start, *(q - p for p, q in zip(start, end)), *look]
+        content = dict(version=1)
+        for name, rows in zip(("strings", "windows", "doors"), layers):
+            flat = []
+            for a, b, high, look in rows:
+                start, end = ([round(100 * v) for v in (p[0] - x0, p[1], p[2] - z0)] for p in (a, (b[0], b[1] + high, b[2])))
+                flat += [*start, *(q - p for p, q in zip(start, end)), *look]
+            if flat:
+                content[name] = flat
         lon, lat = town.frame.unproject(x0, z0)
-        files.append(([round(lon, 7), round(lat, 7), round(sum(a[1] for a, _, _ in rows) / len(rows))], dict(version=1, strings=flat)))
+        feet = [a[1] for rows in layers for a, *_ in rows]
+        files.append(([round(lon, 7), round(lat, 7), round(sum(feet) / len(feet))], content))
     return dict(version=1, status="Synthetic", cell_m=CELL_M, palettes=list(PALETTES.values())), files, lit

@@ -6,6 +6,7 @@ import {appendOrdinaryBuilding} from '../src/building-fabric.js';
 import {createCityCalendar} from '../src/city-calendar.js';
 import {createDecorations} from '../src/decorations.js';
 import {PROFILES} from '../src/device-profile.js';
+import {paintFacade} from '../src/fabric-materials.js';
 import {footprintShape} from '../src/footprint-shape.js';
 import {civilInstant, clockFormatter} from '../src/start-time.js';
 
@@ -88,6 +89,26 @@ test('by day, from high above and on a phone only what can be seen is loaded', a
   assert.deepEqual([drawn(), decorations.stats()[0].lit], [[0], false]);
 });
 
+test('things in windows and at doors are one draw close by, also in a file without strings', async () => {
+  const windows = [100, 90, 0, 60, 80, 0, 0, 1, 7], doors = [300, 0, 0, 165, 245, 0, 0, 4, 7], file = {version: 1, doors};
+  const {asked, decorations, go, drawn, parent} = town({answer: (name, answer) => name.includes('near') ? {ok: true, json: async () => ({...rows, windows, doors})}
+    : name.includes('far') ? {ok: true, json: async () => file} : answer(name)});
+  decorations.setLamps(1);
+  await decorations.setDate('2026-12-24');
+  await go(0);
+  assert.deepEqual(drawn(), [2]);
+  const {boundingSphere: sphere, instanceCount} = parent.children[0].children[1].geometry;
+  assert.equal(instanceCount, 2);
+  assert.ok(sphere.containsPoint(new THREE.Vector3(1, .9, 0)) && sphere.containsPoint(new THREE.Vector3(1.6, 1.7, 0)));
+  await go(1000);
+  assert.deepEqual(drawn(), [1]);
+  await go(5000);
+  assert.deepEqual([asked, drawn(), parent.children[0].children.length], [['1', 'near', 'far'], [1], 1]);
+  decorations.setLamps(0);
+  await go(5000);
+  assert.deepEqual(drawn(), [1]);               // a tree or a star is there by day too
+});
+
 test('a season that ends during a load leaves nothing behind, and two groups keep apart', async () => {
   const waiting = [];
   const {asked, decorations, go, drawn} = town({groups: [group, {...group, id: 'later', from: '12-20', to: '02-01'}],
@@ -143,6 +164,32 @@ test('a calendar entry decides when the strings stand and how brightly they are 
   assert.deepEqual([seen(), drawn(), asked.length], [[[false, false, 0], [false, false, 0]], [0, 0], 4]);
 });
 
+test('things in windows stay dark in place when their lights go out, and every layer is freed with the scene', async () => {
+  const formatter = clockFormatter('Europe/Vilnius'), at = time => civilInstant('2026-12-24', time, formatter), waiting = [], freed = [];
+  const calendar = createCityCalendar({formatter, decorations: [group], calendar: {version: 1,
+    rules: {evening: {kind: 'lit', follows: 'lamps', until: '23:00'}}, entries: [{id: 'lights', decoration: 'homes', lit: 'evening'}]}});
+  const both = {...rows, windows: [100, 90, 0, 60, 80, 0, 0, 1, 7]};
+  const {parent, decorations, go, drawn} = town({calendar, answer: (file, answer) => file.includes('near') ? {ok: true, json: async () => both}
+    : file.includes('far') ? new Promise(resolve => waiting.push(() => resolve({ok: true, json: async () => both}))) : answer(file)});
+  const levels = () => parent.children[0].children.map(({material: {uniforms: {power, lamps}}}) => [power.value, lamps.value]);
+  decorations.setLamps(1);
+  await decorations.setInstant(at('22:59'));
+  await go(0);
+  assert.deepEqual([drawn(), levels()], [[2], [[1, 1], [1, 1]]]);
+  await decorations.setInstant(at('23:00'));
+  await go(0);
+  assert.deepEqual([drawn(), levels()], [[2], [[0, 1], [0, 1]]]);   // night still, so they are not painted as by day
+  const object = parent.children[0];
+  for (const {geometry, material} of object.children) for (const part of [geometry, material]) part.addEventListener('dispose', () => freed.push(part));
+  await decorations.setInstant(at('22:00'));
+  await go(2700);
+  assert.equal(waiting.length, 1);
+  decorations.dispose();
+  for (const arrive of waiting) arrive();
+  await settled();
+  assert.deepEqual([freed.length, object.children.length], [4, 2]);
+});
+
 test('squares keep their places beside the sites of the group, and everything goes with the scene', async () => {
   const star = {star: {tubes: [{color: '#ffffff', radius: .1, glow: 0, path: [0, 0, 0, 0, 0, 2]}]}}, waiting = [];
   const {parent, decorations, go} = town({answer: (file, answer) => file.includes('decorations-1')
@@ -154,7 +201,7 @@ test('squares keep their places beside the sites of the group, and everything go
   const object = parent.children[0], [body, square] = object.children, freed = [];
   assert.deepEqual(square.getWorldPosition(new THREE.Vector3()).toArray(), [0, 0, 0]);
   assert.ok(new THREE.Box3().setFromObject(body).distanceToPoint(new THREE.Vector3(900, 1, 40)) < .1);
-  assert.equal(decorations.totals().materials, 4);
+  assert.equal(decorations.totals().materials, 5);
   for (const part of [square.geometry, square.material]) part.addEventListener('dispose', () => freed.push(part));
   await go(2700);                               // the far square is on its way, the near one still there
   assert.equal(waiting.length, 1);
@@ -179,6 +226,56 @@ test('the roof edges taken by the build are where the game draws them', () => {
       const p = new THREE.Vector3(...e.slice(0, 3)).lerp(new THREE.Vector3(...e.slice(3)), s);
       const away = Math.min(...triangles.filter(t => t.getArea() > 1e-6).map(t => t.closestPointToPoint(p, near).distanceTo(p)));
       assert.ok(away < .02, `${roof}, ${rings.length} rings: ${away.toFixed(3)} m from the roof at ${p.toArray()}`);
+    }
+  }
+});
+
+// The same for the windows: every corner the build takes lies on a wall of the game, on the glass its texture has there.
+test('the windows taken by the build are glass on the walls the game draws, and no door is in front of them', () => {
+  const glassOf = family => {
+    const found = [], fill = {addColorStop() {}};
+    const ctx = {createLinearGradient: () => fill, fillRect(x, y, w, h) { if (this.fillStyle === fill) found.push([x, y, w, h]); }};
+    paintFacade(family, '#ffffff')(ctx);
+    return found;
+  };
+  for (const {properties, rings, windows} of JSON.parse(readFileSync(new URL('./fixtures/festive-windows.json', import.meta.url)))) {
+    const {family, roof} = properties.fabric, glass = glassOf(family === 'shopfront' ? 'shopfront-upper' : family);
+    const out = {positions: [], uvs: [], colors: []}, near = new THREE.Vector3(), uv = new THREE.Vector2();
+    const {groundEnd, wallEnd, end} = appendOrdinaryBuilding({id: 'x', properties}, footprintShape(rings.map(ring => [...ring, ring[0]]), p => p), 0, () => 0, out);
+    const walls = [], others = [];
+    for (let i = family === 'shopfront' ? groundEnd : 0; i < end; i += 3) {
+      const [a, b, c] = [i, i + 1, i + 2].map(k => new THREE.Vector3().fromArray(out.positions, 3 * k)), triangle = new THREE.Triangle(a, b, c);
+      if (triangle.getArea() > 1e-6) (i < wallEnd ? walls : others).push({triangle, uvs: [i, i + 1, i + 2].map(k => new THREE.Vector2().fromArray(out.uvs, 2 * k))});
+    }
+    for (const [x0, y, z0, x1, , z1, high] of windows) for (const s of [0, .5, 1]) for (const t of [0, .5, 1]) {
+      const p = new THREE.Vector3(x0 + s * (x1 - x0), y + t * high, z0 + s * (z1 - z0)), where = `${family}, ${roof}: ${p.toArray()}`;
+      const {triangle, uvs} = walls.find(({triangle: wall}) => wall.closestPointToPoint(p, near).distanceTo(p) < .005) ?? assert.fail(`no wall at ${where}`);
+      triangle.closestPointToPoint(p, near);
+      triangle.getInterpolation(near, ...uvs, uv);
+      const x = (uv.x % 1) * 384, down = 128 - (uv.y % 1) * 128;
+      assert.ok(glass.some(([l, top, w, h]) => x > l - .5 && x < l + w + .5 && down > top - .5 && down < top + h + .5), `${x}, ${down} is not glass in ${where}`);
+      assert.ok(others.every(({triangle: other}) => other.closestPointToPoint(p, near).distanceTo(p) > .1), `something in front of ${where}`);
+    }
+  }
+});
+
+// And for the doors: the frame the game draws is where the build puts an ornament, on level ground and on a slope, and on the
+// first of two walls that are equally long.
+test('the doors taken by the build are those the game draws', () => {
+  const frame = new THREE.Color('#c6bbab');
+  for (const {properties, rings, slope, door} of JSON.parse(readFileSync(new URL('./fixtures/festive-doors.json', import.meta.url)))) {
+    const ground = (x, z) => slope[0] * x + slope[1] * z, base = Math.max(...rings[0].map(p => ground(...p)));
+    const out = {positions: [], uvs: [], colors: []}, where = JSON.stringify(properties);
+    const {wallEnd, end} = appendOrdinaryBuilding({id: 'x', properties}, footprintShape(rings.map(ring => [...ring, ring[0]]), p => p), base, ground, out);
+    const drawn = [];
+    for (let i = wallEnd; i < end; i++) {
+      if (new THREE.Color().fromArray(out.colors, 3 * i).equals(frame)) drawn.push(new THREE.Vector3().fromArray(out.positions, 3 * i));
+    }
+    assert.equal(drawn.length, 6, where);
+    const [x0, y0, z0, x1, y1, z1, high] = door, outward = new THREE.Vector3(z0 - z1, 0, x1 - x0).setLength(.055);
+    for (const corner of [[x0, y0, z0], [x1, y1, z1], [x0, y0 + high, z0], [x1, y1 + high, z1]]) {
+      const p = new THREE.Vector3(...corner).add(outward);
+      assert.ok(Math.min(...drawn.map(v => v.distanceTo(p))) < .003, `${where}: no corner of the door at ${p.toArray()}`);
     }
   }
 });
