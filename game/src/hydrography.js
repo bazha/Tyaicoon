@@ -137,7 +137,8 @@ function catamaran() {
 
 // The water of a hydrography layer, built step by step: yields between pieces of work, returns the installed water.
 // `ground(x, z)`: terrain heights the banks and surfaces are built on (the viewer's model at the time of the call).
-function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground) {
+// `gates` (calendar-gates.js, optional): a boat with an entry in the city calendar sails by it instead of by `summer`.
+function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, gates) {
   if (layer?.version !== 1) return null;
   // Surface heights read `ground` while the water is built and the live model afterwards (boats, heightAt).
   let building = true;
@@ -332,16 +333,19 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground) {
     dock.userData.feature = f; scene.add(dock); pickable.push(dock);
   }
   const boundsMeshes = [...pickable];
-  for (const route of routes.filter(r=>summer && r.edges.length)) {
+  for (const route of routes.filter(r=>r.edges.length)) {
+    const gate = gates?.of('boats', route.f.properties.hydroId) ?? null;
+    if (!gate && !summer) continue;
     const boat = catamaran(), edges = route.edges;
     let length=0;
     for (const e of edges) { e.start=length; length+=e.length; }
+    boat.visible = gate?.on ?? true;
     scene.add(boat);
     boat.userData.inspectMoving = () => ({read:() => boat.visible ? {
       id:'ferry-'+route.f.id,properties:{kind:'ferry',name:route.f.properties.name || 'Passenger ferry',
         inspectionRows:{Route:route.f.properties.name,'Scenario date':layer.scenarioDate,Evidence:'Modeled seasonal service'}}} : null});
     boat.traverse(o=>{if(o.isMesh) { o.userData.feature=route.f; boundsMeshes.push(o); }});
-    boats.push({boat,edges,length,service:route.f.properties});
+    boats.push({boat,edges,length,gate,service:route.f.properties});
   }
   let previous=-Infinity, elapsed=0;
   const bounds = new THREE.Box3();
@@ -349,14 +353,15 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground) {
   const frustum = new THREE.Frustum(), matrix = new THREE.Matrix4();
   building = false;
   return {pickable, surfaces, heightAt: (x, z) => wetAt(x, z)?.height(x, z), tick(ms,camera,interval=40) {
-    if (!pickable.length || ms-previous<interval || (weather.ice === 1 && !boats.length)) return false;
+    if (!pickable.length || ms-previous<interval || (weather.ice === 1 && !boats.some(({gate}) => gate?.on ?? true))) return false;
     const dt = Number.isFinite(previous) ? Math.min((ms-previous)/1000,.25) : 0;
     previous=ms;
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     if (!frustum.intersectsBox(bounds)) return false;
     if (!fixedFrame) elapsed+=dt;
     time.value=elapsed;
-    for (const {boat,edges,length,service} of boats) {
+    for (const {boat,edges,length,gate,service} of boats) {
+      if (gate && !gate.on) { boat.visible = false; continue; }
       const total=service.routeLengthM ?? length;
       const distance=((service.startM ?? length*.46)+elapsed*2.7)%(total*2), outbound=distance<=total;
       const chainage=outbound ? distance : 2*total-distance;
@@ -370,12 +375,16 @@ function* waterSteps(layer, model, scene, datum, summer, fixedFrame, ground) {
       boat.rotation.y=Math.atan2(e.dx,e.dz)+(outbound ? 0 : Math.PI);
     }
     return !fixedFrame;
+  }, follow() {
+    // Off at once. A boat that sails again appears with the next tick, which gives it its place.
+    for (const {boat, gate} of boats) if (gate && !gate.on) boat.visible = false;
+    previous = -Infinity;
   }};
 }
 
 // Installs the water at once (the generator run to the end).
-export function installWater(layer, model, scene, datum, summer, fixedFrame = false) {
-  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, (x, z) => model.elevation(x, z));
+export function installWater(layer, model, scene, datum, summer, fixedFrame = false, gates = null) {
+  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, (x, z) => model.elevation(x, z), gates);
   for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }
 
@@ -383,8 +392,8 @@ export function installWater(layer, model, scene, datum, summer, fixedFrame = fa
 // building it costs no long task (docs/MUNICIPAL.md R8). `ground` should not change while it runs (the viewer
 // passes a snapshot of the terrain loaded when it starts), so the result is the one installWater would build.
 export async function installWaterSliced(layer, model, scene, datum, summer, fixedFrame = false,
-  {ground = (x, z) => model.elevation(x, z), pause = () => new Promise(resolve => setTimeout(resolve, 0)), sliceMs = 8} = {}) {
-  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, ground);
+  {ground = (x, z) => model.elevation(x, z), pause = () => new Promise(resolve => setTimeout(resolve, 0)), sliceMs = 8, gates = null} = {}) {
+  const steps = waterSteps(layer, model, scene, datum, summer, fixedFrame, ground, gates);
   let slice = performance.now();
   for (;;) {
     const step = steps.next();

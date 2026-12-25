@@ -168,7 +168,7 @@ It stops, and leaves the folder as it was, when
 - the manifest or an area file is a link, or the scene is not a tiled city joined from districts,
 - a group of a district has [`homes`](BUILD.md#lights-on-homes),
 - a district has another time zone than the city, or other bounds than in the release,
-- a file of a district is wrong in any way that the district build refuses, or a tile it reads was altered.
+- a file of a district is wrong in any way that the district build refuses, or a tile it reads was altered. Only the district build checks that the `fountains` and `boats` of a calendar exist.
 
 Against a full export of the same city, the days, calendars, sources and positions are the same and heights differ by a millimetre or two from rounding. Strings between posts can differ by more. The export hangs them on the ground of their own district, which is not in a release, and moves them as a whole. This command hangs them on the ground of the city, so each end meets the post drawn there. The difference is that between the two grounds along the string: centimetres in the middle of a district, more near a seam where the grounds of two districts are blended.
 

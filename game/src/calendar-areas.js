@@ -180,6 +180,11 @@ export function createCalendarAreas({areas = [], inline = null, baseUrl, formatt
     // The reading side of createCityCalendar. A district that is not loaded or not in reach has no entries: null, or an empty list.
     at: (id, instant) => ask(id, ({evaluator, state}, local) => state(evaluator.at(local, instant))),
     ofDecoration: (id, instant) => ask(id, ({evaluator, state}, local) => state(evaluator.ofDecoration(local, instant))),
+    // What follows an entry (calendar-gates.js) is looked up in the inline calendar only: the water of a joined city does not follow
+    // the calendars of its districts yet.
+    follows: (kind, id) => fixed?.evaluator.follows(kind, id) ?? null,
+    followed: kind => fixed?.evaluator.followed(kind) ?? [],
+    hasShows: id => Boolean(fixed?.evaluator.hasShows(id)),
     ownLight: id => ask(id, ({evaluator}, local) => evaluator.ownLight(local)),
     // `area` names one district; without it the site is looked up in all that are loaded.
     atSite: (site, instant, area) => active.filter(([id]) => area === undefined || id === area)

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from test_cli import CityCommands
 
 from deploy.pack_scene import pack_scene
-from harness.calendar import WEEKDAYS, compile_calendar, furnish, schedule
+from harness.calendar import WEEKDAYS, check_bindings, compile_calendar, furnish, schedule
 from harness.context import ROOT
 
 SCENE = {"clock": {"date": "2026-12-24", "timeZone": "Europe/Stockholm"}, "decorations": [
@@ -287,6 +287,45 @@ class CalendarTests(unittest.TestCase):
             with self.subTest(start=start):
                 self.assertEqual(one("performs", shows=[dict(SHOW, start=start, end=end)])["shows"][0]["start"], start)
 
+    def test_an_entry_names_the_water_that_follows_it(self):
+        rules = {"summer": {"kind": "stands", "from": "05-01", "to": "09-30"}}
+        water = {"id": "water", "stands": "summer", "fountains": ["basin"], "boats": "all"}
+        jets = {"id": "jets", "stands": "summer", "fountains": "all"}
+        out = compiled(rules, water, jets)
+        self.assertEqual(out["entries"], [water, jets])
+        self.assertEqual(compile_calendar(out, SCENE), out)
+        for change, *message in (
+            ({"fountains": []}, "'water'", "fountains needs a list"), ({"boats": "ferry"}, "boats needs a list"),
+            ({"fountains": "all"}, "'jets'", "fountains 'all' already belongs to entry"), ({"fountains": ["basin", "basin"]}, "'basin' already belongs"),
+        ):
+            with self.subTest(change=change), self.refused(*message):
+                compiled(rules, {**water, **change}, jets)
+        with self.refused("unknown", "facades"):
+            compiled(rules, water, {"id": "light", "facades": ["hall"]})
+
+    def test_what_an_entry_names_is_in_the_scene_and_runs_in_the_preview(self):
+        def layer(*rows, **more):
+            return {"features": [{"id": k, "properties": p} for k, p in rows], **more}
+
+        scene = {**SCENE, "fountains": layer(("basin", {}), scenarioDate="2026-06-21"),
+                 "hydrography": layer(("ferry-0", {"role": "route", "hydroId": "ferry"}), ("sea", {"role": "surface", "hydroId": "sea"}))}
+        rules = {"summer": {"kind": "stands", "from": "05-01", "to": "09-30"}, "winter": {"kind": "stands", "from": "12-01", "to": "01-31"}}
+
+        def check(stands="summer", **named):
+            check_bindings({"rules": rules, "entries": [{"id": "e", "stands": stands, **named}]}, scene)
+
+        check(fountains=["basin"], boats=["ferry"])
+        check("winter", boats="all")
+        for args, *message in (
+            ({"fountains": ["pond"]}, "'e': fountains", "'pond'"), ({"boats": ["sea"]}, "boats", "'sea'"),
+            ({"stands": "winter", "fountains": "all"}, "fountains does not stand on 2026-06-21"),
+        ):
+            with self.subTest(args=args), self.refused(*message):
+                check(**args)
+        del scene["fountains"]
+        with self.refused("fountains is given, but the scene has none"):
+            check(fountains="all")
+
     def test_a_district_without_either_file_asks_nothing_of_its_context(self):
         # A host city may build through its own context. One with no decorations and no calendar must not need to know of them.
         scene = {"buildings": {"features": []}}
@@ -352,6 +391,23 @@ class CalendarBuildTests(CityCommands):
         self.assertEqual((source["name"], source["status"]), ("Tyaicoon sample fair programme", "Synthetic"))
         del scene["calendar"]
         self.assertEqual(scene, plain)
+
+    def test_a_built_district_binds_its_boat(self):
+        folder = self.project("harbor", calendar_file="calendar.json")
+        self.build("harbor")
+        plain = json.loads((self.output / "harbor/scene.json").read_text())
+        document = calendar(
+            {"season": {"kind": "stands", "from": "05-01", "to": "09-30"}},
+            {"id": "shuttle", "stands": "season", "boats": ["water-route-sound-shuttle"]})
+        (folder / "calendar.json").write_text(json.dumps(document))
+        self.build(folder / "area.json", "--tiles")
+        scene = json.loads((self.output / "harbor/scene.json").read_text())
+        self.assertEqual(scene["calendar"]["entries"], document["entries"])
+        self.assertEqual({k: v for k, v in scene.items() if k != "calendar"}, plain)
+        self.cli("verify", self.output / "harbor-tiles", "--against", self.output / "harbor")
+        document["entries"][0]["boats"] = ["gone"]
+        (folder / "calendar.json").write_text(json.dumps(document))
+        self.assertIn("'gone'", self.build(folder / "area.json", success=False))
 
     def test_lights_on_homes_can_have_a_light_of_their_own(self):
         project = self.project("harbor", calendar_file="calendar.json")

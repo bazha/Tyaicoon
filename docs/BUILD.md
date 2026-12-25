@@ -737,7 +737,22 @@ An entry is one installation or activity. Only its `id` is required. Several ent
 - **Which hours count.** For each local day the first of these that exists: its full date, its yearly date, the first period that contains it, `weekly`. `hours` needs at least one of `weekly`, `dates` and `periods`, wherever it is used: for lights, opening hours and shows.
 - **Intervals.** The start is included and the end is not. A day may have several, up to `24:00`. An end earlier than the start runs past midnight and belongs to the day it starts on. Above, Friday stays open until 01:00 on Saturday 7 March, although that Saturday has hours of its own.
 - **Performs.** Each show has an `id` of its own in the calendar, and either a local `start` and `end` or `hours`. A show with `hours` runs in every interval of them, and its elapsed time begins again with each one. Shows may overlap. A time in the hour that the clocks skip in spring means the moment of the change, so the build refuses a dated show that lies wholly inside that hour.
+- **Water.** An entry can govern fountains and boats that the scene already draws. Name them by ID in a list, or write `"all"` for every one in the district. An entry that names one comes before an entry for `"all"`.
+  - `fountains` takes the `id` of the [fountains file](#choose-the-builders-for-your-place).
+  - `boats` takes the `hydroId` of a route: `water-route-<id>` for a drawn [water service](WATER.md#4-add-a-seasonal-passenger-route-when-supported), the `route_id` for a GTFS one.
+
+  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A boat that no entry names appears, and a fountain that no entry names runs, only in the summer preview, as before. For water on an entry the calendar decides there too. In a scene with a timetable the preview opens at 08:00, so a show from 09:00 has not begun: add `time=12:00` to the link to see it. In a [joined city](MUNICIPAL.md#decorations-and-calendars-of-the-districts) this does not work yet: there only the summer preview decides.
+
+  An entry is away on the days outside its `stands` rule. On the last day of the season, a show that runs past midnight ends at midnight.
 - **Sources.** A rule or an entry may have a `source`, as a decoration group does: `name` and, if known, `url`, `license`, `date` and `status`. It joins the credits of the scene once, also when several rules repeat it. In a joined city it travels in the [file of its district](SCENES.md#calendar-areas). The calendar in the scene keeps only the `status`, so that the game can tell hours somebody published from hours you guessed. Use the [usual four words](SCENES.md#district-features): `Observed`, `Derived`, `Estimated` or `Synthetic`. Without a source, `status` may stand alone.
+
+Fountains that run from May to September, 09:00 to 22:00, with `warm-months` a `stands` rule and `jets` a `performs` rule whose show has those `hours`:
+
+```json
+{"id": "fountains", "stands": "warm-months", "performs": "jets", "fountains": "all"}
+```
+
+The build also stops when a fountain or boat is not in the scene, when two entries name the same one, or when its entry does not stand on the `scenario_date` or `scenarioDate` of the summer preview.
 
 The build stops at an unknown key, a rule that is missing, unused or of the wrong kind, an impossible date or time, an empty interval and hours of one week that overlap. The message names the entry or the rule and the field. A dated day may overlap hours that run over from the day before, and so may the first day of a period or the first day after it. The place is then open for both.
 

@@ -73,6 +73,7 @@ import './style.css';
 import {citySettings} from './city-settings.js';
 import {dressTheSeason} from './foliage.js';
 import {followSeasons} from './season.js';
+import {createCalendarGates} from './calendar-gates.js';
 import {START_WAIT_S, createCalendarAreas} from './calendar-areas.js';
 import {createDecorations} from './decorations.js';
 import {appendSource, createAreaCredits, sourceNode} from './map-credits.js';
@@ -386,6 +387,13 @@ function creditsFor(data) {
   for (const source of sources) appendSource(source, {credits, mapCredits, title: citySettings.title});
   return sources;
 }
+// What the city calendar decides for fountains and boats (calendar-gates.js), for the inspector.
+let calendarGates = null;
+function fountainDisplay(id) {
+  const gate = calendarGates?.of('fountains', id);
+  if (gate) return gate.on ? 'Running by the city calendar' : 'Off by the city calendar';
+  return params.get('season') === 'summer' ? 'Summer simulation' : 'Dry survey view';
+}
 function updateInspection(feature, sources, modeledRoof, architecture, partial = false) {
   const inspection = element('inspection');
   clearSelection.hidden = !feature;
@@ -445,7 +453,8 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
   } else if (properties.kind === 'fountain') {
     row('Fountain type', readable(properties.family));
     row('Footprint', feature.geometry.type === 'Point' ? 'Mapped position · estimated outline' : 'Mapped outline');
-    row('Seasonal display', params.get('season') === 'summer' ? 'Summer simulation' : 'Dry survey view');
+    row('Seasonal display', fountainDisplay(feature.id));
+    fields.lastElementChild.dataset.fountainDisplay = '';   // kept up to date by the clock
     row('Operating status', 'Unverified');
     if (properties.basin_material && properties.basin_material !== 'unknown') row('Material', readable(properties.basin_material));
     row('Map snapshot', properties.source_date);
@@ -1092,8 +1101,20 @@ async function loadViewer(data, baseUrl) {
   const resize = new ResizeObserver(resizeCanvas);
   resize.observe(viewport);
   const lighting = streaming.v1Scene ? buildStreetLighting(streaming.v1Scene,model,scene) : streaming.lighting;
+  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
+  // A city joined from districts has a file for each, loaded while the camera is near (calendar-areas.js).
+  const calendarAreas = data.calendar_areas ?? [], dressed = Boolean(data.decorations?.length || calendarAreas.length);
+  let areaCredits = null;   // the sources of the districts in reach, once those of the manifest stand
+  const calendar = firstLight && (data.calendar || dressed) ? createCalendarAreas({areas: calendarAreas,
+    inline: data.calendar || data.decorations?.length ? {calendar: data.calendar, decorations: data.decorations} : null,
+    baseUrl, formatter: firstLight.formatter, project: streaming.sceneFrame.project, reach: profile.decorationMetres, keep: profile.calendarAreas,
+    onChange: () => { decorations?.setGroups(calendar.groups()); areaCredits?.show(calendar.sources()); clock?.refresh(); }}) : null;
+  // The fountains and boats that follow an entry of it.
+  const gates = calendar ? createCalendarGates(calendar) : null;
+  gates?.update(firstLight.instant);
+  calendarGates = gates;
   // Water and fountains (water-setup.js): `aquatic.water` and `aquatic.fountains` once built.
-  const aquatic = setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton});
+  const aquatic = setupWater({data, model, scene, streaming, base, render, summer, summerDate, seasonButton, gates});
   // The first frame waits for the provisional water (the next lines run after it).
   if (aquatic.provisional) await aquatic.provisional;
   const waterInstalled = aquatic.installFinal();
@@ -1160,19 +1181,11 @@ async function loadViewer(data, baseUrl) {
     seasonButton('water-season', 'Open summer ferry scene', hydro.view);
   }
   streaming.onVisualChange(render);
-  // The city calendar (city-calendar.js) says what stands, is lit, is open and performs at the instant of the clock.
-  // A city joined from districts has a file for each, loaded while the camera is near (calendar-areas.js).
-  const calendarAreas = data.calendar_areas ?? [], dressed = Boolean(data.decorations?.length || calendarAreas.length);
-  let areaCredits = null;   // the sources of the districts in reach, once those of the manifest stand
-  const calendar = firstLight && (data.calendar || dressed) ? createCalendarAreas({areas: calendarAreas,
-    inline: data.calendar || data.decorations?.length ? {calendar: data.calendar, decorations: data.decorations} : null,
-    baseUrl, formatter: firstLight.formatter, project: streaming.sceneFrame.project, reach: profile.decorationMetres, keep: profile.calendarAreas,
-    onChange: () => { decorations?.setGroups(calendar.groups()); areaCredits?.show(calendar.sources()); clock?.refresh(); }}) : null;
   // Decorations of some days of the year (decorations.js): the clock tells them the instant and the power of the street lamps.
   const decorations = dressed ? createDecorations({groups: data.decorations, baseUrl, parent: scene,
     project: streaming.sceneFrame.project, calendar, groupReach: profile.decorationMetres, limit: profile.decorationGroups,
     changed: () => { cascades.invalidate('all'); render(); }, drawn: () => render(), reach: profile.festiveHomeMetres}) : null;
-  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar);
+  const clock = startClock(clockData,scene,renderer,cascades,hemisphere,lighting,model,render,streaming.advertising,streaming.airfield,showDate,decorations,calendar,gates);
   const followCalendar = () => {
     decorations?.update(camera.position);   // first: the groups of a district that comes into reach are measured from here
     calendar?.update(camera.position);
@@ -1801,6 +1814,8 @@ async function loadViewer(data, baseUrl) {
   document.addEventListener('city-time-change', () => {
     const field = element('inspection').querySelector('[data-building-lighting]');
     if (field && selectedFeature) field.textContent = lightDescription(selectedFeature.properties.buildingLight,field.dataset.buildingLighting === 'windows',selectedFeature.id);
+    const fountain = element('inspection').querySelector('[data-fountain-display]');
+    if (fountain && selectedFeature) fountain.textContent = fountainDisplay(selectedFeature.id);
   });
   // Inspector over tiles: the render record is deep-merged with the tile properties file (fetched once).
   function inspectTileFeature(feature, modeledRoof, architecture) {

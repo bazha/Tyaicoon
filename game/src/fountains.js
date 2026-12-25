@@ -25,6 +25,9 @@ function boundsOf(points) {
   {minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity});
 }
 
+// The deck of a splash pad is wet while its water runs.
+const deckLook = wet => ({color: wet ? '#87938f' : '#adaea6', roughness: wet ? .35 : .82});
+
 function quadrilateralGrid(record, rows, columns, margin = .04) {
   const ring = record.rings?.[0]?.[0];
   if (!ring || ring.length !== 5) return null;
@@ -202,7 +205,7 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
   const cascade = properties.family === 'stepped_cascade' || properties.family === 'artificial_waterfall';
   const surveyGround = model.elevation(...center);
   const lipLevel = Math.max(...allPoints.map(p => model.elevation(...p))) - surveyGround + .83;
-  const basins = [];
+  const basins = [], decks = [];
   for (const rings of projected) {
     const shape = new THREE.Shape(rings[0].map(([x, z]) => new THREE.Vector2(x - center[0], -(z - center[1]))));
     shape.holes = rings.slice(1).map(ring => new THREE.Path(ring.map(([x, z]) => new THREE.Vector2(x - center[0], -(z - center[1])))));
@@ -223,7 +226,8 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
       root.add(mesh); pickable.push(mesh);
       return mesh;
     };
-    const deckMaterial = splashPad ? new THREE.MeshStandardMaterial({color: summer ? '#87938f' : '#adaea6', roughness: summer ? .35 : .82}) : innerMaterial;
+    const deckMaterial = splashPad ? new THREE.MeshStandardMaterial(deckLook(summer)) : innerMaterial;
+    if (splashPad) decks.push(deckMaterial);
     const bowl = makeLevel(baseY, deckMaterial);
     const water = splashPad ? null : makeLevel(baseY + .03, waterMaterial, summer);
     // A broad, low parapet makes a mapped pool read as a constructed fountain at normal camera height.
@@ -254,11 +258,11 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
     basins.push({bowl, water, root});
     flat.dispose();
   }
-  return {feature, root, center, bounds, rings: projected, basins, poolLevel: lipLevel-.09};
+  return {feature, root, center, bounds, rings: projected, basins, decks, poolLevel: lipLevel-.09};
 }
 
 // Render the city discovery fountain layer beside streamed tiles. Stone basins stay visible in every season;
-// jets and water are enabled only by the explicit summer preview. Each plume is one low-poly tapered mesh.
+// jets and water run in the explicit summer preview, or when the city calendar says so (`gates`). Each plume is one low-poly tapered mesh.
 // A base layer's heights change the ground under the fountains twice: when its elevation callback is installed and
 // when its heights arrive (`ready`). A fountain tick in between measures the ground without them, so the sites are
 // marked for measuring again at both moments. `fountains` is a getter: the fountains may be installed later.
@@ -267,7 +271,7 @@ export function remeasureOnBase(fountains, ready) {
   ready?.then(() => fountains()?.terrainChanged?.(), () => {});
 }
 
-export function installFountains(layer, model, scene, {summer = false, fixedFrame = false, waterElevation} = {}) {
+export function installFountains(layer, model, scene, {summer = false, fixedFrame = false, waterElevation, gates = null} = {}) {
   if (layer?.type !== 'FeatureCollection' || layer.version !== 1) return null;
   const fountains = layer.features ?? [];
   if (!fountains.length) return null;
@@ -281,8 +285,10 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
   const jetMaterial = materials.spray;
   const nozzleMaterial = new THREE.MeshStandardMaterial({color: '#4d5555', roughness: .56, metalness: .62});
   // Infer a grid inside the mapped basin. Point-only sites use their reviewed render footprint when present.
+  // The water of a site runs in the summer preview, or as its entry in the city calendar says.
+  const runs = feature => gates?.of('fountains', feature.id)?.on ?? summer;
   function buildSite(feature) {
-    const meshes = [], fields = [];
+    const meshes = [], fields = [], summer = runs(feature);
     const record = makeBasin(feature, model, group, meshes, summer, waterElevation, materials);
     if (!record) return null;
     addFamilyStonework(record, meshes, summer, model, materials);
@@ -331,6 +337,7 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
     }
     pickable.push(...meshes);
     jets.push(...fields);
+    record.runs = summer;
     record.meshes = meshes;
     record.fields = fields;
     record.terrain = terrainSignature(record);
@@ -397,12 +404,13 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
       }
       lastTerrainRefresh = milliseconds;
     }
-    if (!fixedFrame && summer && camera) {
+    if (!fixedFrame && camera && records.some(record => record.runs)) {
       clock.value = time;
       const cx = camera.position.x, cz = camera.position.z;
-      updated ||= records.some(({root}) => root.position.distanceTo(camera.position) < 320);
+      updated ||= records.some(({root, runs}) => runs && root.position.distanceTo(camera.position) < 320);
       for (const field of jets) {
         const {mesh, items, dummy, root} = field;
+        if (!mesh.visible) continue;
         if (Math.hypot(root.position.x - cx, root.position.z - cz) > 320) continue;
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
@@ -417,5 +425,20 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
     }
     return updated;
   }
-  return {group, pickable, tick, terrainChanged};
+  // Start or stop the water of the sites whose calendar entry has changed since. A dry site has its water built and hidden, so
+  // nothing is measured or built again, however many sites change at once. Only a jet on open water does not exist while it is off.
+  function follow() {
+    for (const [index, record] of records.entries()) {
+      const on = runs(record.feature);
+      if (record.runs === on) continue;
+      if (record.waterJet) {
+        records[index] = Object.assign(replaceSite(record), {stale: record.stale});
+        continue;
+      }
+      record.runs = on;
+      for (const mesh of record.meshes) if (mesh.material === materials.pool || mesh.material === materials.spray) mesh.visible = on;
+      for (const deck of record.decks ?? []) deck.setValues(deckLook(on));
+    }
+  }
+  return {group, pickable, tick, terrainChanged, follow};
 }

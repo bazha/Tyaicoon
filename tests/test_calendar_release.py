@@ -76,6 +76,14 @@ class ReleasedCity(unittest.TestCase):
         change(document)
         write_json(self.root / name, document)
 
+    def test_a_calendar_that_names_water_is_put_on_like_any_other(self):
+        # The water is in the release, not in what the command reads of a district, and in a joined city it does not follow yet.
+        self.edit("west-calendar.json", lambda calendar: calendar["entries"].append(dict(id="water", fountains="all", boats=["ferry"])))
+        self.install()
+        verify(self.bundle)
+        west, _ = read_calendar_areas(self.bundle, read(self.bundle / "scene.json"))
+        self.assertEqual(west[1]["calendar"]["entries"][-1], dict(id="water", fountains="all", boats=["ferry"]))
+
     def test_the_areas_are_those_of_a_full_export(self):
         self.assertNotIn("calendar_areas", read(self.bundle / "scene.json"))
         self.install()
