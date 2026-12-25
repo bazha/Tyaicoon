@@ -389,6 +389,11 @@ function creditsFor(data) {
 }
 // What the city calendar decides for fountains and boats (calendar-gates.js), for the inspector.
 let calendarGates = null;
+function fountainDisplay(id) {
+  const gate = calendarGates?.of('fountains', id);
+  if (gate) return gate.on ? 'Running by the city calendar' : 'Off by the city calendar';
+  return params.get('season') === 'summer' ? 'Summer simulation' : 'Dry survey view';
+}
 function updateInspection(feature, sources, modeledRoof, architecture, partial = false) {
   const inspection = element('inspection');
   clearSelection.hidden = !feature;
@@ -448,9 +453,8 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
   } else if (properties.kind === 'fountain') {
     row('Fountain type', readable(properties.family));
     row('Footprint', feature.geometry.type === 'Point' ? 'Mapped position · estimated outline' : 'Mapped outline');
-    const gate = calendarGates?.of('fountains', feature.id);
-    row('Seasonal display', gate ? (gate.on ? 'Running by the city calendar' : 'Off by the city calendar')
-      : params.get('season') === 'summer' ? 'Summer simulation' : 'Dry survey view');
+    row('Seasonal display', fountainDisplay(feature.id));
+    fields.lastElementChild.dataset.fountainDisplay = '';   // kept up to date by the clock
     row('Operating status', 'Unverified');
     if (properties.basin_material && properties.basin_material !== 'unknown') row('Material', readable(properties.basin_material));
     row('Map snapshot', properties.source_date);
@@ -1810,6 +1814,8 @@ async function loadViewer(data, baseUrl) {
   document.addEventListener('city-time-change', () => {
     const field = element('inspection').querySelector('[data-building-lighting]');
     if (field && selectedFeature) field.textContent = lightDescription(selectedFeature.properties.buildingLight,field.dataset.buildingLighting === 'windows',selectedFeature.id);
+    const fountain = element('inspection').querySelector('[data-fountain-display]');
+    if (fountain && selectedFeature) fountain.textContent = fountainDisplay(selectedFeature.id);
   });
   // Inspector over tiles: the render record is deep-merged with the tile properties file (fetched once).
   function inspectTileFeature(feature, modeledRoof, architecture) {

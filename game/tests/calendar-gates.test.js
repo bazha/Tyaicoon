@@ -47,6 +47,44 @@ test('water in a city joined from districts has no gate yet', () => {
   assert.equal(gates.of('fountains', 'basin'), null);
 });
 
+test('the water of a loaded district that names some still keeps the summer preview', async () => {
+  const file = {version: 1, id: 'port', decorations: [], calendar: {version: 1, rules, entries: [{id: 'water', stands: 'season', fountains: 'all', boats: 'all'}]}};
+  const areas = createCalendarAreas({areas: [{id: 'port', bbox: [0, 0, 1, 1], file: 'port.json'}], formatter, project: point => point,
+    baseUrl: 'http://127.0.0.1/', load: async () => ({ok: true, json: async () => file})});
+  const gates = createCalendarGates(areas);
+  areas.update({x: 0, y: 0, z: 0});
+  await areas.settled();
+  assert.equal(areas.at('port/water', at('2026-12-01T12:00')).present, false, 'the district is loaded');
+  gates.watch(() => assert.fail('nothing follows the calendar'));
+  gates.update(at('2026-12-01T12:00'));
+  assert.deepEqual([gates.of('fountains', 'basin'), gates.of('boats', 'ferry')], [null, null]);
+  const layer = {type: 'FeatureCollection', version: 1, features: [feature('basin', {family: 'tiered_bowl'})]};
+  for (const summer of [false, true]) {
+    const {pickable} = installFountains(layer, model, new THREE.Scene(), {gates, summer});
+    assert.equal(pickable.some(mesh => mesh.visible && mesh.material.transparent), summer);
+  }
+});
+
+test('a show past midnight keeps its water on, but not past the end of the season', () => {
+  const night = {...rules, night: {kind: 'performs', shows: [{id: 'night', hours: {weekly: daily(['20:00', '01:00'])}}]}};
+  const calendar = {version: 1, rules: night, entries: [{id: 'water', stands: 'season', performs: 'night', fountains: 'all'}]};
+  const gates = createCalendarGates(createCalendarAreas({inline: {calendar}, formatter})), gate = gates.of('fountains', 'x');
+  const on = wall => { gates.update(at(wall)); return gate.on; };
+  assert.deepEqual(['07-01T19:59', '07-01T20:00', '07-01T23:59', '07-02T00:00', '07-02T00:59', '07-02T01:00'].map(wall => on('2026-' + wall)),
+    [false, true, true, true, true, false]);
+  assert.deepEqual(['09-30T23:59', '10-01T00:00', '10-01T00:30'].map(wall => on('2026-' + wall)), [true, false, false]);
+  // Backwards over the same boundaries, as when the time is set by hand.
+  assert.deepEqual(['07-02T01:00', '07-02T00:30', '07-01T12:00'].map(wall => on('2026-' + wall)), [false, true, false]);
+});
+
+test('the hours follow the clock of the city through a daylight-saving change', () => {
+  const calendar = {version: 1, rules, entries: [{id: 'water', performs: 'jets', fountains: 'all'}]};
+  const gates = createCalendarGates(createCalendarAreas({inline: {calendar}, formatter})), gate = gates.of('fountains', 'x');
+  const on = iso => { gates.update(Date.parse(iso)); return gate.on; };
+  // 09:00 in Stockholm is 08:00 UTC in winter time and 07:00 UTC from 29 March 2026.
+  assert.deepEqual(['2026-03-28T07:59Z', '2026-03-28T08:00Z', '2026-03-29T06:59Z', '2026-03-29T07:00Z'].map(on), [false, true, false, true]);
+});
+
 test('a malformed list is refused when the calendar is created', () => {
   assert.throws(() => createCityCalendar({calendar: {version: 1, rules, entries: [{id: 'water', fountains: 'basin'}]}, formatter}), /water has no valid fountains/);
 });
@@ -74,6 +112,29 @@ test('fountain water starts and stops with the calendar, and others keep the pre
   const preview = installFountains(layer, model, new THREE.Scene(), {gates, summer: true});
   const shown = id => preview.pickable.some(mesh => mesh.userData.feature.id === id && mesh.visible && mesh.material.transparent);
   assert.deepEqual(['bowl', 'jet', 'own'].map(shown), [false, false, true]);
+});
+
+test('water that starts or stops looks as if built that way, and no ground is measured for it', () => {
+  const families = ['tiered_bowl', 'sculptural_fountain', 'musical_fountain', 'mapped_fountain_candidate', 'stepped_cascade', 'arc_jets', 'interactive_jets', 'splash_pad'];
+  const ring = [[.1, .1], [.3, .1], [.3, .25], [.1, .25], [.1, .1]];
+  const layer = {type: 'FeatureCollection', version: 1, features: families.map(family => ({...feature(family, {family}),
+    geometry: {type: 'Polygon', coordinates: [ring]}}))};
+  let measured = 0;
+  const ground = {...model, elevation: () => { measured++; return 0; }};
+  const look = ({pickable}) => pickable.map(({visible, geometry, material}) => [visible, geometry.type, material.color.getHex(), material.roughness]);
+  const gates = gatesOf({id: 'water', stands: 'season', fountains: 'all'});
+  gates.update(at('2026-12-01T12:00'));
+  const fountains = installFountains(layer, ground, new THREE.Scene(), {gates}), meshes = [...fountains.pickable];
+  const dry = look(installFountains(layer, model, new THREE.Scene())), wet = look(installFountains(layer, model, new THREE.Scene(), {summer: true}));
+  assert.notDeepEqual(dry, wet);
+  assert.deepEqual(look(fountains), dry);
+  measured = 0;
+  for (const [day, expected] of [['2026-07-01T12:00', wet], ['2026-12-01T12:00', dry]]) {
+    gates.update(at(day)); fountains.follow();
+    assert.deepEqual(look(fountains), expected);
+  }
+  assert.equal(measured, 0);
+  assert.deepEqual(fountains.pickable, meshes, 'the meshes stay, and with them a selection');
 });
 
 test('a bound boat sails in its season without the preview, an unbound one only in it', () => {

@@ -170,7 +170,7 @@ The hours of a local day come from the first of these that has the day:
 
 The clock paints in the tick that reaches `nextChange`, so a garland goes out at 23:00 sharp while the lamps burn on. A jump over several boundaries paints once, at its destination. A paused clock stays idle.
 
-Fountains and boats that an entry names follow it through [calendar-gates.js](src/calendar-gates.js). `gates.of('fountains', id)` is `{on}`, one object for everything on that entry, or null when no entry names the thing and the summer preview decides. The clock updates the gates before it paints, and `gates.watch` calls back when one has changed. To make another kind follow the calendar, add its key to `FOLLOWERS` in [city-calendar.js](src/city-calendar.js) and to `BINDINGS` in [calendar.py](../harness/calendar.py).
+Fountains and boats that an entry names follow it through [calendar-gates.js](src/calendar-gates.js). `gates.of('fountains', id)` is `{on}`, one object for everything on that entry, or null when no entry names the thing and the summer preview decides. The clock updates the gates before it paints, and `gates.watch` calls back when one has changed. To make another kind follow the calendar, add its key to `FOLLOWERS` in [city-calendar.js](src/city-calendar.js) and to `BINDINGS` in [calendar.py](../harness/calendar.py), and tell `check_bindings` there where the scene has the things it names.
 
 Window light, facade light and advertising keep rules of their own.
 

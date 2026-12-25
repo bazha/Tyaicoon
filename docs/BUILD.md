@@ -739,7 +739,9 @@ An entry is one installation or activity. Only its `id` is required. Several ent
   - `fountains` takes the `id` of the [fountains file](#choose-the-builders-for-your-place).
   - `boats` takes the `hydroId` of a route: `water-route-<id>` for a drawn [water service](WATER.md#4-add-a-seasonal-passenger-route-when-supported), the `route_id` for a GTFS one.
 
-  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A fountain or boat that no entry names appears only in the summer preview, as before. In a [joined city](MUNICIPAL.md#decorations-and-calendars-of-the-districts) this does not work yet: there only the summer preview decides.
+  Water runs while its entry stands and, if the entry has `performs`, only during a show. The dry basin and the piers are always there. A boat that no entry names appears, and a fountain that no entry names runs, only in the summer preview, as before. For water on an entry the calendar decides there too. In a scene with a timetable the preview opens at 08:00, so a show from 09:00 has not begun: add `time=12:00` to the link to see it. In a [joined city](MUNICIPAL.md#decorations-and-calendars-of-the-districts) this does not work yet: there only the summer preview decides.
+
+  An entry is away on the days outside its `stands` rule. On the last day of the season, a show that runs past midnight ends at midnight.
 - **Sources.** A rule or an entry may have a `source`, as a decoration group does: `name` and, if known, `url`, `license`, `date` and `status`. It joins the credits of the scene once, also when several rules repeat it. In a joined city it travels in the [file of its district](SCENES.md#calendar-areas). The calendar in the scene keeps only the `status`, so that the game can tell hours somebody published from hours you guessed. Use the [usual four words](SCENES.md#district-features): `Observed`, `Derived`, `Estimated` or `Synthetic`. Without a source, `status` may stand alone.
 
 Fountains that run from May to September, 09:00 to 22:00, with `warm-months` a `stands` rule and `jets` a `performs` rule whose show has those `hours`:

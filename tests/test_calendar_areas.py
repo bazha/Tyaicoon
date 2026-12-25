@@ -332,6 +332,25 @@ class JoinedCity(unittest.TestCase):
         verify_manifest(self.bundle, self.rewrite(lambda area: area.pop("calendar")))
         verify_manifest(self.bundle, self.rewrite(lambda area: area.pop("sources")))
 
+    def test_water_that_districts_bind_does_not_stop_the_city(self):
+        root = self.temp / "wet"
+        root.mkdir()
+        city = study(root)
+        water = dict(id="water", stands="warm", fountains="all")
+        calendar = dict(CALENDAR, rules={**CALENDAR["rules"], "warm": {"kind": "stands", "from": "05-01", "to": "09-30"}},
+                        entries=[*CALENDAR["entries"], water])
+        for name in ("west", "east"):
+            profile = read(root / f"{name}.json")
+            basin = dict(id=f"{name}-basin", family="tiered_bowl", geometry=dict(type="Point", coordinates=[profile["bbox"][0] + 0.0006, 0.0005]))
+            write_json(root / f"{name}.json", dict(profile, fountains_file=f"{name}-fountains.json"))
+            write_json(root / f"{name}-fountains.json", dict(version=1, scenario_date="2026-06-21", fountains=[basin]))
+            write_json(root / f"{name}-calendar.json", calendar)
+        bundle = build(root, city) / "alder-tiles"
+        manifest = read(bundle / "scene.json")
+        self.assertNotIn("calendar", manifest)
+        self.assertEqual([area["calendar"]["entries"][-1] for _, area in read_calendar_areas(bundle, manifest)], [water, water])
+        verify(bundle)
+
     def test_one_district_has_an_area_too_and_none_leaves_no_key(self):
         atlas = read(self.atlas / "scene.json")
         single = self.export(dict(atlas, details=atlas["details"][1:]))

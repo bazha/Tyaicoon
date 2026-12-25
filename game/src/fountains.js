@@ -25,6 +25,9 @@ function boundsOf(points) {
   {minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity});
 }
 
+// The deck of a splash pad is wet while its water runs.
+const deckLook = wet => ({color: wet ? '#87938f' : '#adaea6', roughness: wet ? .35 : .82});
+
 function quadrilateralGrid(record, rows, columns, margin = .04) {
   const ring = record.rings?.[0]?.[0];
   if (!ring || ring.length !== 5) return null;
@@ -202,7 +205,7 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
   const cascade = properties.family === 'stepped_cascade' || properties.family === 'artificial_waterfall';
   const surveyGround = model.elevation(...center);
   const lipLevel = Math.max(...allPoints.map(p => model.elevation(...p))) - surveyGround + .83;
-  const basins = [];
+  const basins = [], decks = [];
   for (const rings of projected) {
     const shape = new THREE.Shape(rings[0].map(([x, z]) => new THREE.Vector2(x - center[0], -(z - center[1]))));
     shape.holes = rings.slice(1).map(ring => new THREE.Path(ring.map(([x, z]) => new THREE.Vector2(x - center[0], -(z - center[1])))));
@@ -223,7 +226,8 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
       root.add(mesh); pickable.push(mesh);
       return mesh;
     };
-    const deckMaterial = splashPad ? new THREE.MeshStandardMaterial({color: summer ? '#87938f' : '#adaea6', roughness: summer ? .35 : .82}) : innerMaterial;
+    const deckMaterial = splashPad ? new THREE.MeshStandardMaterial(deckLook(summer)) : innerMaterial;
+    if (splashPad) decks.push(deckMaterial);
     const bowl = makeLevel(baseY, deckMaterial);
     const water = splashPad ? null : makeLevel(baseY + .03, waterMaterial, summer);
     // A broad, low parapet makes a mapped pool read as a constructed fountain at normal camera height.
@@ -254,7 +258,7 @@ function makeBasin(feature, model, parent, pickable, summer, waterElevation, mat
     basins.push({bowl, water, root});
     flat.dispose();
   }
-  return {feature, root, center, bounds, rings: projected, basins, poolLevel: lipLevel-.09};
+  return {feature, root, center, bounds, rings: projected, basins, decks, poolLevel: lipLevel-.09};
 }
 
 // Render the city discovery fountain layer beside streamed tiles. Stone basins stay visible in every season;
@@ -421,10 +425,19 @@ export function installFountains(layer, model, scene, {summer = false, fixedFram
     }
     return updated;
   }
-  // Build the sites again whose water the calendar has started or stopped since.
+  // Start or stop the water of the sites whose calendar entry has changed since. A dry site has its water built and hidden, so
+  // nothing is measured or built again, however many sites change at once. Only a jet on open water does not exist while it is off.
   function follow() {
     for (const [index, record] of records.entries()) {
-      if (record.runs !== runs(record.feature)) records[index] = Object.assign(replaceSite(record), {stale: record.stale});
+      const on = runs(record.feature);
+      if (record.runs === on) continue;
+      if (record.waterJet) {
+        records[index] = Object.assign(replaceSite(record), {stale: record.stale});
+        continue;
+      }
+      record.runs = on;
+      for (const mesh of record.meshes) if (mesh.material === materials.pool || mesh.material === materials.spray) mesh.visible = on;
+      for (const deck of record.decks ?? []) deck.setValues(deckLook(on));
     }
   }
   return {group, pickable, tick, terrainChanged, follow};
