@@ -2,14 +2,15 @@
 // Strings of lights on ordinary homes and things in their windows and at their doors (harness/festive_homes.py). The build has decided what goes
 // where: one small file for each square kilometre, nine numbers a row. A square near the camera is one draw for its strings and one
 // for its windows and doors. A string is one flat strip that turns to the camera whatever its length, because the shader paints the bulbs. It
-// knows how wide a pixel is there, so far away they run together into a line of light instead of flickering. A little tree, a star
-// or an arch of candles is painted the same way on one rectangle in front of the pane, so it shows in a lit and in a dark window,
-// and so is a wreath on a door or a garland around its frame.
+// knows how wide a pixel is there, so far away they run together into a line of light instead of flickering. Icicles are
+// such strips too, but hang straight down. A little tree, a star or an arch of candles is painted the same way on one rectangle in
+// front of the pane, so it shows in a lit and in a dark window, and so is a wreath on a door or a garland around its frame.
 //
 // The squares do not belong to the tiles of the city, so a tile that reloads or gets coarser changes nothing on its homes.
 import * as THREE from 'three';
 
-// A point in centimetres, the way to the other end or corner, palette, gap between bulbs or number of the thing, a random number.
+// A point in centimetres, the way to the other end or corner, palette, a number, a random number. The number is the gap between the
+// bulbs of a string, the length of the longest icicle below zero, or that of a thing in a window or at a door.
 const COLUMNS = 9;
 const DAY_M = 400;           // by day a wire is too thin to see from farther away
 const THING_M = 340;         // from here a thing in a window is two or three pixels
@@ -28,8 +29,13 @@ const vertexShader = `
     along /= size;
     vec3 side = cross(along, normalize(eye - middle));
     side *= (side.y < 0. ? -1. : 1.) / max(length(side), .05);
-    float wide = max(.3, pixel * 2.2);
+    float wide = max(.3, pixel * 2.2), drop = -.01 * look.y;
     at = vec2(size * position.x, wide * position.y);
+    if (drop > 0.) {         // icicles hang straight down and turn to the camera only where they are smaller than a pixel
+      side = mix(vec3(0., 1., 0.), side, smoothstep(.3, 1., pixel / drop));
+      float glow = .06 + 1.5 * pixel;
+      at.y = mix(-drop - glow, glow, position.y * .5 + .5);
+    }
     vLook = look;
     vec4 view = modelViewMatrix * vec4(start + along * at.x + side * at.y, 1.);
     // A little toward the camera, so that the string stays in front of its wall from far away.
@@ -43,7 +49,29 @@ const fragmentShader = `
   varying float pixel, fade;
   vec3 tint(float i) { return colors[int(vLook.x) * 4 + int(mod(i, 4.))]; }
   float edge(float d) { return clamp(.5 - d / max(pixel, .004), 0., 1.); }
+  // The core and the halo of the nearest of the little bulbs in a row, d metres away. Where a pixel holds several, inside tells
+  // how much of their even light is there.
+  vec2 row(float d, float every, float inside) {
+    vec2 small = vec2(.016, .045), wide = max(small, pixel * vec2(.7, 1.1));
+    return mix(exp(-d * d / (wide * wide)) * small / wide, 1.77 * small / every * inside, smoothstep(.25, .6, pixel / every));
+  }
+  // Icicles of uneven length on a thin white cable, a bulb every 10 cm. Far away they are one soft band.
+  vec4 icicles(float drop) {
+    float i = floor(at.x / .15), beside = at.x - (i + .5) * .15, down = -at.y, blur = 1.5 * pixel;
+    float bulbs = max(1., floor(drop * (.3 + .7 * fract(sin((i + vLook.z) * 12.9898) * 43758.5453)) * 10. + .01)), end = .1 * bulbs;
+    float along = down - .1 * (clamp(floor(down * 10.), 0., bulbs - 1.) + .5), many = smoothstep(.25, .6, pixel / .15);
+    float band = smoothstep(-blur - .05, 0., down) * (1. - smoothstep(.3 * drop, drop + blur, down));
+    vec2 light = row(beside, .15, 1.) * row(along, .1, mix(edge(max(down - end, -down)), band, many));
+    float thin = min(1., .008 / pixel), drops = edge(max(down - end, -down)) * mix(edge(abs(beside) - .004) * thin, .05, many);
+    vec3 mean = .25 * (tint(0.) + tint(1.) + tint(2.) + tint(3.));
+    return vec4(mix(tint(i), mean, many) * dot(light, vec2(2., .6)), max(drops, edge(abs(down) - .006) * thin));
+  }
   void main() {
+    if (vLook.y < 0.) {
+      vec4 seen = icicles(-.01 * vLook.y);
+      gl_FragColor = vec4(vec3(.75) * mix(1., .1, lamps) * seen.a + min(seen.rgb, 1.) * power, seen.a) * fade;
+      return;
+    }
     float gap = vLook.y * .01, i = floor(at.x / gap), beside = at.x - (i + .5) * gap;
     // The light of one bulb: a pixel wider than the bulb spreads it.
     float core = max(.028, pixel * .7), halo = max(.12, pixel * 1.1), d = beside * beside + at.y * at.y;
@@ -196,7 +224,7 @@ export function createFestiveHomes({homes, parts = [], parent, project, read, un
   const layer = (names, order, far, shaders) => ({names, order, far, material: new THREE.ShaderMaterial({...shaders,
     defines: {COLORS: colors.length}, uniforms: {...uniforms, colors: {value: colors}, reach: {value: far}},
     transparent: true, depthWrite: false, toneMapped: false, premultipliedAlpha: true})});
-  const layers = [layer(['strings'], 5, reach, {vertexShader, fragmentShader, side: THREE.DoubleSide}),
+  const layers = [layer(['strings', 'icicles'], 5, reach, {vertexShader, fragmentShader, side: THREE.DoubleSide}),
     layer(['windows', 'doors'], 4, Math.min(reach, THING_M), {vertexShader: windowVertex, fragmentShader: windowFragment})];
   const half = homes.cell_m / 2 + 30;           // a home on the border reaches over it
   const cells = parts.map(({file, at: [lon, lat, y]}) => ({file, y, spot: project([lon, lat]), meshes: [], state: 'away', away: Infinity}));

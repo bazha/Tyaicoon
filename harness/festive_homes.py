@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Lights on ordinary homes: strings along the roof, things in the windows and at the door (docs/BUILD.md, Lights on homes).
+"""Lights on ordinary homes: strings along the roof, icicles under its eaves, things in the windows and at the door
+(docs/BUILD.md, Lights on homes).
 
 A neighbourhood says how common they are, what they are and in which colours. Which home has them is invented: it follows from a
 seed and the building's id and says nothing about the people who live there. The strings hang on the roof that the game draws for
@@ -37,10 +38,15 @@ WINDOWS = dict(share=0.4, things=dict(tree=3, star=5, candles=4))
 # twigs or a bare string of lights around the frame. A study without `doors` has none.
 DOOR_THINGS = {"wreath": 3, "garland": 4, "lights": 5}
 DOORS = dict(share=0.3, things=dict(wreath=4, garland=2, lights=2))
-PLACES = dict(windows=(WINDOWS, WINDOW_THINGS), doors=(DOORS, DOOR_THINGS))
-DEFAULTS = dict(share=0.4, things=dict(eaves=5, gable=3, outline=1), palettes=dict(warm=9, amber=3, cool=2, mixed=3), windows=None, doors=None)
+# Curtains of light under the eaves: the length of the longest icicle in metres, and the least room above the windows and the door.
+# There is one kind, so they have a share and no things. A study without `icicles` has none.
+ICICLES = dict(share=0.2)
+ICICLE_M, ICICLE_ROOM_M = (0.35, 0.8), 0.3
+PLACES = dict(windows=(WINDOWS, WINDOW_THINGS), doors=(DOORS, DOOR_THINGS), icicles=(ICICLES, ()))
+DEFAULTS = dict(share=0.4, things=dict(eaves=5, gable=3, outline=1), palettes=dict(warm=9, amber=3, cool=2, mixed=3), windows=None, doors=None, icicles=None)
 # How the game draws an ordinary wall: the width of a bay in metres (bayWidths), then the glass in 128ths of a bay and of a storey:
-# width, distance from the top, height (paintFacade). Where BALCONY is set, every third bay has a balcony or a box, and is left out.
+# width, distance from the top, height (paintFacade). Where BALCONY is set, every third bay has a balcony or a box, and is left
+# out. Its glass starts that many 128ths of a storey higher.
 PANES = {
     "plaster": (3.2, 54, 31.5, 65),
     "brick": (3.0, 54, 38.5, 51),
@@ -49,7 +55,7 @@ PANES = {
     "rendered": (3.4, 66, 37, 56),
     "shopfront": (4, 46, 33, 58),           # above the shop, which has no window of a home
 }
-BALCONY = {"panel", "rendered"}
+BALCONY = {"panel": 0, "rendered": 16}
 # The door of the game: the width of its frame, its top above the foot of the building and the shortest wall that gets one. Below
 # LOW_M it is a hatch. The pane of its leaf starts at 1 m and ends 0.32 m below the top.
 DOOR_M, DOOR_TOP_M, DOOR_WALL_M, LOW_M, WREATH_M = 1.65, 2.45, 4, 1.9, 0.55
@@ -238,19 +244,55 @@ class Town:
         return not any(i != index and (self.features[i]["properties"].get("height_m") or 0) > (a[1] + b[1]) / 2
                        for i in self.near_buildings.query(spot, predicate="within"))
 
+    def is_free(self, index, a, b, out, low):
+        """Whether nothing along the edge, such as the roof of an annex, reaches up to `low`. A neighbour at its very ends may."""
+        line = LineString([(p[0] + s * (q[0] - p[0]) + OFF_M * out[0], p[2] + s * (q[2] - p[2]) + OFF_M * out[1])
+                           for p, q, s in ((a, b, 0.05), (a, b, 0.95))])
+        return not any(i != index and (self.features[i]["properties"].get("height_m") or 0) > low
+                       for i in self.near_buildings.query(line, predicate="intersects"))
 
-def strings_of(town, index, things, roll):
-    """The strings of one home as (a, b): the first of its things that its roof has room for."""
+
+def edges_of(town, index):
+    """The edges of the roof of a home that are in the open (see roof_edges), by the thing that hangs there."""
     polygon, props = town.polygons[index], town.features[index]["properties"]
     if props["fabric"]["roof"] not in {*CROSS_SECTIONS, *ENVELOPES}:
-        return []                           # a flat roof has no eaves, and a dome has no edges
+        return dict.fromkeys(THINGS, ())    # a flat roof has no eaves, and a dome has no edges
     edges = [e for e in roof_edges(polygon, props["height_m"], props["fabric"]["roof"]) if town.in_the_open(index, *e[:3])]
     street = town.to_street(polygon)
     front = [e for e in edges if not street or e[2][0] * street[0] + e[2][1] * street[1] > 0.45]
-    choices = dict(eaves=[e for e in front if e[3]], gable=[e for e in front if not e[3]], outline=edges)
+    return dict(eaves=[e for e in front if e[3]], gable=[e for e in front if not e[3]], outline=edges)
+
+
+def hung(a, b, out, foot):
+    """The ends of what hangs in front of an edge of the roof."""
+    return [(p[0] + OFF_M * out[0], foot + p[1] - 0.02, p[2] + OFF_M * out[1]) for p in (a, b)]
+
+
+def strings_of(town, index, things, roll):
+    """The strings of one home as (a, b): the first of its things that its roof has room for."""
+    choices, foot = edges_of(town, index), town.foot(town.polygons[index])
     chosen = next((choices[thing] for thing in ranking(things, roll) if choices[thing]), ())
-    foot = town.foot(polygon)
-    return [[(p[0] + OFF_M * out[0], foot + p[1] - 0.02, p[2] + OFF_M * out[1]) for p in (a, b)] for a, b, out, _ in chosen]
+    return [hung(a, b, out, foot) for a, b, out, _ in chosen]
+
+
+def icicles_of(town, index, roll):
+    """(a, b, length of the longest icicle) along the level eaves on the street side of a home. They end above its door and the
+    glass of its highest windows, so a wall that panes() cannot read has none, and neither has a low eave right above a door."""
+    polygon, props = town.polygons[index], town.features[index]["properties"]
+    fabric = props["fabric"]
+    if fabric.get("family") not in PANES or fabric.get("apartment_entrances"):
+        return
+    taller = 1 + BALCONY.get(fabric["family"], 0) / PANES[fabric["family"]][3]
+    glass = [a[1] + taller * high for a, _, high, _ in panes(polygon, props)]
+    if fabric["family"] == "shopfront" and not glass:
+        return                              # nothing but a shop, with its window up to the eave
+    free, foot = max(*glass, 0, min(wall_top(polygon, props), DOOR_TOP_M)), town.foot(polygon)
+    for a, b, out, _ in edges_of(town, index)["eaves"]:
+        if abs(a[1] - b[1]) > 0.01:
+            continue                        # the top of a round gable is nearly level
+        long = min(ICICLE_M[0] + (ICICLE_M[1] - ICICLE_M[0]) * roll("length of the icicles"), a[1] - 0.02 - free)
+        if long >= ICICLE_ROOM_M and town.is_free(index, a, b, out, a[1] - long):
+            yield *hung(a, b, out, foot), long
 
 
 def things_of(town, index, things, roll):
@@ -301,7 +343,7 @@ def compile_homes(spec, scene, name):
     without = set(spec.get("without", ()))
     if missing := sorted(without - {f["id"] for f in scene["buildings"]["features"]}):
         raise ValueError(f"No building has the id {', '.join(missing)}, left out in {where}. Did the map change it?")
-    cells, lit = defaultdict(lambda: ([], [], [])), 0
+    cells, lit = defaultdict(lambda: ([], [], [], [])), 0
     for index, feature in enumerate(town.features):
         if feature["id"] in without or not town.is_home(index):
             continue
@@ -309,7 +351,7 @@ def compile_homes(spec, scene, name):
         spot = polygon.representative_point()
         rules = next((rules for zone, rules in zones if zone.covers(spot)), base)
         roll = lambda question: dice(seed, feature["id"], question)  # noqa: B023, E731  used within this turn only
-        palette, strings, things, doors = list(PALETTES).index(ranking(rules["palettes"], roll)[0]), [], [], []
+        palette, strings, things, doors, icicles = list(PALETTES).index(ranking(rules["palettes"], roll)[0]), [], [], [], []
         if roll("lights") < rules["share"]:
             look = [palette, (22, 34, 50)[int(3 * roll("gap"))], int(256 * roll("phase"))]
             strings = [(a, b, 0, look) for a, b in strings_of(town, index, rules["things"], roll)]
@@ -318,16 +360,18 @@ def compile_homes(spec, scene, name):
                       for k, (a, b, high, thing) in enumerate(things_of(town, index, rules["windows"]["things"], roll))]
         if rules["doors"] and roll("doors") < rules["doors"]["share"]:
             doors = [(a, b, high, [palette, thing, int(256 * roll("door"))]) for a, b, high, thing in ornament_of(town, index, rules["doors"]["things"], roll)]
-        for rows, more in zip(cells[round(spot.x / CELL_M), round(spot.y / CELL_M)], (strings, things, doors)):
+        if rules["icicles"] and roll("icicles") < rules["icicles"]["share"]:
+            icicles = [(a, b, 0, [palette, -round(100 * long), int(256 * roll(f"icicles {k}"))]) for k, (a, b, long) in enumerate(icicles_of(town, index, roll))]
+        for rows, more in zip(cells[round(spot.x / CELL_M), round(spot.y / CELL_M)], (strings, things, doors, icicles)):
             rows += more
-        lit += bool(strings or things or doors)
+        lit += bool(strings or things or doors or icicles)
     files = []
     for (east, south), layers in sorted(cells.items()):
         if not any(layers):
             continue
         x0, z0 = east * CELL_M, south * CELL_M      # the first cell is around the middle of the scene
         content = dict(version=1)
-        for name, rows in zip(("strings", "windows", "doors"), layers):
+        for name, rows in zip(("strings", "windows", "doors", "icicles"), layers):
             flat = []
             for a, b, high, look in rows:
                 start, end = ([round(100 * v) for v in (p[0] - x0, p[1], p[2] - z0)] for p in (a, (b[0], b[1] + high, b[2])))
