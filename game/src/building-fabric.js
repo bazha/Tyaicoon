@@ -82,6 +82,22 @@ function broadRoof(rings) {
   return area > 3 * perimeter;
 }
 
+// The outer wall nearest to `fabric.door`, the place [east, north] in metres from the middle of the bounding box where the build puts
+// the door so that it faces a road (harness/front_doors.py). It has to be long enough for a door.
+function doorWall(spans, ring, door) {
+  const {min, max} = new THREE.Box2().setFromPoints(ring), spot = min.clone().add(max).multiplyScalar(.5).add(new THREE.Vector2(...door));
+  const line = new THREE.Line3(), point = new THREE.Vector3(spot.x, spot.y, 0), near = new THREE.Vector3();
+  let best, least = Infinity;
+  for (const span of spans) {
+    if (!span[3] || !(span[2] > 4)) continue;
+    line.start.set(span[0].x, span[0].y, 0);
+    line.end.set(span[1].x, span[1].y, 0);
+    const away = line.closestPointToPoint(point, true, near).distanceTo(point);
+    if (away < least) [best, least] = [span, away];
+  }
+  return best;
+}
+
 // Appends one footprint's walls and roof to shared output arrays and returns the vertex ranges it
 // wrote: walls are [start, wallEnd), the roof and its fittings [wallEnd, end). Normals are not written;
 // the geometry is non-indexed, so computeVertexNormals gives face normals, except on irregular hip
@@ -228,10 +244,11 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
       quad(innerA,innerB,eave-cap,eave-cap,eave,eave,parapetFace);
     }
   }
-  // The generic panel balconies and the single-door fallback use the longest wall.
+  // The generic panel balconies use the longest wall, and so does the single door when the build names no other.
   // Of walls that are equally long within a centimetre it is the first one. Rounding must not choose, because the build puts
   // decorations on the same door (harness/festive_homes.py).
-  const entrance = spans.reduce((best, span) => span[3] && !(span[2] <= best?.[2] + .01) ? span : best, undefined);
+  const widest = spans.reduce((best, span) => span[3] && !(span[2] <= best?.[2] + .01) ? span : best, undefined);
+  const entrance = fabric.door && !roofGrid ? doorWall(spans, rings[0], fabric.door) ?? widest : widest;
   if (panels) panels.fittings(quad, elevation, spans, walkEndAt);
   else if (apartments) apartments.fittings(walkEndAt);
   else if (!roofGrid && entrance && entrance[2] > 4 && !['canopy', 'service'].includes(family)) {
@@ -266,8 +283,8 @@ export function appendOrdinaryBuilding(feature, shape, base, elevation, out = {p
     door(1.32, threshold, head - 0.14, 0.065, '#504e46');
     door(0.94, base + 1.0, head - 0.32, 0.075, '#697e7c');
   }
-  if (!roofGrid && family === 'panel' && entrance && levels > 1 && 0.85 >= dropBelow) {
-    const longest = entrance[2];
+  if (!roofGrid && family === 'panel' && widest && levels > 1 && 0.85 >= dropBelow) {
+    const longest = widest[2];
     const slab = new THREE.Color('#a69f93'), parapet = new THREE.Color('#c4bcb0');
     for (const [a, b, length, exterior] of spans) {
       if (!exterior || length < Math.max(16, 0.7 * longest)) continue;

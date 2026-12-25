@@ -16,6 +16,7 @@ from shapely.geometry import LineString, Point, Polygon
 
 from .city_roofs import CROSS_SECTIONS, ENVELOPES, Frame, rise_for, roof_mesh
 from .decorations import fields, number, points
+from .front_doors import SAME_M, door_wall, walls_of
 from .geo import LocalFrame
 from .scene_tiles import elevation
 
@@ -56,10 +57,9 @@ PANES = {
     "shopfront": (4, 46, 33, 58),           # above the shop, which has no window of a home
 }
 BALCONY = {"panel": 0, "rendered": 16}
-# The door of the game: the width of its frame, its top above the foot of the building and the shortest wall that gets one. Below
+# The door of the game: the width of its frame, and its top above the foot of the building. Below
 # LOW_M it is a hatch. The pane of its leaf starts at 1 m and ends 0.32 m below the top.
-DOOR_M, DOOR_TOP_M, DOOR_WALL_M, LOW_M, WREATH_M = 1.65, 2.45, 4, 1.9, 0.55
-SAME_M = 0.01                # walls closer in length than this are equally long, and the first one gets the door
+DOOR_M, DOOR_TOP_M, LOW_M, WREATH_M = 1.65, 2.45, 1.9, 0.55
 
 
 def dice(seed, target, question):
@@ -118,12 +118,10 @@ def door_of(polygon, props, foot, ground):
     fabric = props["fabric"]
     if fabric.get("family") not in PANES or fabric["family"] == "shopfront" or fabric.get("apartment_entrances"):
         return None
-    ring, length = list(polygon.exterior.coords), -1
-    for p, q in zip(ring, ring[1:]):
-        if math.dist(p, q) > length + SAME_M:
-            a, b, length = p, q, math.dist(p, q)
-    if length <= DOOR_WALL_M:
+    ring = list(polygon.exterior.coords)
+    if (wall := door_wall(ring, fabric.get("door"))) is None:
         return None
+    a, b, length = walls_of(ring)[wall]
     bays = max(1, math.floor(length / PANES[fabric["family"]][0] + 0.5))
     middle, along = (bays // 2 + 0.5) / bays, ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
     x, z = (p + middle * (q - p) for p, q in zip(a, b))
@@ -148,9 +146,9 @@ def panes(polygon, props):
         ground = max(storey, min(storey * 1.25, 4.2, top_m - sill - 2.7 * (levels - 1)))
         storey = (top_m - sill - ground) / (levels - 1)
     ring = list(polygon.exterior.coords)
-    walls = [(a, b, math.dist(a, b)) for a, b in zip(ring, ring[1:])]
-    longest, turn = max(length for *_, length in walls), 1 if polygon.exterior.is_ccw else -1
-    for a, b, length in walls:
+    walls, front, turn = walls_of(ring), fabric.get("door"), 1 if polygon.exterior.is_ccw else -1
+    longest, door = max(length for *_, length in walls), door_wall(ring, front)
+    for k, (a, b, length) in enumerate(walls):
         if length < 1.4:
             continue
         bays = max(1, math.floor(length / bay_m + 0.5))
@@ -158,8 +156,9 @@ def panes(polygon, props):
         for floor in range(shop, int(levels)):
             low = sill + ground + storey * (floor - (top + high) / 128)
             for bay in range(bays):
-                # The door is on the longest wall. All that are about as long are left free.
-                if (family in BALCONY and bay % 3 == 2) or (low < DOOR_TOP_M and length > longest - 0.02 and (shop or bay == bays // 2)):
+                # Without a place of its own the door is on the longest wall. All that are about as long are left free.
+                if (family in BALCONY and bay % 3 == 2) or (low < DOOR_TOP_M and (shop or bay == bays // 2)
+                                                            and (k == door if front else length > longest - 2 * SAME_M)):
                     continue
                 ends = [(bay + 0.5 + side * wide / 256) * length / bays for side in (turn, -turn)]
                 left, right = ((a[0] + along[0] * s, low, a[1] + along[1] * s) for s in ends)
@@ -174,6 +173,13 @@ class Town:
         self.frame = LocalFrame([(west + east) / 2, (south + north) / 2])
         self.features = [f for f in scene["buildings"]["features"] if f["geometry"]["type"] == "Polygon"]
         self.polygons = [Polygon(*self._rings(f["geometry"]["coordinates"])) for f in self.features]
+        # A door that the build has turned to a road shows the street side of the home (front_doors.py).
+        self.fronts = {}
+        for feature, polygon in zip(self.features, self.polygons):
+            if door := (feature["properties"].get("fabric") or {}).get("door"):
+                ring, turn = list(polygon.exterior.coords), 1 if polygon.exterior.is_ccw else -1
+                a, b, length = walls_of(ring)[door_wall(ring, door)]
+                self.fronts[polygon] = turn * (b[1] - a[1]) / length, turn * (a[0] - b[0]) / length
         self.modelled = {model["target"] for model in scene.get("architecture") or ()}
         self.roads = [LineString(self._rings([f["geometry"]["coordinates"]])[0]) for f in scene["geography"]["features"]
                       if f["properties"].get("kind") == "road" and (f.get("geometry") or {}).get("type") == "LineString"]
@@ -229,6 +235,8 @@ class Town:
 
     def to_street(self, polygon):
         """The unit vector to the nearest road, or None."""
+        if polygon in self.fronts:
+            return self.fronts[polygon]
         middle = polygon.centroid
         nearest = self.near_roads.query_nearest(middle, max_distance=STREET_M, all_matches=False)
         if not len(nearest):
