@@ -124,6 +124,7 @@ export function limitTransitAdvances(records) {
     // Subsequent ticks never rewind an already shown vehicle.
     if(r.recover){
       const clear=m=>{
+        if(r.offTracks && !r.offTracks(m))return false;
         const parts=r.footprints(m);
         for(const n of neighbours)for(const a of parts)for(const b of initialOf(n)[0])
           if(bodyOverlap(a,b,0)>.001)return false;

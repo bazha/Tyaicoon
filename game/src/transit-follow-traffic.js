@@ -9,14 +9,16 @@ import {terminalWindows} from './traffic-stands.js';
 import {pointAlong} from './transit-service.js';
 import {privateBody,collisionIndex,bodyOverlap} from './traffic-collisions.js';
 import {laneSequenceState} from './transit-lane-path-v2.js';
-import {transitFootprints} from './transit-footprints.js';
+import {transitFootprints,transitStaticFootprints} from './transit-footprints.js';
 import {sampleLane} from './traffic-network.js';
 import {laneOccupancy} from './traffic-transit-occupancy.js';
-import {busCrossings,busTrackHold} from './traffic-tracks.js';
+import {busCrossings,busOffTracks,busTrackHold} from './traffic-tracks.js';
 
 // The follow index is made here when `follow` (options for createTransitFollow) is given, so that inside the bubble a
 // car stopped ahead on the vehicle's lane is its leader too, under a separate queue budget (buses do not sail through
 // queues at red signals; their lateness stays bounded).
+const NEAR_M = 200;  // a tram further from a bus than this does not reach the tracks before it in time to matter
+
 export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres = 4, carsLead = true, carBudget = 240, laneSequences = null} = {}) {
   let states = new Map(), sampleTime = null, carsOf = () => [], field, fieldTime;
   const stands = laneSequences && index.follow
@@ -32,36 +34,67 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
     }
     fieldTime = t;
   }
-  // Tram tracks before a bus (traffic-tracks.js). The other transit is where it was drawn last, so a seek, which
-  // replays without it, does not wait here.
+  // Tram tracks before a bus (traffic-tracks.js). Near the camera the other transit is where it was drawn last. During a
+  // seek and away from the camera nothing is drawn, and it is where the follower has it: `ticked` (transit-follow.js).
   const crossings = new Map();
   let around = null;
-  if (index.follow) index.follow.options.trackHold = (e, metre, t) => {
-    const tracks = net.tracks, own = states.get(e.trip[0]);
-    if (!tracks || tracks.trams.has(e.trip[0]) || !own?.footprints.length || Math.abs(t - sampleTime) > 2) return null;
-    const shape = String(index.data.patterns[e.trip[4]].shape), path = laneSequences?.pathFor(shape, e.shape);
-    const at = path?.xyAt ?? (m => pointAlong(e.shape, m, index.follow.options.side));
+  // The way of a bus over its route and the tracks across it, null for a tram.
+  function roadOf(trip) {
+    const tracks = net.tracks;
+    if (!tracks || tracks.trams.has(trip[0])) return null;
+    const shape = String(index.data.patterns[trip[4]].shape), line = index.data.shapes[shape];
     if (crossings.tracks !== tracks) { crossings.clear(); crossings.tracks = tracks; }
-    if (!crossings.has(shape)) crossings.set(shape, busCrossings(tracks, net.project, {at, length: e.shape.at(-1)[2], level: m => {
-      const lane = path?.pathAt(m).lane;
-      return !lane || !(lane.bridge || lane.tunnel || lane.layer);
-    }}));
+    if (!crossings.has(shape)) {
+      const path = laneSequences?.pathFor(shape, line), at = path?.xyAt ?? (m => pointAlong(line, m, index.follow.options.side));
+      crossings.set(shape, {at, across: busCrossings(tracks, net.project, {at, length: line.at(-1)[2], level: m => {
+        const lane = path?.pathAt(m).lane;
+        return !lane || !(lane.bridge || lane.tunnel || lane.layer);
+      }})});
+    }
+    return crossings.get(shape);
+  }
+  function drawn() {
     if (around?.states !== states) {
       around = {states, bodies: collisionIndex(), trams: []};
       for (const s of states.values()) {
         for (const body of s.footprints) around.bodies.add(body);
-        if (s.footprints.length && tracks.trams.has(s.trip[0])) around.trams.push({shape: String(index.data.patterns[s.trip[4]].shape),
+        if (s.footprints.length && net.tracks.trams.has(s.trip[0])) around.trams.push({shape: String(index.data.patterns[s.trip[4]].shape),
           metre: s.st.meter, length: s.spec.length ?? 30, speed: s.st.speed ?? 0, held: (s.st.lagMetres ?? 0) > 1});
       }
     }
-    readCars(t);
-    return busTrackHold({metre, length: e.length, speed: own.st.speed ?? 0, goal: e.metre}, {
-      crossings: crossings.get(shape), trams: around.trams, gap: index.follow.options.gap,
+    return around;
+  }
+  // The other transit near this vehicle at the last tick of the follower.
+  function followed(ticked, own) {
+    if (around?.ticked !== ticked) around = {ticked, bodies: new Map()};
+    const {bodies} = around, near = ticked.entries.filter(e => e !== own && Math.hypot(e.pos.x - own.pos.x, e.pos.z - own.pos.z) < NEAR_M);
+    return {
+      trams: near.filter(e => e.kind === 'move' && net.tracks.trams.has(e.trip[0])).map(e => ({
+        shape: String(index.data.patterns[e.trip[4]].shape), metre: e.metre, length: e.length, speed: ticked.speed(e), held: e.target - e.metre > 1})),
+      bodies: {nearby: () => near.flatMap(e => {
+        if (!bodies.has(e)) bodies.set(e, transitStaticFootprints(ticked.pose(e), index.body(e.trip) ?? {length: e.length}, net.project)
+          .map(b => ({...b, speed: ticked.speed(e)})));
+        return bodies.get(e);
+      })},
+    };
+  }
+  if (index.follow) index.follow.options.trackStart = e => {
+    const road = roadOf(e.trip);
+    return road ? busOffTracks(e.metre, e.length, road.across) : e.metre;
+  };
+  if (index.follow) index.follow.options.trackHold = (e, metre, t, ticked) => {
+    const road = roadOf(e.trip);
+    if (!road || !road.across(metre - 2 * e.length, e.metre + 4 * e.length + 12).length) return null;
+    const own = states.get(e.trip[0]), seen = own?.footprints.length && Math.abs(t - sampleTime) <= 2;
+    const other = seen ? drawn() : followed(ticked, ticked.was(e.trip));
+    if (seen) readCars(t);
+    return busTrackHold({metre, length: e.length, speed: seen ? own.st.speed ?? 0 : ticked.speed(ticked.was(e.trip)), goal: e.metre}, {
+      crossings: road.across, trams: other.trams, gap: index.follow.options.gap,
       poseAt(m, length) {
-        const xy = at(Math.min(m, e.shape.at(-1)[2])), [x, z] = net.project(xy);
+        const xy = road.at(Math.min(m, e.shape.at(-1)[2])), [x, z] = net.project(xy);
         return {x, z, dx: Math.cos(xy[2]), dz: -Math.sin(xy[2]), length, width: 2.2};
       },
-      obstacles: box => [...field.nearby(box), ...[...around.bodies.nearby(box)].filter(b => b.id !== e.trip[0])],
+      obstacles: box => [...(seen ? field.nearby(box) : []), ...[...other.bodies.nearby(box)].filter(b => b.id !== e.trip[0])],
     });
   };
   if (carsLead && index.follow) index.follow.options.carBudget = carBudget;

@@ -370,7 +370,7 @@ export function createTransitFollow(index, options = {}) {
   // Follow the unused part of the incoming path before joining the
   // departure. Only the gap between path endpoints is a straight estimate.
   const entryPath=e=>e.kind==='move'||e.entering ?
-    o.laneSequences.pathFor(String(data.patterns[e.trip[4]].shape),e.shape) : null;
+    o.laneSequences?.pathFor(String(data.patterns[e.trip[4]].shape),e.shape) : null;
   function lanePose(e,m=e.metre) {
     const path=entryPath(e);
     return path?.xyAt(m) ?? pointAlong(e.shape,m,lateralAt(e,m));
@@ -563,6 +563,8 @@ export function createTransitFollow(index, options = {}) {
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
+      // A seek starts from the timetable, which knows nothing of the tracks a bus must not stand on.
+      if (o.trackStart && !previousShown.size) e.metre = Math.min(e.metre, Math.max(firstMetre(trip), o.trackStart(e)));
       entries.push(e);
       if(approaching.has(trip[0]))approaching.set(trip[0],e);
     }
@@ -900,11 +902,17 @@ export function createTransitFollow(index, options = {}) {
       }
     }
     // A bus stays in front of tram tracks until it can cross them (traffic-tracks.js), as long as a queue may hold it.
+    const ticked = {entries: [...previousShown.values()], was: trip => previousShown.get(trip[0]),
+      speed: e => e?.step ?? 0,
+      pose(e) {
+        const path = e.transfer ? null : entryPath(e);
+        return {trip: e.trip, shape: e.shape, meter: e.metre, xy: e.transfer?.xy ?? lanePose(e), offset: lateralAt(e, e.metre), xyAt: path?.xyAt};
+      }};
     if (o.trackHold) for (const e of entries) {
       if (performance.now() > deadline) yield;
       const was = actual.get(e.trip[0]);
       if (e.kind !== 'move' || !was || e.metre <= was.metre) continue;
-      const stop = o.trackHold(e, was.metre, t);
+      const stop = o.trackHold(e, was.metre, t, ticked);
       if (stop == null || stop >= e.metre) continue;
       const metre = Math.max(stop, was.metre, index.state(e.trip, t - o.carBudget)?.meter ?? -Infinity);
       if (metre < e.metre) { e.metre = metre; stats.trackHolds++; }
@@ -1088,6 +1096,8 @@ export function createTransitFollow(index, options = {}) {
           standing:prior?.step<.05,
           minimum:recover==='start'?
             Math.max(firstMetre(e.trip),index.state(e.trip,t-o.carBudget)?.meter??0,e.metre-3*o.maxStep):from,
+          // Pushed back behind another vehicle it must not stand on tram tracks either.
+          offTracks:recover==='start' && o.trackStart ? m=>o.trackStart({...e,metre:m})===m : null,
           position:m=>{const xy=at(m),[x,z]=xz(xy[0],xy[1]);return {x,z};},
           footprints:m=>{
             const xy=at(m);
