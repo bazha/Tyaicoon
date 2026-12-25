@@ -143,12 +143,13 @@ def hang(a, b, sag_m, every_m):
     ]
 
 
-def drawn_ground(scene):
+def drawn_ground(scene, datum=None):
     """The height at which the game draws the ground of a district, above its own datum: the lattice of its terrain and the
-    finer patch some have on it. Flat without a terrain."""
+    finer patch some have on it. Flat without a terrain. A tile of a city has the same two, and `datum` is that of the city."""
     terrain = scene.get("terrain") or {}
     heights = terrain.get("elevations") or []
-    datum = next((z for z in heights if z is not None and math.isfinite(z)), 0)
+    if datum is None:
+        datum = next((z for z in heights if z is not None and math.isfinite(z)), 0)
     if not heights:
         return lambda lon, lat: 0
     detail = scene.get("terrain_detail_height")
@@ -159,12 +160,13 @@ def drawn_ground(scene):
     return lambda lon, lat: elevation(terrain, datum, lon, lat) + refined(lon, lat) - plain(lon, lat)
 
 
-def ground_of(scene):
-    """The height in the scene of a place in its area: the ground as drawn, or the paving of a square on it."""
+def ground_of(scene, drawn=None):
+    """The height in the scene of a place in its area: the ground as drawn, or the paving of a square on it. `drawn` gives the
+    ground where it is not that of the scene."""
     from shapely.geometry import Point, shape
 
     west, south, east, north = scene["bbox"]
-    drawn = drawn_ground(scene)
+    drawn = drawn or drawn_ground(scene)
     squares = [shape(f["geometry"]) for f in scene["geography"]["features"] if f["properties"].get("kind") == "plaza" and f.get("geometry")]
 
     def ground(at, where):
@@ -214,12 +216,12 @@ def compile_group(group, ground, where):
     return {"version": 1, "models": models, "sites": sites}
 
 
-def compile_decorations(document, scene):
+def compile_decorations(document, scene, drawn=None):
     """[(manifest entry without its file, content of the file, source or None)], in the order of the study."""
     fields(document, "The decorations file", ("version", "groups"))
     if document["version"] != 1:
         raise ValueError("Unknown version of the decorations file")
-    ground = ground_of(scene)
+    ground = ground_of(scene, drawn)
     out, seen = [], set()
     for group in document["groups"]:
         where = f"Decoration group {group.get('id')!r}" if isinstance(group, dict) else "A decoration group"
@@ -232,11 +234,11 @@ def compile_decorations(document, scene):
     return out
 
 
-def decorate(context, scene, directory):
-    """Write the files of the groups and name them in the scene, with their days and their sources."""
+def decorate(context, scene, directory, drawn=None):
+    """Write the files of the groups and name them in the scene, with their days and their sources. `drawn`: see ground_of."""
     document = json.loads(context.reference(context.config["decorations_file"]).read_text(encoding="utf-8"))
     rows = []
-    for (entry, content, source), group in zip(compile_decorations(document, scene), document["groups"]):
+    for (entry, content, source), group in zip(compile_decorations(document, scene, drawn), document["groups"]):
         if "homes" in group:
             from .festive_homes import compile_homes
 

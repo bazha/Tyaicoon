@@ -124,6 +124,8 @@ IDs are local to the area, so two districts can both have a `fair`. The full nam
 
 The files of the groups are named only inside the area files. `deploy.scene_assets.calendar_area_files(folder, manifest)` checks all of them and returns their names. `./city verify`, `./city package` and `deploy/pack_scene.py` use it, so a missing or altered file stops each of them.
 
+Two commands write the areas in this same form: the full tile export, and [`calendar-areas`](DEPLOY.md#change-the-season-of-a-released-city) for a city that is already built. The digest that ties a facts bundle to its scene leaves the areas out, so a new season does not make the facts stale.
+
 ## Airfield network
 
 `airfield_network` is the one place a planner of aircraft on the ground reads: where the runways end, which taxiways join them, where each stand is and which way its nose points, where an aircraft holds short and where it leaves the runway. The `airfield-network` stage ([airfield_network.py](../harness/airfield_network.py)) writes it from the mapped centre lines; routing over it is `Network` in the same module and `createAirfieldNetwork` in [airfield-network.js](../game/src/airfield-network.js), two implementations of one set of rules checked against shared vectors ([airfield-network-vectors.json](../tests/fixtures/airfield-network-vectors.json)). It sits in `scene.json` (the manifest of a tiled scene, always loaded) and never in a tile. An area without an `airfield` block has no such key and builds byte for byte as before. `airfield.network: false` turns it off; `airfield.id`, `airfield.hold_distance_m` and `airfield.synthetic_holds` are the other keys (see [BUILD.md](BUILD.md#airfield-network)).
