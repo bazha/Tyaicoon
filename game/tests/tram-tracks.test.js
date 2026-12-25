@@ -306,3 +306,28 @@ test('a tram looks for cars along its rails, not straight on past a bend', () =>
   assert.equal(held(car('west', 297)), true, 'on the rails in front of it');
   assert.equal(held(car('east', 8.6)), false, 'on the road straight on, right behind the bend');
 });
+
+test('a car behind the tracks does not stand in the way of those that come into the junction', () => {
+  // The tracks cross the street 8 m before a junction where another street joins it. A car fits in between, but there
+  // the others could not turn past it.
+  const roads = {...network, lanes: [...network.lanes, {...lane('south', 4, 2, [0, 300], [0, 0]), way: 2}],
+    movements: [...network.movements, {from: 'south', to: 'east', turn: 'right'}]};
+  const sim = createTrafficState(roads, {weekly: Array.from({length: 7}, () => Array(24).fill(.9))}, date, null, null,
+    {limits: {carBubble: true, transitFollow: true, carBubbleRadiusM: 360}});
+  sim.attachService(service('tram', -8), models);
+  sim.setBubble(xy(0, 0));
+  const {drivers, net} = sim, west = net.lanes.get('west'), [span] = net.tracks.lanes.get(west), last = new Map(), passed = new Set();
+  let stood = 0;
+  drivers.seekTo(START);
+  for (let t = .5; t <= 600; t += .5) {
+    drivers.stepToward(START + t, Infinity);
+    for (const car of sim.carsAt(drivers.tick)) {
+      const before = last.get(car.id);
+      if (car.lane === 'west' && before === car.m && car.m > (span.from + span.to) / 2) stood++;
+      if (car.lane === 'east') passed.add(car.id);
+      last.set(car.id, car.m);
+    }
+  }
+  assert.equal(stood, 0);
+  assert.ok(passed.size > 60, `cars get through (${passed.size})`);
+});
