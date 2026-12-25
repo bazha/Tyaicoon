@@ -89,15 +89,16 @@ test('by day, from high above and on a phone only what can be seen is loaded', a
   assert.deepEqual([drawn(), decorations.stats()[0].lit], [[0], false]);
 });
 
-test('things in windows are a draw of their own close by, also in a file without strings', async () => {
-  const windows = [100, 90, 0, 60, 80, 0, 0, 1, 7], file = {version: 1, windows};
-  const {asked, decorations, go, drawn, parent} = town({answer: (name, answer) => name.includes('near') ? {ok: true, json: async () => ({...rows, windows})}
+test('things in windows and at doors are one draw close by, also in a file without strings', async () => {
+  const windows = [100, 90, 0, 60, 80, 0, 0, 1, 7], doors = [300, 0, 0, 165, 245, 0, 0, 4, 7], file = {version: 1, doors};
+  const {asked, decorations, go, drawn, parent} = town({answer: (name, answer) => name.includes('near') ? {ok: true, json: async () => ({...rows, windows, doors})}
     : name.includes('far') ? {ok: true, json: async () => file} : answer(name)});
   decorations.setLamps(1);
   await decorations.setDate('2026-12-24');
   await go(0);
   assert.deepEqual(drawn(), [2]);
-  const {boundingSphere: sphere} = parent.children[0].children[1].geometry;
+  const {boundingSphere: sphere, instanceCount} = parent.children[0].children[1].geometry;
+  assert.equal(instanceCount, 2);
   assert.ok(sphere.containsPoint(new THREE.Vector3(1, .9, 0)) && sphere.containsPoint(new THREE.Vector3(1.6, 1.7, 0)));
   await go(1000);
   assert.deepEqual(drawn(), [1]);
@@ -254,6 +255,27 @@ test('the windows taken by the build are glass on the walls the game draws, and 
       const x = (uv.x % 1) * 384, down = 128 - (uv.y % 1) * 128;
       assert.ok(glass.some(([l, top, w, h]) => x > l - .5 && x < l + w + .5 && down > top - .5 && down < top + h + .5), `${x}, ${down} is not glass in ${where}`);
       assert.ok(others.every(({triangle: other}) => other.closestPointToPoint(p, near).distanceTo(p) > .1), `something in front of ${where}`);
+    }
+  }
+});
+
+// And for the doors: the frame the game draws is where the build puts an ornament, on level ground and on a slope, and on the
+// first of two walls that are equally long.
+test('the doors taken by the build are those the game draws', () => {
+  const frame = new THREE.Color('#c6bbab');
+  for (const {properties, rings, slope, door} of JSON.parse(readFileSync(new URL('./fixtures/festive-doors.json', import.meta.url)))) {
+    const ground = (x, z) => slope[0] * x + slope[1] * z, base = Math.max(...rings[0].map(p => ground(...p)));
+    const out = {positions: [], uvs: [], colors: []}, where = JSON.stringify(properties);
+    const {wallEnd, end} = appendOrdinaryBuilding({id: 'x', properties}, footprintShape(rings.map(ring => [...ring, ring[0]]), p => p), base, ground, out);
+    const drawn = [];
+    for (let i = wallEnd; i < end; i++) {
+      if (new THREE.Color().fromArray(out.colors, 3 * i).equals(frame)) drawn.push(new THREE.Vector3().fromArray(out.positions, 3 * i));
+    }
+    assert.equal(drawn.length, 6, where);
+    const [x0, y0, z0, x1, y1, z1, high] = door, outward = new THREE.Vector3(z0 - z1, 0, x1 - x0).setLength(.055);
+    for (const corner of [[x0, y0, z0], [x1, y1, z1], [x0, y0 + high, z0], [x1, y1 + high, z1]]) {
+      const p = new THREE.Vector3(...corner).add(outward);
+      assert.ok(Math.min(...drawn.map(v => v.distanceTo(p))) < .003, `${where}: no corner of the door at ${p.toArray()}`);
     }
   }
 });

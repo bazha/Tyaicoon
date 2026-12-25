@@ -24,6 +24,8 @@
 import {civilParts, validDate} from './start-time.js';
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+// The keys of an entry that name the water of the scene which follows it: "all" or a list of ids (calendar-gates.js).
+export const FOLLOWERS = ['fountains', 'boats'];
 const FIELDS = ['stands', 'lit', 'open', 'performs'];   // of an entry, each naming a rule of the same kind
 const MINUTE = 60000, DAY = 86400000, NOON = '12:00';
 
@@ -135,7 +137,7 @@ export const lightPower = (lighting, lamps) => lighting ? lighting.level * (ligh
 // calendar cannot be evaluated, so that nothing does later. `formatter`: the clock's (clockFormatter), which carries the time zone.
 export function createCityCalendar({calendar = null, decorations = [], formatter}) {
   if (calendar && calendar.version !== 1) throw new Error('Unknown version of the city calendar');
-  const entries = new Map(), byDecoration = new Map(), bySite = new Map(), dated = new Map();
+  const entries = new Map(), byDecoration = new Map(), byFollower = new Map(), bySite = new Map(), dated = new Map();
   const windows = new Map(), groups = new Map(decorations.map(group => [group.id, group])), checked = new Set();
   const windowOf = ({from, to}) => {
     const key = from + '/' + to;
@@ -159,6 +161,14 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
     const entry = {id: row.id, site: row.site ?? null, decoration: row.decoration ?? null, status: row.status ?? null, statuses, rules};
     entries.set(entry.id, entry);
     if (entry.decoration !== null) byDecoration.set(entry.decoration, entry);
+    for (const kind of FOLLOWERS) {
+      const named = row[kind];
+      if (named === undefined) continue;
+      if (named !== 'all' && !(Array.isArray(named) && named.every(id => typeof id === 'string')))
+        throw new Error(`City calendar: ${row.id} has no valid ${kind}`);
+      if (!byFollower.has(kind)) byFollower.set(kind, new Map());
+      for (const id of named === 'all' ? [null] : named) byFollower.get(kind).set(id, entry.id);
+    }
   }
   for (const group of decorations) {
     if (byDecoration.has(group.id)) continue;
@@ -264,6 +274,13 @@ export function createCityCalendar({calendar = null, decorations = [], formatter
     sites: () => [...bySite.keys()],
     // As `at`, for a group of decorations by the group's id.
     ofDecoration: (id, instant) => byDecoration.has(id) ? read(byDecoration.get(id), instant) : null,
+    // The id of the entry that a thing of the scene follows (`kind` is one of FOLLOWERS), or null. An entry that names the thing
+    // comes before one for "all".
+    follows: (kind, id) => byFollower.get(kind)?.get(id) ?? byFollower.get(kind)?.get(null) ?? null,
+    // The ids of the entries that things of this kind follow.
+    followed: kind => [...new Set(byFollower.get(kind)?.values())],
+    // Whether an entry has a rule for its shows, running or not.
+    hasShows: id => Boolean(entries.get(id)?.rules.performs),
     // The lighting rule of a group, the same object for all groups that share it. Null when its light is just that of the street lamps.
     ownLight(id) {
       const lit = byDecoration.get(id)?.rules.lit;

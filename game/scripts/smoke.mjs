@@ -130,9 +130,17 @@ try {
       await cam.flyTo({target:{x,z,y:cam.elevation(x,z)+1},distance:40,azimuth:0,polar:1.18},{instant:true});
       await cam.settle();
     }, first);
-    await page.waitForTimeout(600);
-    const second = await page.evaluate(locateFerry);
-    assert(second && Math.hypot(second.x-first.x,second.z-first.z)>0.1, 'Expected ferry movement');
+    // Wait for the movement itself: software rendering may draw no frame at all within a fixed pause.
+    await page.waitForFunction(({x,z}) => {
+      let moved = false;
+      window.__viewer.debug.scene.traverseVisible(node => {
+        if (node.userData.feature?.properties?.role === 'route' && node.parent?.userData.inspectMoving) {
+          const at = node.parent.position;
+          moved ||= Math.hypot(at.x-x,at.z-z) > 0.1;
+        }
+      });
+      return moved;
+    }, first, {polling:100,timeout:20000}).catch(() => assert.fail('Expected ferry movement'));
     await page.addStyleTag({content:'body * {visibility:hidden!important} #viewport canvas {visibility:visible!important}'});
     await shot('ferry');
     await page.goto(origin+'/?intro=0&perf=1&time=13:30'+query,{waitUntil:'domcontentloaded'});

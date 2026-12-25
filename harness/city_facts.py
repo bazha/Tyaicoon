@@ -438,6 +438,9 @@ def scene_digest(path):
         scene.pop("flight_day")
         if flights.get("addedNetwork") is True:
             scene.pop("airfield_network", None)
+    # The same goes for a new season of a released city (harness/calendar_release.py).
+    if scene.pop("calendar_areas", None) is not None:
+        scene.get("layers", {}).get("global", {}).pop("calendar_areas", None)
     return hashlib.sha256(scene_encoded(scene)).hexdigest()
 
 

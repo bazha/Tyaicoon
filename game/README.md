@@ -64,7 +64,7 @@ Restart the dev server after rebuilding a district. It stages a snapshot of the 
 | Mouse, touch, keyboard and camera flights | [camera rig](src/camera-rig.js), [camera math](src/camera-math.js), [view defaults](src/experience.js) | Ground anchor, tilt, clipping and Home |
 | Buildings and roofs | [architecture](src/architecture.js), [building fabric](src/building-fabric.js), [roof geometry](src/fabric-roofs.js) | Silhouette, courtyards, nearby ordinary buildings |
 | Terrain, rivers and fountains | [land cover](src/land-cover.js), [water](src/hydrography.js), [ferry example](../docs/WATER.md), [basins](src/fountains.js), [jets](src/fountain-water.js) | Dry and operating states, waterline and bridge clearance |
-| Day and night | [city clock](src/city-clock.js), [sun](src/sun.js), [street lights](src/street-lighting.js), [airfield lights and PAPI](src/airfield-lights.js), [festive decorations](src/decorations.js) and [lights on homes and in windows](src/festive-homes.js), [city calendar](src/city-calendar.js), [buildings](src/building-light.js) | Service date, zone, shadow direction and pavement |
+| Day and night | [city clock](src/city-clock.js), [sun](src/sun.js), [street lights](src/street-lighting.js), [airfield lights and PAPI](src/airfield-lights.js), [festive decorations](src/decorations.js) and [lights on homes, in windows and at doors](src/festive-homes.js), [city calendar](src/city-calendar.js), [buildings](src/building-light.js) | Service date, zone, shadow direction and pavement |
 | Road movement | [simulation](src/traffic-sim.js), [worker](src/traffic-worker.js), [drivers](src/traffic-drivers.js), [signals](src/traffic-signals.js), [drawing](src/road-traffic.js) | Lane placement, queues, intersection turns and vehicle counts |
 | Bus movement and selection | [timetable](src/transit-service.js), [lane paths](src/transit-lane-path.js), [follow camera](src/transit-follow.js), [fleet geometry](src/vehicle-fleet.js) | Stops, vehicle body, trip direction and continuity |
 | Search, selection, sharing and facts | [HUD](src/hud/hud.js), [selection](src/hud/selectable.js), [facts](src/hud/facts.js), [story lines](src/hud/discovery.js), [credits](src/hud/credits.js) | Click two neighbouring buildings and inspect their different sources |
@@ -169,6 +169,10 @@ The hours of a local day come from the first of these that has the day:
 4. `weekly`.
 
 The clock paints in the tick that reaches `nextChange`, so a garland goes out at 23:00 sharp while the lamps burn on. A jump over several boundaries paints once, at its destination. A paused clock stays idle.
+
+Fountains and boats that an entry names follow it through [calendar-gates.js](src/calendar-gates.js). `gates.of('fountains', id)` is `{on}`, one object for everything on that entry, or null when no entry names the thing and the summer preview decides. The clock updates the gates before it paints, and `gates.watch` calls back when one has changed. To make another kind follow the calendar, add its key to `FOLLOWERS` in [city-calendar.js](src/city-calendar.js) and to `BINDINGS` in [calendar.py](../harness/calendar.py), and tell `check_bindings` there where the scene has the things it names.
+
+Window light, facade light and advertising keep rules of their own.
 
 Groups on the same lighting rule share one set of materials, so the number of materials grows with the distinct rules and not with the groups.
 

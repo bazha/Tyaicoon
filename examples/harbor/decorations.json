@@ -181,6 +181,7 @@
         "seed": "alder",
         "share": 0.8,
         "windows": {"share": 0.8},
+        "doors": {"share": 0.8},
         "neighbourhoods": [
           {
             "note": "Along the shore everyone chose white.",

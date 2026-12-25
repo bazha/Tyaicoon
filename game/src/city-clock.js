@@ -70,8 +70,9 @@ export function startLight(data, {search = globalThis.location?.search ?? '', st
 }
 
 // `cascades` is the sun from cascades.js (setSun / setLight); `sky` the hemisphere light; `calendar` the city calendar
-// (city-calendar.js), whose boundaries are painted when they are reached.
-export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate, decorations, calendar) {
+// (city-calendar.js), whose boundaries are painted when they are reached; `gates` what it decides for
+// fountains and boats (calendar-gates.js).
+export function startClock(data, scene, renderer, cascades, sky, lighting, model, render, advertising, airfield, onDate, decorations, calendar, gates) {
   const {latitude, longitude, bundled, profile, spec} = clockSite(data);
   if (!spec) return null;
   const get = (id) => document.getElementById(id);
@@ -166,6 +167,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
       eventsLabel = 'Sunrise ' + display(events.rise) + ' · Sunset ' + display(events.set);
     }
     decorations?.setInstant(instant);
+    gates?.update(instant);
     nextChange = calendar?.nextChange(instant) ?? Infinity;
     const radiation = radiationAt(bundled?.rows, instant) ?? radiationAt(profile?.rows, instant);
     get('city-daylight').textContent = eventsLabel + ' · ' + (radiation
