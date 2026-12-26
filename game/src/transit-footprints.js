@@ -56,12 +56,27 @@ function trackGap(p,n,f){
   return least;
 }
 
-// Where two ways cross or join, one vehicle goes and the other waits in front of that place, out of its way. Without
-// that both noses get in, and neither can go on. The first is the one already there, or else the nearer one that is not
-// standing. Trams and buses take turns among their own kind: a bus and a tram meet at tracks (traffic-tracks.js).
 const JOIN_M=3, JOIN_AHEAD_M=30, JOIN_STEP_M=2;
 const BUS_AHEAD_M=20, ALONG_M=2.6, ALONG_COS=.7;  // buses in lanes side by side pass each other
 const SWING_M=3;  // the nose of a long bus swings out of its way on a tight turn
+
+// Each two of one kind that may be in reach of each other, from a grid with cells as large as the longest reach. A pair
+// can change what the next one finds, so they come in the order of the records, as if all were compared with all.
+function* pairsInReach(going) {
+  const longest=rails=>going.reduce((most,r)=>Boolean(r.rail)===rails ? Math.max(most,r.length) : most,0);
+  const kinds=[[longest(false)+2*BUS_AHEAD_M,new Map()],[longest(true)+2*JOIN_AHEAD_M,new Map()]];
+  for(let i=0;i<going.length;i++){
+    const a=going[i],rails=Boolean(a.rail),[size,cells]=kinds[Number(rails)];
+    const x=Math.floor(a.origin.x/size),z=Math.floor(a.origin.z/size),before=[];
+    for(let u=x-1;u<=x+1;u++)for(let w=z-1;w<=z+1;w++)before.push(...cells.get(u+','+w)??[]);
+    for(const j of before.sort((p,q)=>p-q))yield [a,going[j],rails];
+    const key=x+','+z;(cells.get(key)??cells.set(key,[]).get(key)).push(i);
+  }
+}
+
+// Where two ways cross or join, one vehicle goes and the other waits in front of that place, out of its way. Without
+// that both noses get in, and neither can go on. The first is the one already there, or else the nearer one that is not
+// standing. Trams and buses take turns among their own kind: a bus and a tram meet at tracks (traffic-tracks.js).
 function takeTurns(records) {
   const going=records.filter(r=>r.turns && !r.recover && r.origin);
   const way=r=>{
@@ -84,9 +99,7 @@ function takeTurns(records) {
     if(cos>ALONG_COS && (p.at<=0 || q.at<=0))return false;
     return Math.abs(cos)<=ALONG_COS || apart<=ALONG_M;
   };
-  for(let i=0;i<going.length;i++)for(let j=0;j<i;j++){
-    const a=going[i],b=going[j],rails=Boolean(a.rail);
-    if(rails!==Boolean(b.rail))continue;
+  for(const [a,b,rails] of pairsInReach(going)){
     const reach=(a.length+b.length)/2+2*(rails ? JOIN_AHEAD_M : BUS_AHEAD_M);
     if(a.to<=a.from && b.to<=b.from)continue;
     // Whose turn it is did not help these two: only their bodies count now.
