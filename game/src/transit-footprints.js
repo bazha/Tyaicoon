@@ -92,12 +92,15 @@ function takeTurns(records) {
     // Whose turn it is did not help these two: only their bodies count now.
     if(!rails && a.jam>=JAM_S-1 && b.jam>=JAM_S-1)continue;
     if(Math.hypot(a.origin.x-b.origin.x,a.origin.z-b.origin.z)>reach)continue;
-    let first=Infinity,second=Infinity;
+    // A tram that only passes beside the body of another one, on its own track, does not wait for it: that one may
+    // stand there for a third tram, which waits for the first.
+    let first=Infinity,second=Infinity,beside=rails;
     for(const p of way(a))for(const q of way(b)){
-      if(p.at>=first && q.at>=second || !meet(p,q,rails))continue;
+      if(!beside && p.at>=first && q.at>=second || !meet(p,q,rails))continue;
+      if(p.at>0 && q.at>0 || Math.hypot(p.x-q.x,p.z-q.z)<=TRACKS_APART)beside=false;
       first=Math.min(first,p.at);second=Math.min(second,q.at);
     }
-    if(first===Infinity || first<=0 && second<=0)continue;
+    if(first===Infinity || beside || first<=0 && second<=0)continue;
     const mine=first<=0 || second>0 && (a.standing!==b.standing ? b.standing :
       first!==second ? first<second : a.id<b.id);
     const [waits,at,goes,there]=mine ? [b,second,a,first] : [a,first,b,second];
