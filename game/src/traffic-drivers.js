@@ -391,7 +391,11 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     const base=mappedStopInset(lane,length);
     const inset=!bubbleOn || lane.junctionInset!=null ? base :
       Math.max(base,Math.min(lane.length-length/2-.5,length/2+clearInset(lane)));
-    return tracks ? insetOffTracks(tracks,lane,length,inset) : inset;
+    if(!tracks)return inset;
+    // Nearer to the junction it is off the tracks, but it may not stand in the way of the others there. Then it can wait
+    // only in front of the tracks, and takes its way through the junction before it goes onto them (trackHold).
+    const near=insetOffTracks(tracks,lane,length,inset);
+    return near<inset && near<length/2+clearInset(lane)-.05 ? inset : near;
   }
   // The lanes of the roundabout that `lane` belongs to, and the metres of one way round. Null when it is not closed.
   // An entry too short for a car belongs to it: a car on it stands in the way of those that go round.
@@ -882,7 +886,10 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
           if(!ringRoom(c)){refuse?.('no room in the roundabout',ringCars(c.next.lane).map(r=>r.busId??r.id),'room');continue;}
           if(c.next.lane.incoming.length>1 && !receivingSpace(c.next.lane,c.length+standstill,lane=>laneTail(lane,c.width))){refuse?.('no room on the exit',tailOf(c.next.lane,c.width),'room');continue;}
           const rival=approach.find(b=>b!==c && !b.committed && !b.lane.signalRoots && !intentStops.has(b) && (!net.lamp(b.lane,t) || net.lamp(b.lane,t)==='green') && movementsConflict(c,b) && hasPriority(b,c,net,t)), gap=!rival;
-          const holding=c.holdsBus>=t-2, patience=holding || l.signalRoots?0:PATIENCE_S;
+          const holding=c.holdsBus>=t-2;
+          // It went over the tracks because the junction was kept for it (passJunction), and cannot wait here.
+          const kept=held.some(r=>r.id===c.id && r.lane===l && r.granted);
+          const patience=holding || kept || l.signalRoots?0:PATIENCE_S;
           if(!gap && c.wait<patience){refuse?.('gives way',[rival.id]);continue;}
           if(!gap){bubbleStats.patienceReleases++;if(holding)bubbleStats.busDrains++;}
           const taper=tapers.get(l);
