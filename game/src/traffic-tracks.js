@@ -233,6 +233,19 @@ export function busOffTracks(metre,length,crossings){
   }
 }
 
+// The tracks a bus is on, or goes onto in this step, with those behind them that it crosses in one go.
+export function tracksTaken(from,to,length,crossings){
+  const tail=from-length/2,close=length+BEHIND_M+WAIT_M,taken=[];
+  let end=to+length/2;
+  for(const span of crossings(tail,end+2*close)){
+    if(span.to<=tail)continue;
+    if(span.from>=(taken.length ? end+close : end))break;
+    taken.push(span);
+    end=Math.max(taken.length>1 ? end : -Infinity,span.to);
+  }
+  return taken;
+}
+
 // Where a bus (metres of its centre) has to wait for the tracks before it, or null.
 //  metre, length  the bus now
 //  goal           where it would be after this step

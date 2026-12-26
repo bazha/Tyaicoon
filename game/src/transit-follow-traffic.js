@@ -12,7 +12,7 @@ import {laneSequenceState} from './transit-lane-path-v2.js';
 import {transitFootprints,transitStaticFootprints} from './transit-footprints.js';
 import {sampleLane} from './traffic-network.js';
 import {laneOccupancy} from './traffic-transit-occupancy.js';
-import {busCrossings,busOffTracks,busTrackHold} from './traffic-tracks.js';
+import {busCrossings,busOffTracks,busTrackHold,tracksTaken} from './traffic-tracks.js';
 
 // The follow index is made here when `follow` (options for createTransitFollow) is given, so that inside the bubble a
 // car stopped ahead on the vehicle's lane is its leader too, under a separate queue budget (buses do not sail through
@@ -96,6 +96,12 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
       },
       obstacles: box => [...(seen ? field.nearby(box) : []), ...[...other.bodies.nearby(box)].filter(b => b.id !== e.trip[0])],
     });
+  };
+  // [tram shape, metre of the crossing on it, metres to each side] of the tracks that a bus takes in this step.
+  if (index.follow) index.follow.options.tracksTaken = (e, from) => {
+    const road = roadOf(e.trip);
+    return road ? tracksTaken(from, e.metre, e.length, road.across).flatMap(span =>
+      [...span.trams].flatMap(([shape, metres]) => metres.map(at => [shape, at, span.half]))) : [];
   };
   if (carsLead && index.follow) index.follow.options.carBudget = carBudget;
   if (carsLead && index.follow) index.follow.options.externalAhead = (e, t, from = e.metre, approach) => {

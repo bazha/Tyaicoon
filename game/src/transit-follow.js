@@ -30,6 +30,7 @@ import {arrivalReservation,bodyFootprints,transitRig,limitTransitAdvances,reserv
 const BUS_WIDTH = 2.55;
 const BAY_OFFSET = 2.8;
 export const LANE_OFFSET = 1.75;
+const TURN_ROOM_M = 2;  // a bus that turns behind a crossing swings out towards the waiting tram
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
 
@@ -916,6 +917,26 @@ export function createTransitFollow(index, options = {}) {
       if (stop == null || stop >= e.metre) continue;
       const metre = Math.max(stop, was.metre, index.state(e.trip, t - o.carBudget)?.meter ?? -Infinity);
       if (metre < e.metre) { e.metre = metre; stats.trackHolds++; }
+    }
+    // A tram waits in front of a crossing with a bus on it. Drawn up to the bus itself it would stand in its way.
+    if (o.tracksTaken) {
+      const taken = new Map();
+      for (const e of entries) {
+        const was = actual.get(e.trip[0]);
+        if (e.kind !== 'move' || e.trip[2] === 'tram' || !was) continue;
+        for (const [shape, at, half] of o.tracksTaken(e, was.metre)) {
+          if (!taken.has(shape)) taken.set(shape, []);
+          taken.get(shape).push([at, half]);
+        }
+      }
+      if (taken.size) for (const e of entries) {
+        const was = actual.get(e.trip[0]);
+        if (e.kind !== 'move' || e.trip[2] !== 'tram' || !was) continue;
+        for (const [at, half] of taken.get(String(data.patterns[e.trip[4]].shape)) ?? []) {
+          const stop = at - half - TURN_ROOM_M - e.length / 2;
+          if (was.metre <= stop + .5 && e.metre > stop) e.metre = Math.max(was.metre, stop);
+        }
+      }
     }
     // Positions on the centreline (for leaders) and a grid.
     const grid = new Map(), cellOf = (x, z) => Math.floor(x / o.cell) + ',' + Math.floor(z / o.cell);
