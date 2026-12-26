@@ -57,6 +57,10 @@ Where a car would fit between the tracks and such a junction, but in the way of 
 
 Limits: only trams with `tram` as their mode and streets at ground level count. Where a street runs along the track, cars and trams share it as before. A long tram section cuts a tight curve and can still touch a car that waits in front of it.
 
+## Buses that meet at a turn
+
+Where the ways of two buses cross or join, one goes and the other waits in front of that place, as trams do. The first is the one already there, or else the nearer one that is not standing. A bus on a turn may touch one that stands beside its way by up to 0.6 m. Two that still keep each other waiting for 10 s go past each other, one after the other (`limitTransitAdvances`).
+
 ## When they block one another all the same
 
 Every 2 s the cars that have stood for 15 s or more are searched for rings (`traffic-deadlock.js`). In a confirmed ring one car backs off at 0.5 m/s, at most 10 m, and lets another go:
