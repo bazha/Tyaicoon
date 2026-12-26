@@ -64,4 +64,6 @@ Every 2 s the cars that have stood for 15 s or more are searched for rings (`tra
 
 No car drives through another, and red lights and pedestrians keep their priority: a car that waits for those is in no ring. `deadlocks` in the output counts the rings confirmed, the releases, the rings where no car could back off, and the releases by junction (the node a car was heading to).
 
+A trip comes on at its first stop when no car and no other service stands in its place, at most `carBudget` late. A seek leaves out one of two trips at the same place, and it comes on when the first has left.
+
 Some places still fill up over an hour, mostly chains of short links between signals: each car waits for room behind the next light, so the ring is never closed at one moment.
