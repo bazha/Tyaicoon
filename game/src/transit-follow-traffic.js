@@ -98,6 +98,23 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
     });
   };
   if (carsLead && index.follow) index.follow.options.carBudget = carBudget;
+  if (carsLead && index.follow) index.follow.options.startBlocked = (e, t, others) => {
+    const {side} = index.follow.options, pathOf = v => laneSequences?.pathFor(String(index.data.patterns[v.trip[4]].shape), v.shape);
+    const poseOf = (v, path = pathOf(v)) => ({trip: v.trip, shape: v.shape, meter: v.metre, offset: side, xyAt: path?.xyAt,
+      xy: path?.xyAt(v.metre) ?? pointAlong(v.shape, v.metre, side)});
+    const {xy} = poseOf(e), [x, z] = net.project(xy);
+    const body = {x, z, dx: Math.cos(xy[2]), dz: -Math.sin(xy[2]), length: e.length + 1, width: index.body(e.trip)?.width ?? 2.55};
+    const hits = other => bodyOverlap(body, other, 0) > 0;
+    for (const other of others) {
+      if (other.kind !== 'move') continue;
+      const pose = poseOf(other), [u, v] = net.project(pose.xy);
+      if (Math.hypot(u - x, v - z) < (e.length + other.length) / 2 + 2 &&
+        transitStaticFootprints(pose, index.body(other.trip) ?? {length: other.length}, net.project).some(hits)) return true;
+    }
+    if (Math.abs(t - sampleTime) > 2) return false;
+    readCars(t);
+    return field.nearby(body).some(hits);
+  };
   if (carsLead && index.follow) index.follow.options.externalAhead = (e, t, from = e.metre, approach) => {
     readCars(t);
     const path = laneSequences?.pathFor(String(index.data.patterns[e.trip[4]].shape),e.shape);

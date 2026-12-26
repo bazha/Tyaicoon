@@ -563,6 +563,13 @@ export function createTransitFollow(index, options = {}) {
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
+      // A trip comes on only where no car and no other service stands. It has waited when the timetable has it on its
+      // way already. A seek leaves out one of two at the same place: the other one comes on when the first has left.
+      if (!was && !prev.has(trip[0]) && o.startBlocked) {
+        if (previousShown.size) e.metre = Math.min(metre, firstMetre(trip) + o.maxStep);
+        if (e.metre <= firstMetre(trip) + o.maxStep && t < depart(trip) + o.carBudget &&
+          o.startBlocked(e, t, [...previousShown.values(), ...entries.filter(other => other.first)])) continue;
+      }
       // A seek starts from the timetable, which knows nothing of the tracks a bus must not stand on.
       if (o.trackStart && !previousShown.size) e.metre = Math.min(e.metre, Math.max(firstMetre(trip), o.trackStart(e)));
       entries.push(e);
