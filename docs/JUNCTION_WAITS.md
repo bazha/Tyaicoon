@@ -51,7 +51,7 @@ It waits before the junction in front of the tracks where the road between them 
 
 Tracks too close together to stand between are crossed in one go. The same holds for a junction without a light right behind the tracks: the car takes its way through before it goes onto the tracks and keeps it until it is through. After 16 s of waiting the others are held back for up to 10 s so that the junction empties.
 
-A bus follows the same rule for the tracks across its route. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 240 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.
+A bus follows the same rule for the tracks across its route. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 240 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross. A tram waits 2 m in front of a crossing with a bus on it: drawn up to the bus itself, it could stand in its way.
 
 Where a car would fit between the tracks and such a junction, but in the way of the others there, it does not wait there either.
 
