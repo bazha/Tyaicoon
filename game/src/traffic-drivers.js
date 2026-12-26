@@ -736,6 +736,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       return !taken;
     }
     const holdRules={advance:advancePlanned,rowsOn:lane=>rows.get(lane.id),lamp:net.lamp,arrival:tramArrival,gap:standstill,
+      exitLamp:(car,at)=>{const pocket=protectedPocket(car);return pocket ? net.lamp(pocket,at) : null;},
       open:passJunction,
       standing:(lane,length)=>lane.length-Math.max(driverStopInset(lane,length),length/2)};
     for(const c of cars){
