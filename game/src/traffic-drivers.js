@@ -12,7 +12,7 @@ import {clearStopMetre,sweepArrival,sweptIds} from './transit-sweep.js';
 import {BACK_STEP_M,PAST_M,WATCH_S,createDeadlockRelease} from './traffic-deadlock.js';
 import {createKnotRecovery,MOVED_M,REVERSE_STEP_M,SEPARATION_M} from './knot-recovery.js';
 import {interpolateTransitRig} from './transit-footprints.js';
-import {insetOffTracks,onTracks,trackHold} from './traffic-tracks.js';
+import {insetOffTracks,lostToTracks,onTracks,trackHold} from './traffic-tracks.js';
 import {createTransitPriority} from './transit-priority.js';
 
 // A clipped network can end at a signal. There is no outgoing movement to
@@ -397,7 +397,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     const near=insetOffTracks(tracks,lane,length,inset);
     return near<inset && near<length/2+clearInset(lane)-.05 ? inset : near;
   }
-  // The lanes of the roundabout that `lane` belongs to, and the metres of one way round. Null when it is not closed.
+  // The lanes of the roundabout that `lane` belongs to, and the metres of one way round without the tracks across it,
+  // where no car may stand. Null when it is not closed.
   // An entry too short for a car belongs to it: a car on it stands in the way of those that go round.
   const roundabouts=new Map();
   const isRingEntry=lane=>lane.junction!=='roundabout' && lane.length<RING_ENTRY_M && lane.next.length>0 &&
@@ -411,8 +412,9 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       if(next===lane)closed??=at;
       if(next.junction==='roundabout' && !from.has(next))from.set(next,at);
     }
-    let metres=0;
-    for(let at=closed;at;at=from.get(at))metres+=at.length;
+    const round=[];
+    for(let at=closed;at;at=from.get(at))round.unshift(at);
+    const metres=round.reduce((sum,at)=>sum+at.length,0)-lostToTracks(tracks,round);
     const ring=closed?{lanes:new Set(from.keys()),metres}:null;
     if(ring)for(const l of from.keys())for(const entry of l.incoming??[])if(isRingEntry(entry))ring.lanes.add(entry);
     if(ring)for(const l of ring.lanes)roundabouts.set(l,ring);
@@ -663,7 +665,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       const ring=roundabout(c.next.lane);
       if(!ring || ring.lanes.has(c.lane))return true;
       const inside=ringCars(c.next.lane);
-      for(const b of cars)if(b!==c && b.committed && b.lane!==c.lane && ring.lanes.has(b.next?.lane) && !ring.lanes.has(b.lane))inside.push(b);
+      for(const b of cars)if(b.id!==c.id && b.committed && b.lane!==c.lane && ring.lanes.has(b.next?.lane) && !ring.lanes.has(b.lane))inside.push(b);
       return !inside.length || inside.reduce((sum,b)=>sum+b.length+standstill,c.length+standstill)<=ring.metres*RING_SHARE;
     }
     if(bubbleOn)for(const c of cars)if(c.holdsBus>=t-2)for(const o of rows.get(c.lane.id)??[])
@@ -721,11 +723,25 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     if(tracks)for(const body of afterBuses)if(tracks.trams.has(body.id))tramBodies.add(body);
     // A junction without a light right behind the tracks: the car takes its way through before it goes onto them, since
     // there is no room to wait in between.
-    function passJunction(car,seconds){
+    // Whether nothing on the way to the junction at the end of `last` keeps the car from it: another car in front, or a
+    // roundabout without a free place.
+    function wayTo(driver,last){
+      for(let at=driver,hop=0;at.next && hop<5;hop++){
+        if(rows.get(at.lane.id)?.some(b=>b.id!==driver.id && b.m>at.m && b.m<at.lane.length) || !ringRoom(at))return false;
+        if(at.lane===last)break;
+        at=advancePlanned(at,at.lane.length-at.m);
+      }
+      return true;
+    }
+    function passJunction(car,seconds,driver){
       const {lane,next}=car,held=(holds.get(lane.to)??[]).filter(r=>r.until>t),mine=held.find(r=>r.id===car.id && r.lane===lane);
+      // A car that cannot get there yet does not hold the junction: the others would wait for it, and it for them.
+      if(!driver.committed && !wayTo(driver,lane)){
+        if(mine)holds.set(lane.to,held.filter(r=>r!==mine));
+        return false;
+      }
       // Once let in, it is not stopped again half way: everybody else already waits for it.
       if(mine?.granted){mine.until=Math.max(mine.until,t+seconds);return true;}
-      // Only the first car of the lane: one behind it would hold the junction against the car it cannot pass.
       if(rows.get(lane.id)?.some(b=>b.id!==car.id && b.m>car.m && b.m<lane.length))return false;
       const list=held.filter(r=>r.id!==car.id);
       if(list.some(r=>movementsConflict(car,r)))return false;
