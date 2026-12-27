@@ -118,11 +118,13 @@ export function createFollowTransit(index, net, {aheadSeconds = 8, sampleMetres 
     const hits = other => bodyOverlap(body, other, 0) > 0;
     for (const other of others) {
       if (other.kind !== 'move') continue;
-      // It is drawn a little behind its place (transit-follow.js), so where it was some seconds ago must be free too.
-      for (const metre of new Set([other.metre, other.trail?.[0] ?? other.metre])) {
-        const pose = poseOf({...other, metre}), [u, v] = net.project(pose.xy);
-        if (Math.hypot(u - x, v - z) < (e.length + other.length) / 2 + 2 &&
-          transitStaticFootprints(pose, index.body(other.trip) ?? {length: other.length}, net.project).some(hits)) return true;
+      // It is drawn a little behind its place (transit-follow.js), so where it was in the last seconds must be free too.
+      for (const metre of new Set([other.metre, ...other.trail ?? []])) {
+        const pose = poseOf({...other, metre}), [u, v] = net.project(pose.xy), apart = Math.hypot(u - x, v - z);
+        const reach = (e.length + other.length) / 2 + 2;
+        // Too far away now to have been here in these seconds.
+        if (metre === other.metre && apart > reach + metre - (other.trail?.[0] ?? metre)) break;
+        if (apart < reach && transitStaticFootprints(pose, index.body(other.trip) ?? {length: other.length}, net.project).some(hits)) return true;
       }
     }
     if (Math.abs(t - sampleTime) > 2) return false;

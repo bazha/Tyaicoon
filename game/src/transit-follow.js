@@ -1194,7 +1194,9 @@ export function createTransitFollow(index, options = {}) {
         const before = previousShown.get(id), goesOn = before?.kind === 'move' && before.shape === e.shape && !before.transfer;
         if (goesOn) e.step = e.metre - before.metre;  // metres in this second
         e.trail = goesOn ? [...before.trail.slice(-SMOOTH_S - 1), e.metre] : [e.metre];
-        e.since = goesOn ? before.since : previousShown.size ? t : -Infinity;
+        // Only where another trip hands over at this place. Else it is shown like the one in front from the start: with
+        // less delay than that one it would run into it.
+        e.since = goesOn ? before.since : previousShown.size && prev.has(id) ? t : -Infinity;
         const queued = Boolean(e.behind) && before != null && e.metre - before.metre < .05;
         actual.set(id, {metre: e.metre, target: e.target, pressed: e.pressed, space, call: e.call, stood: e.stood, queued});
         seen.add(id);
@@ -1323,8 +1325,9 @@ export function createTransitFollow(index, options = {}) {
   // cleared, and two vehicles on one line keep at least the gap they have there.
   // `e.trail`: the metres at the last ticks, the newest at second `at`.
   function smoothed({trip, trail, since}, at, time) {
-    // At either end of the trip another one takes over at the place of the tick: be there in time.
-    const near = Math.max(0, Math.min(1, Math.min(arrive(trip) - time, time - since) / SETTLE_S));
+    // Where another trip takes over at the end, and where this one took over, it is at the place of the tick in time.
+    const left = next.has(trip[0]) ? arrive(trip) - time : Infinity;
+    const near = Math.max(0, Math.min(1, Math.min(left, time - since) / SETTLE_S));
     const seconds = SMOOTH_S * near * near * (3 - 2 * near), metreAt = t => {
       const k = trail.length - 1 - (at - t), i = Math.floor(k);
       return k <= 0 ? trail[0] : i >= trail.length - 1 ? trail.at(-1) : trail[i] + (k - i) * (trail[i + 1] - trail[i]);
