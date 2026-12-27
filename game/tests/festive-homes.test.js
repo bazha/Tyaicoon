@@ -307,3 +307,29 @@ test('the doors taken by the build are those the game draws', () => {
     }
   }
 });
+
+// And for the balconies: the lights lie on the upper edge of a front that the game has built, at both ends and in the middle.
+test('the railings taken by the build are those of the balconies the game builds', () => {
+  const parapet = new THREE.Color('#c4bcb0'), near = new THREE.Vector3(), uv = new THREE.Vector2();
+  for (const {properties, rings, railings} of JSON.parse(readFileSync(new URL('./fixtures/festive-balconies.json', import.meta.url)))) {
+    const out = {positions: [], uvs: [], colors: []}, slab = properties.fabric.family === 'panel', faces = [];
+    const {end} = appendOrdinaryBuilding({id: 'x', properties}, footprintShape(rings.map(ring => [...ring, ring[0]]), p => p), 0, () => 0, out);
+    for (let i = 0; i < end; i += 3) {
+      const [a, b, c] = [i, i + 1, i + 2].map(k => new THREE.Vector3().fromArray(out.positions, 3 * k)), triangle = new THREE.Triangle(a, b, c);
+      if (triangle.getArea() < 1e-6 || slab && !new THREE.Color().fromArray(out.colors, 3 * i).equals(parapet)) continue;
+      faces.push({triangle, uvs: [i, i + 1, i + 2].map(k => new THREE.Vector2().fromArray(out.uvs, 2 * k))});
+    }
+    // Two sides and a front of two triangles each. Every balcony of a slab is taken.
+    if (slab) assert.equal(railings.length, faces.length / 6, JSON.stringify(properties));
+    for (const [x0, y, z0, x1, , z1] of railings) for (const s of [0, .5, 1]) {
+      const p = new THREE.Vector3(x0 + s * (x1 - x0), y, z0 + s * (z1 - z0)), where = `${JSON.stringify(properties)}: ${p.toArray()}`;
+      const off = (point, {triangle}) => triangle.closestPointToPoint(point, near).distanceTo(point);
+      const front = faces.find(face => off(p, face) < .003) ?? assert.fail(`no balcony at ${where}`);
+      const away = new THREE.Vector3(z0 - z1, 0, x1 - x0).setLength(.06).add(p);
+      assert.ok(faces.every(face => off(away, face) > .055), `in or behind something: ${where}`);
+      if (slab) { assert.ok(faces.every(face => off(p.clone().setY(y + .02), face) > .015), `below the edge: ${where}`); continue; }
+      front.triangle.getInterpolation(front.triangle.closestPointToPoint(p, near), ...front.uvs, uv);
+      assert.ok((uv.x % 1) * 384 > 130 && (uv.x % 1) * 384 < 254 && Math.abs(uv.y % 1 - .365) < .003, `not the edge of a balcony: ${where}`);
+    }
+  }
+});

@@ -38,6 +38,10 @@ def icicles(spec, features, **more):
     return strings(dict(share=0, icicles=spec), features, "icicles", **more)
 
 
+def balconies(spec, features, **more):
+    return strings(dict(share=0, balconies=spec), features, **more) | strings(dict(share=0, balconies=spec), features, "icicles", **more)
+
+
 ROW = [house(k, -390 + 19 * k, 12) for k in range(40)]
 
 
@@ -229,6 +233,47 @@ class FestiveHomesTests(unittest.TestCase):
             with self.subTest(annex=annex):
                 self.assertEqual(len(one(house(2, **{**dict(x=0, y=9, w=3, d=3, use="public"), **annex}))), count)
 
+    def test_each_balcony_chooses_for_itself(self):
+        block = lambda number=1, x=0, y=12, w=60, d=12, **more: house(number, x, y, w, d, **{**dict(  # noqa: E731
+            height_m=15.4, floors=5, fabric=dict(family="panel", roof="flat")), **more})
+        few, many, every = (balconies(dict(share=share), [block()]) for share in (0.1, 0.6, 1))
+        self.assertTrue(set() < few < many < every)
+        self.assertEqual(len(every), 2 * 6 * 4)                                  # two long walls, every third of 18 bays, four floors
+        self.assertGreater(min(len({r[k] for r in every}) for k in (6, 7, 8)), 3)
+        self.assertEqual({r[7] > 0 for r in every}, {True, False})
+        self.assertTrue(all(r[7] > 0 for r in balconies(dict(share=1, things=dict(string=1)), [block()])))
+        # The front stands 85 cm out, with the lights 6 cm before it. The unit on the roof lowers the storeys.
+        storey, half = (15.4 - 0.25 - 0.8 - 0.48) / 5, 0.38 * 60 / 18 - 0.1
+        for r in every:
+            self.assertAlmostEqual(min(abs(r[2] + 1200 - 91), abs(r[2] + 2400 + 91)), 0, delta=5)
+        self.assertTrue(all(abs(abs(r[3]) - 200 * half) < 2 for r in every))
+        self.assertEqual({r[1] for r in every}, {round(100 * (0.48 + k * storey + 0.78)) for k in range(1, 5)})
+        # Other lights stay as they were, and a block has none of them.
+        homes_and_block = [*ROW, block("block", 0, 60)]
+        spec = dict(seed="a", share=0.5, windows={}, doors={}, icicles={})
+        for layer in ("strings", "icicles", "windows", "doors"):
+            before, after = (strings(s, homes_and_block, layer) for s in (spec, dict(spec, balconies={})))
+            self.assertEqual(before, strings(spec, ROW, layer))
+            self.assertEqual(before, {r for r in after if r[2] > -5000})
+        for gap, count in ((4, 24), (8, 48)):                                    # another building behind the block
+            self.assertEqual(len(balconies(dict(share=1), [block(), block(2, y=24 + gap, use="public")])), count)
+
+    def test_blocks_without_a_railing_for_it(self):
+        one = lambda ring=(), family="panel", roof="flat", more={}, **props: balconies(dict(share=1), [house(1, 0, 12, 60, 12, ring, **{**dict(  # noqa: B006, E731
+            height_m=15.4, floors=5, fabric=dict(family=family, roof=roof, **more)), **props})])
+        for family in homes.RAILINGS:
+            self.assertTrue(one(family=family) and one(family=family, roof="gabled", height_m=18) and one(family=family, floors=None), family)
+        for family in ("rendered", "plaster", "panel-loggia", "panel-renovated", "office"):
+            self.assertEqual(one(family=family), set(), family)
+        yard = [[(9, 5), (9, 7), (50, 7), (50, 5), (9, 5)]]
+        for left_out in (dict(ring=yard), dict(floors=1), dict(use="public"), dict(more=dict(roof_housings=[1])), dict(vacant_treatment="dormant"),
+                         dict(roof_plan=dict(finish="tile")), dict(family="panel-balcony", more=dict(panel_entrances=[[0, 0]]))):
+            with self.subTest(left_out=left_out):
+                self.assertEqual(one(**left_out), set())
+        # Every way to cut the outline into triangles must leave room for the unit.
+        self.assertTrue(homes.has_plant([(0, 0), (60, 0), (60, 12), (0, 12)]))
+        self.assertFalse(homes.has_plant([(0, 0), (60, 0), (60, 6), (0, 6)]))
+
     def test_the_first_neighbourhood_that_holds_a_home_counts(self):
         square = lambda x0, x1: [[x * METRE, y * METRE] for x, y in ((x0, -99), (x1, -99), (x1, 99), (x0, 99))]  # noqa: E731
         spec = dict(share=1, neighbourhoods=[dict(polygon=square(-450, 0), share=0), dict(polygon=square(-450, 200), palettes=dict(cool=1))])
@@ -252,7 +297,7 @@ class FestiveHomesTests(unittest.TestCase):
                               (dict(windows=dict(shares=1)), "windows of .* unknown keys: shares"), (dict(windows=dict(share=2)), "windows of .* from 0 to 1"),
                               (dict(windows=dict(things=dict(eaves=1))), "unknown keys: eaves"), (dict(windows=None), "object"), (dict(doors=dict(things=dict(star=1))), "doors of .* unknown keys: star"),
                               (dict(doors=dict(share=-1)), "doors of .* at least 0"), (dict(icicles=dict(things={})), "icicles of .* unknown keys: things"),
-                              (dict(icicles=dict(share=2)), "icicles of .* from 0 to 1"), (dict(without=["house-x"]), "No building has the id house-x"),
+                              (dict(icicles=dict(share=2)), "icicles of .* from 0 to 1"), (dict(balconies=dict(things=dict(star=1))), "balconies of .* unknown keys: star"), (dict(without=["house-x"]), "No building has the id house-x"),
                               (dict(neighbourhoods=[dict(share=1)]), "needs polygon"), (dict(neighbourhoods=[dict(polygon=bow)]), "crosses itself")):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 homes.compile_homes(spec, scene(ROW), "homes")
@@ -271,6 +316,13 @@ class FestiveHomesTests(unittest.TestCase):
             found = [[*a, *b, high] for a, b, high, _ in homes.panes(Polygon(case["rings"][0], case["rings"][1:]), case["properties"])]
             self.assertEqual(len(found), len(case["windows"]), case["properties"])
             for row, known in zip(found, case["windows"]):
+                self.assertLess(math.dist(row, known), 0.01, case["properties"])
+
+    def test_the_railings_are_those_the_game_is_tested_with(self):
+        for case in json.loads((FIXTURES / "festive-balconies.json").read_text()):
+            found = [[*a, *b] for a, b, _, _ in homes.railings(Polygon(case["rings"][0]), case["properties"])]
+            self.assertEqual(len(found), len(case["railings"]), case["properties"])
+            for row, known in zip(found, case["railings"]):
                 self.assertLess(math.dist(row, known), 0.01, case["properties"])
 
     def test_the_doors_are_those_the_game_is_tested_with(self):

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Strings of lights on ordinary homes and things in their windows and at their doors (harness/festive_homes.py). The build has decided what goes
+// Strings of lights on ordinary homes and on balconies, and things in their windows and at their doors (harness/festive_homes.py). The build has decided what goes
 // where: one small file for each square kilometre, nine numbers a row. A square near the camera is one draw for its strings and one
 // for its windows and doors. A string is one flat strip that turns to the camera whatever its length, because the shader paints the bulbs. It
 // knows how wide a pixel is there, so far away they run together into a line of light instead of flickering. Icicles are
