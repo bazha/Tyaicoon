@@ -150,6 +150,23 @@ previous-day blocks distinct. The following trip leaves when the late one has
 finished, unless it has a report of its own. The vehicle card can show the observation time in the
 service zone. An expired report discards any eased delay before the next handover.
 
+## Kinds of day
+
+A scene has one timetable, for one date. `serviceDays` in `scene.json` can add those of other kinds of day, such as Saturday and Sunday:
+
+```json
+"serviceDays": [
+  {"weekdays": ["mon", "tue", "wed", "thu", "fri"], "dates": []},
+  {"weekdays": ["sat"], "dates": [], "liveTransit": {"file": "transit-….json", "sha256": "…", "date": "2027-01-09"},
+   "transitJunctions": {}, "transitSetbacks": {}},
+  {"weekdays": ["sun"], "dates": ["2027-01-06"], "liveTransit": {}, "transitJunctions": {}, "transitSetbacks": {}}
+]
+```
+
+When the city opens, the viewer takes the entry that names the date in `dates` (a holiday, say), else the one for its weekday, and puts its files in the place of the scene's own (`game/src/service-days.js`). An entry without `liveTransit` stands for the scene's own timetable. Only the files of that day are downloaded. What an entry's `liveTransit` leaves out, such as `realtime` and `models`, comes from the scene. The car traffic follows the same date. `?date=` chooses the day as well; `?time=` without a date, screenshots and benchmarks keep the scene's own.
+
+A city that stays open past midnight keeps its timetable until it is opened again.
+
 ## Platform identity and clearance checks
 
 An optional timetable field `platformStops` maps a geography point feature ID to a stop ID in the same service. The host builds the map from its sources. In an indexed service, a missing entry leaves the departure board unavailable. The route card selects only a loaded feature bound to the exact stop. Hosts without the map retain the earlier name and distance search. A missing link in the detailed lane network is a separate issue. The builder reports explicit links, conservative name and distance estimates, missing coverage and rejected lane positions in `platform_evidence`. Estimated anchors retain the normal lane, direction, standing position and stop order checks.

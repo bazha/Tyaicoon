@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from test_live_transit_blocks import TABLES
 
 from harness.context import ROOT
+from harness.package import runtime_files
 
 
 class CityCommands(unittest.TestCase):
@@ -150,6 +151,29 @@ class LocalBuild(CityCommands):
         self.cli("package", folder, "--out", site)
         installed = site / "generated" / "orchard-tiles" / service["file"]
         self.assertEqual(installed.read_bytes(), (folder / service["file"]).read_bytes())
+
+    def test_the_timetables_of_other_kinds_of_day_are_runtime_files(self):
+        def day(mark):
+            return {
+                key: dict(file=f"{stem}-{mark * 16}.json")
+                for key, stem in dict(
+                    liveTransit="transit", transitJunctions="transit-lanes", transitSetbacks="transit-setbacks"
+                ).items()
+            }
+
+        def files(part):
+            return {ref["file"] for ref in part.values()}
+
+        scene = dict(tiles=[], **day("a"))
+        alone = runtime_files(scene)
+        self.assertEqual(alone, files(day("a")))
+        # The entry of the scene's own timetable has no files, and a day can lack some of them.
+        partial = {"liveTransit": day("c")["liveTransit"]}
+        scene["serviceDays"] = [dict(weekdays=["mon"]), dict(weekdays=["sat"], **day("b")), dict(weekdays=["sun"], **partial)]
+        self.assertEqual(runtime_files(scene), alone | files(day("b")) | files(partial))
+        scene["serviceDays"][1]["liveTransit"] = dict(file="../private.json")
+        with self.assertRaises(ValueError):
+            runtime_files(scene)
 
     def test_package_copies_only_verified_runtime_files(self):
         self.build("harbor", "--tiles")

@@ -3,6 +3,7 @@ import {loadAccessFlow,loadTrafficState} from './traffic-sim.js';
 import {streetTraffic} from './road-traffic.js';
 import {streetTransit} from './transit-street.js';
 import {prefetchService} from './transit-service.js';
+import {serviceDay} from './service-days.js';
 import {installFleet} from './fleet-demo.js';
 import {buildStreetLighting} from './street-lighting.js';
 import {setupWater} from './water-setup.js';
@@ -3213,7 +3214,7 @@ try {
     let response = await takeSceneRequest(window, url)?.catch(() => null) ?? await fetch(url, {cache: 'no-cache'});
     if (response.status === 404) response = await fetchPatiently(url, {cache: 'no-cache'});  // just after a release
     if (!response.ok) throw new Error(`Scene request failed (${response.status}).`);
-    return readScene(response);
+    return serviceDay(await readScene(response));
   };
   const data = await (citySettings.openScene?.(sceneUrl, readManifest) ?? readManifest(sceneUrl));
   if (data.version === 2 && data.kind === 'street-atlas') {

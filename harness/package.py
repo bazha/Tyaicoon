@@ -23,6 +23,8 @@ from .scene_tiles import TILE_NAME, reassemble, record_key
 from .tile_packs import pack_names
 from .validation import validate_scene, verify
 
+SERVICE_FILES = ("liveTransit", "transitJunctions", "transitSetbacks")
+
 
 def runtime_files(manifest, folder=None):
     """The names of the files that a tiled scene needs at runtime. Those of calendar areas are named in files of `folder`."""
@@ -33,8 +35,10 @@ def runtime_files(manifest, folder=None):
         names.add(ref["file"])
     if any(not TILE_NAME.fullmatch(name) for name in names):
         raise ValueError("Unexpected tile filename")
-    for key in ("trafficNetwork", "liveTransit", "transitJunctions", "transitSetbacks"):
-        if ref := manifest.get(key):
+    # With the timetables of other kinds of day (game/src/service-days.js).
+    services = [part.get(key) for part in (manifest, *manifest.get("serviceDays", ())) for key in SERVICE_FILES]
+    for ref in (manifest.get("trafficNetwork"), *services):
+        if ref:
             name = ref["file"]
             if not re.fullmatch(r"(traffic-network|transit|transit-lanes|transit-setbacks)-[0-9a-f]{16}\.json", name):
                 raise ValueError(f"Unexpected companion filename: {name}")
