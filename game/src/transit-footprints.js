@@ -33,6 +33,9 @@ export function reserveTransferFront(parts, gap) {
 const TRACKS_APART=2.5;  // metres between the middles of two tracks on which trams pass each other
 const NOSE_M=4;        // the front of a tram that is checked against a bus
 const GRAZE_M=.6;      // a bus on a turn may touch a standing one by this much
+// On a bend of radius r a bus needs up to BEND_M2/r metres more at either side: its nose swings out and its rear cuts in.
+// Two that come towards each other there take turns when their lanes are not that far apart.
+const BEND_M2=18, BEND_MOST_M=2;
 const JAM_S=10;        // seconds that two buses keep each other waiting before one goes on past the other
 const COUPLED=1;       // the nose of one is inside the other: their boxes are compared, as for buses
 
@@ -57,7 +60,7 @@ function trackGap(p,n,f){
 }
 
 const JOIN_M=3, JOIN_AHEAD_M=30, JOIN_STEP_M=2;
-const BUS_AHEAD_M=20, ALONG_M=2.6, ALONG_COS=.7;  // buses in lanes side by side pass each other
+const BUS_AHEAD_M=26, ALONG_M=2.6, ALONG_COS=.7;  // buses in lanes side by side pass each other
 const SWING_M=3;  // the nose of a long bus swings out of its way on a tight turn
 
 // Each two of one kind that may be in reach of each other, from a grid with cells as large as the longest reach. A pair
@@ -88,16 +91,24 @@ function takeTurns(records) {
       r.ahead.push({at,...p,dx:(p.x-last.x)/size,dz:(p.z-last.z)/size});
       last=p;
     }
+    if(!r.rail)r.ahead.forEach((p,i,all)=>{
+      const a=all[Math.max(0,i-2)],b=all[Math.min(all.length-1,i+2)];
+      const turn=Math.abs(Math.atan2(a.dx*b.dz-a.dz*b.dx,a.dx*b.dx+a.dz*b.dz));
+      p.swing=Math.min(BEND_MOST_M,BEND_M2*turn/Math.max(JOIN_STEP_M,b.at-a.at));
+    });
     return r.ahead;
   };
   const meet=(p,q,rails)=>{
-    if(Math.abs(p.x-q.x)>JOIN_M)return false;
+    const swing=rails ? 0 : p.swing+q.swing;
+    if(Math.abs(p.x-q.x)>JOIN_M+swing)return false;
     const apart=Math.hypot(p.x-q.x,p.z-q.z);
-    if(rails || apart>JOIN_M)return apart<=JOIN_M;
+    if(rails)return apart<=JOIN_M;
     const cos=p.dx*q.dx+p.dz*q.dz;
+    if(cos<-ALONG_COS)return apart<=ALONG_M+swing;
+    if(apart>JOIN_M)return false;
     // Behind another bus on the same way the ordinary following distance holds.
     if(cos>ALONG_COS && (p.at<=0 || q.at<=0))return false;
-    return Math.abs(cos)<=ALONG_COS || apart<=ALONG_M;
+    return cos<=ALONG_COS || apart<=ALONG_M;
   };
   for(const [a,b,rails] of pairsInReach(going)){
     const reach=(a.length+b.length)/2+2*(rails ? JOIN_AHEAD_M : BUS_AHEAD_M);

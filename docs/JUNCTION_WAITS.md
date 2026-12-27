@@ -59,6 +59,8 @@ Limits: only trams with `tram` as their mode and streets at ground level count. 
 
 ## Buses that meet at a turn
 
+On a bend a bus needs more room than its lane: its nose swings out and its rear cuts in. Two that come towards each other there go through it one after the other, unless their lanes are far enough apart for that bend.
+
 Where the ways of two buses cross or join, one goes and the other waits in front of that place, as trams do. The first is the one already there, or else the nearer one that is not standing. A bus on a turn may touch one that stands beside its way by up to 0.6 m. Two that still keep each other waiting for 10 s go past each other, one after the other (`limitTransitAdvances`).
 
 A tram does not wait for one that it only passes beside, with at least 2.5 m between the tracks. Three trams could otherwise wait for each other for good, each with its tail near the way of the next one.
