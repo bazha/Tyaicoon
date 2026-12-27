@@ -387,7 +387,7 @@ export function createTransitFollow(index, options = {}) {
     if(!spec?.joint)return xy;
     const path=entryPath(e);
     const rig=transitRig({shape:e.shape,xy,meter:e.metre,offset:lateralAt(e,e.metre),xyAt:path?.xyAt,
-      turnBend:connectionBend(e,xy,e.metre)},spec);
+      turnBend:connectionBend(e,xy,e.metre),transfer:true},spec);
     return [...rig.xy,rig.bend];
   }
   const span=(a,b)=>Math.hypot((a[0]-b[0])*mx,(a[1]-b[1])*mz);

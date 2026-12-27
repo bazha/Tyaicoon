@@ -1,6 +1,7 @@
 // Vehicle-local axes: +X forward, +Y up, +Z right. Dimensions are metres.
 import * as T from 'three';
 import {coachwork} from './fleet-body.js';
+import {tramModules} from './fleet-motion.js';
 import {beamArtwork,cabinArtwork,sideMarkings} from './fleet-artwork.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {MOVING_LAYER} from './cascades.js';
@@ -72,8 +73,8 @@ function surfaceTexture(windows) {
 }
 
 // A low-floor street tram (bodyStyle "tram"): spec.sections gives the relative lengths of its modules, which
-// hang one behind the other from articulations. The running rig has one bend (front module to last); pose()
-// shares it evenly between the articulations, so the modules follow a curve. Doors are on the right (+Z) side,
+// hang one behind the other from articulations. On its track the running rig has a bend for each articulation; off it,
+// at a turnaround, it has one (front module to last), and pose() shares it evenly between them. Doors are on the right (+Z) side,
 // a pantograph stands on the middle module, and the bogies are hidden behind dark skirts.
 function tramTemplate(spec,{display=''}={}) {
   const library=new Map(), root=new T.Group(), maps=[];
@@ -92,9 +93,7 @@ function tramTemplate(spec,{display=''}={}) {
   }
   const cabinMap=cabinArtwork();maps.push(cabinMap);
   library.set('cabin',material('#97b4c3',{map:glassMap,emissiveMap:cabinMap}));
-  const L=spec.length,W=spec.width??2.4,H=spec.height??3.5,w=W/2,gap=.55;
-  const weights=spec.sections??[8,4.2,7.6,4.2,8], sum=weights.reduce((a,b)=>a+b,0);
-  const lengths=weights.map(v=>v*(L-gap*(weights.length-1))/sum);
+  const L=spec.length,W=spec.width??2.4,H=spec.height??3.5,w=W/2,{gap,lengths}=tramModules(spec);
   const floor=.30, sill=.95, top=H-.16, joints=[];
   function module(len,first,last,index){
     const group=new T.Group(), batches=new Map();
@@ -147,7 +146,7 @@ function tramTemplate(spec,{display=''}={}) {
     if(last)bogie(-f+2.6);
     if(!first && !last && len>6)bogie(0);
     // Pantograph on the middle module: a frame on the roof, two lower and two upper arms, and the collector head.
-    if(index===Math.floor(weights.length/2)){
+    if(index===Math.floor(lengths.length/2)){
       box(trim,0,top+.18,0,2.2,.12,1.5);
       for(const k of [-1,1]){
         for(const [from,to] of [[[-.9,top+.24,k*.45],[.1,top+.95,k*.25]],[[.1,top+.95,k*.25],[-.35,top+1.55,k*.05]]]){
@@ -211,7 +210,7 @@ function tramTemplate(spec,{display=''}={}) {
     cabin.emissiveIntensity=night?.96:0;
   }
   function pose(bend=0){
-    for(const joint of joints)joint.rotation.y=bend/joints.length;
+    joints.forEach((joint,i)=>{joint.rotation.y=Array.isArray(bend)?bend[i]:bend/joints.length;});
   }
   pose();lighting(false);
   root.traverse(o=>o.layers.set(MOVING_LAYER));

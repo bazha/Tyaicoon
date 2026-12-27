@@ -215,10 +215,12 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
       // Every detail level uses the same axle-derived reference point.
       const rig=transitRig(state,spec),yaw=rig.xy[2];
       const [rootX,rootZ]=model.project(rig.xy);
-      const rootY=elevation(rig.xy,rootX,rootZ,state.boardingLane??state.alignedLane)+.48;
+      // The model's own point of a tram is beside its track on a bend, so its height is taken on the track.
+      const ground=rig.ground??rig.xy,[groundX,groundZ]=model.project(ground);
+      const rootY=elevation(ground,groundX,groundZ,state.boardingLane??state.alignedLane)+.48;
       const rear=rig.tailAxle;
       const [rx,rz]=model.project(rear);
-      const slope=Math.atan2(rootY-.48-elevation(rear,rx,rz),Math.max(1,Math.hypot(rootX-rx,rootZ-rz)));
+      const slope=Math.atan2(rootY-.48-elevation(rear,rx,rz),Math.max(1,Math.hypot(groundX-rx,groundZ-rz)));
       const sections=transitFootprints({...state,rig},spec,model.project);
       if (full) {
         asset.displayState=state;
@@ -231,7 +233,7 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
         const frontTravel=continuous?previous.frontTravel+Math.hypot(ax-previous.ax,az-previous.az):state.meter;
         const rearTravel=continuous?previous.rearTravel+Math.hypot(rx-previous.rx,rz-previous.rz):state.meter;
         asset.axles={time:tripTime,meter:state.meter,ax,az,rx,rz,frontTravel,rearTravel};
-        asset.pose(rig.bend,frontTravel,rig.steer,rig.wheelbase,rearTravel);
+        asset.pose(rig.bends??rig.bend,frontTravel,rig.steer,rig.wheelbase,rearTravel);
         asset.lighting(night,state.braking,false,tripTime,state.indicator);
       } else {
         let box=farSpec.get(spec);

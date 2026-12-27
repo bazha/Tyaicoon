@@ -11,6 +11,12 @@ export function runningGear(spec) {
   return {rear,base:(spec.body==='transit'?L/2-(spec.frontOverhang??Math.min(2.42,L*.27)):L*.31)-rear};
 }
 
+// The modules of a street tram (bodyStyle "tram") from the front, in metres, with the gap between two of them.
+export function tramModules(spec) {
+  const gap=.55, weights=spec.sections??[8,4.2,7.6,4.2,8], sum=weights.reduce((a,b)=>a+b,0);
+  return {gap,lengths:weights.map(v=>v*(spec.length-gap*(weights.length-1))/sum)};
+}
+
 export const initialDrive=()=>({x:0,z:0,yaw:0,tailYaw:0,speed:0,distance:0,steer:0,braking:false});
 
 // A closed stadium course with two 14 m straights and two 15 m radius bends.

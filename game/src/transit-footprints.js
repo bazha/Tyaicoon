@@ -1,5 +1,5 @@
 import {pointAlong} from './transit-service.js';
-import {runningGear} from './fleet-motion.js';
+import {runningGear,tramModules} from './fleet-motion.js';
 import {bodyOverlap} from './traffic-collisions.js';
 
 // The previous model is still visible until the tick boundary. In
@@ -316,9 +316,87 @@ function trailerBlock(path,spec,gear,base){
   return values;
 }
 
+// A tram goes where its rails go. Its nose, its articulations and its tail are on the track, and each module is straight
+// between two of them. As one bend in the middle of 32 m its nose would swing out by metres, into a tram beside it.
+const trackSample=.5, trackBlock=64;  // metres between two kept points of a track, and points kept at once
+const tracks=new WeakMap();
+const onRails=(state,spec)=>spec.bodyStyle==='tram' && Boolean(state.shape || state.xyAt) &&
+  !state.transfer && state.turnBend==null;
+
+// The way of a tram as metre -> [lon, lat]. Beyond the ends of its line it goes straight on.
+function trackOf(state){
+  const {shape,xyAt,roadOffset}=state;
+  if(!shape)return xyAt;
+  const first=shape[0][2],last=shape.at(-1)[2],offset=state.offset??0;
+  const beyond=(at,m)=>{
+    if(m>=first && m<=last)return at(m);
+    const end=m<first?first:last,inside=m<first?Math.min(last,first+1):Math.max(first,last-1);
+    const a=at(end),b=at(inside),f=(m-end)/((end-inside)||1);
+    return [a[0]+(a[0]-b[0])*f,a[1]+(a[1]-b[1])*f];
+  };
+  if(xyAt)return m=>beyond(xyAt,m);
+  if(roadOffset)return m=>beyond(at=>pointAlong(shape,at,roadOffset(at)),m);
+  let byOffset=tracks.get(shape);
+  if(!byOffset)tracks.set(shape,byOffset=new Map());
+  let blocks=byOffset.get(offset);
+  if(!blocks)byOffset.set(offset,blocks=new Map());
+  const kept=m=>{
+    const at=(m-first)/trackSample,key=Math.floor(at/trackBlock);
+    let block=blocks.get(key);
+    if(!block){
+      blocks.set(key,block=new Float64Array(2*trackBlock+2));
+      for(let i=0;i<=trackBlock;i++){
+        const p=pointAlong(shape,Math.min(last,first+(key*trackBlock+i)*trackSample),offset);
+        block[2*i]=p[0];block[2*i+1]=p[1];
+      }
+    }
+    // The last piece of a line is shorter.
+    const i=2*Math.floor(at-key*trackBlock),start=first+Math.floor(at)*trackSample;
+    const f=(m-start)/(Math.min(trackSample,last-start)||1);
+    return [block[i]+(block[i+2]-block[i])*f,block[i+1]+(block[i+3]-block[i+1])*f];
+  };
+  return m=>beyond(kept,m);
+}
+
+function railRig(state,spec){
+  const {meter}=state,track=trackOf(state),{gap,lengths}=tramModules(spec);
+  const [lon,lat]=state.xy,mx=eastScale(lat),mz=111132;
+  // Metres east and north of the vehicle's own point. Beside its track (it changes over to another place) all of it is.
+  const middle=track(meter),at=m=>{const p=track(m);return [(p[0]-middle[0])*mx,(p[1]-middle[1])*mz];};
+  let m=meter+spec.length/2,from=at(m),yaw=state.xy[2];
+  const modules=[],bends=[];
+  lengths.forEach((own,i)=>{
+    const ends=(i>0)+(i<lengths.length-1),length=own+gap/2*ends;
+    // The place on the track that is this far from the last one: on a bend a little more along the track.
+    let on=m-length,to=at(on);
+    for(let turn=0;turn<2;turn++){
+      on-=length-Math.hypot(from[0]-to[0],from[1]-to[1]);
+      to=at(on);
+    }
+    const dx=from[0]-to[0],dn=from[1]-to[1];
+    // Where the way ends the module keeps the direction of the one before it.
+    const next=Math.hypot(dx,dn)>length/2?Math.atan2(dn,dx):yaw;
+    if(i)bends.push(wrap(next-yaw));
+    yaw=next;
+    const tail=[from[0]-length*Math.cos(yaw),from[1]-length*Math.sin(yaw)];
+    modules.push({xy:[lon+(from[0]+tail[0])/2/mx,lat+(from[1]+tail[1])/2/mz,yaw],length});
+    from=tail;m=on;
+  });
+  // The model hangs from its front module, whose nose is half the length ahead of the model's own point.
+  const front=modules[0],ahead=(spec.length-front.length)/2;
+  const gear=runningGear(spec);
+  return {meter,xy:move(front.xy,-ahead,front.xy[2]),bend:bends.reduce((a,b)=>a+b,0),bends,modules,ground:state.xy,
+    steer:0,wheelbase:gear.base,poweredAxle:front.xy,tailAxle:modules.at(-1).xy,hinge:front.xy,gear};
+}
+const moduleFootprints=(rig,state,spec,project)=>rig.modules.map(({xy,length})=>{
+  const [x,z]=project(xy);
+  return {x,z,dx:Math.cos(xy[2]),dz:-Math.sin(xy[2]),length,width:spec.width??2.4,id:state.trip[0],speed:state.speed??0};
+});
+
 export function transitRig(state,spec){
   const saved=state.rig;
   if(saved && saved.meter===state.meter)return saved;
+  if(onRails(state,spec))return railRig(state,spec);
   const gear=runningGear(spec),meter=state.meter,path=state.xyAt;
   if(!spec.joint || !path){
     const bend=spec.joint?transitRear(state,spec).bend:0,yaw=state.xy[2];
@@ -339,7 +417,8 @@ export function transitRig(state,spec){
 }
 
 export function interpolateTransitRig(a,b,f){
-  if(!a || !b)return undefined;
+  // A tram is put on its track again at the metre shown.
+  if(!a || !b || a.modules || b.modules)return undefined;
   const mix=(x,y)=>x+(y-x)*f,from=a.xy,to=b.xy;
   const yaw=from[2]+wrap(to[2]-from[2])*f,bend=mix(a.bend,b.bend),gear=a.gear;
   const xy=[mix(from[0],to[0]),mix(from[1],to[1]),yaw];
@@ -403,6 +482,7 @@ function footprintRig(state,spec){
 }
 
 export function transitStaticFootprints(state,spec,project) {
+  if(onRails(state,spec))return moduleFootprints(railRig(state,spec),state,spec,project);
   const rig=footprintRig(state,spec);
   const [x,z]=project(rig.xy), yaw=rig.xy[2], length=spec.length, width=spec.width??2.55;
   return bodyFootprints({x,z,yaw,length,width,id:state.trip[0],speed:state.speed,
@@ -411,6 +491,7 @@ export function transitStaticFootprints(state,spec,project) {
 
 export function transitFootprints(state,spec,project) {
   const rig=transitRig(state,spec);
+  if(rig.modules)return moduleFootprints(rig,state,spec,project);
   const [x,z]=project(rig.xy), yaw=rig.xy[2], length=spec.length, width=spec.width??2.55;
   return bodyFootprints({x,z,yaw,length,width,id:state.trip[0],speed:state.speed,
     joint:spec.joint,bend:rig.bend});

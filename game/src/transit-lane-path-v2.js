@@ -353,7 +353,7 @@ export function laneSequenceState(paths, data, trip, state, pose) {
   if (!path) {
     if (!pose?.xy?.every(Number.isFinite)) return state;
     const speed = pose.speed ?? state.speed;
-    return {...state, shape, xy: pose.xy.slice(), meter: pose.meter ?? state.meter, speed, braking: speed < .5 || state.braking};
+    return {...state, shape, xy: pose.xy.slice(), meter: pose.meter ?? state.meter, offset: 1.75, roadOffset: undefined, xyAt: undefined, speed, braking: speed < .5 || state.braking};
   }
   const meter = pose?.meter ?? state.meter, speed = pose?.speed ?? state.speed;
   const xy = path?.xyAt(meter) ?? pointAlong(shape, meter, 1.75);
