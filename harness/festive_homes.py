@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Lights on ordinary homes: strings along the roof, icicles under its eaves, things in the windows and at the door
-(docs/BUILD.md, Lights on homes).
+"""Lights on ordinary homes: strings along the roof, icicles under its eaves, things in the windows and at the door, and lights on
+the balconies of apartment blocks (docs/BUILD.md, Lights on homes).
 
 A neighbourhood says how common they are, what they are and in which colours. Which home has them is invented: it follows from a
 seed and the building's id and says nothing about the people who live there. The strings hang on the roof that the game draws for
@@ -43,8 +43,12 @@ DOORS = dict(share=0.3, things=dict(wreath=4, garland=2, lights=2))
 # There is one kind, so they have a share and no things. A study without `icicles` has none.
 ICICLES = dict(share=0.2)
 ICICLE_M, ICICLE_ROOM_M = (0.35, 0.8), 0.3
-PLACES = dict(windows=(WINDOWS, WINDOW_THINGS), doors=(DOORS, DOOR_THINGS), icicles=(ICICLES, ()))
-DEFAULTS = dict(share=0.4, things=dict(eaves=5, gable=3, outline=1), palettes=dict(warm=9, amber=3, cool=2, mixed=3), windows=None, doors=None, icicles=None)
+# What is on the railing of a balcony: a string of lights along it, or a short curtain of them below it. The share is that of the
+# balconies, not of the blocks, since each flat decides for itself. A study without `balconies` has none.
+BALCONY_THINGS = ("string", "curtain")
+BALCONIES = dict(share=0.12, things=dict(string=3, curtain=2))
+PLACES = dict(windows=(WINDOWS, WINDOW_THINGS), doors=(DOORS, DOOR_THINGS), icicles=(ICICLES, ()), balconies=(BALCONIES, BALCONY_THINGS))
+DEFAULTS = dict(share=0.4, things=dict(eaves=5, gable=3, outline=1), palettes=dict(warm=9, amber=3, cool=2, mixed=3), windows=None, doors=None, icicles=None, balconies=None)
 # How the game draws an ordinary wall: the width of a bay in metres (bayWidths), then the glass in 128ths of a bay and of a storey:
 # width, distance from the top, height (paintFacade). Where BALCONY is set, every third bay has a balcony or a box, and is left
 # out. Its glass starts that many 128ths of a storey higher.
@@ -57,6 +61,12 @@ PANES = {
     "shopfront": (4, 46, 33, 58),           # above the shop, which has no window of a home
 }
 BALCONY = {"panel": 0, "rendered": 16}
+# The balconies that the game builds: the width of a bay in metres, the part of it that the balcony takes, and how far its front
+# stands out. Those of `panel` are on every third bay (building-fabric.js), those of `panel-balcony` beside its stairs
+# (panel-blocks.js). Balconies that are only painted on the wall, or lie inside it, have no railing in front to hang lights on.
+RAILINGS = {"panel": (3.3, 0.76, 0.85), "panel-balcony": (2.95, 1, 0.9)}
+RAIL_OFF_M, RAIL_END_M, CURTAIN_M = 0.06, 0.1, (0.35, 0.6)
+PLANT_M, PLANT_ROOM_M = 0.8, 3       # a flat roof over 7 m with room for it carries a unit, which lowers the storeys
 # The door of the game: the width of its frame, and its top above the foot of the building. Below
 # LOW_M it is a hatch. The pane of its leaf starts at 1 m and ends 0.32 m below the top.
 DOOR_M, DOOR_TOP_M, LOW_M, WREATH_M = 1.65, 2.45, 1.9, 0.55
@@ -169,6 +179,60 @@ def panes(polygon, props):
                 yield left, right, storey * high / 128, (turn * along[1], -turn * along[0])
 
 
+def has_plant(ring):
+    """Whether the game surely finds room for a unit on a flat roof: a triangle with an inscribed circle of 3 m in every way to cut
+    this open ring into triangles. Which way the game takes, only its triangulation knows."""
+    count, least = len(ring), {}
+    for span in range(2, count):
+        for i in range(count - span):
+            k, ways = i + span, []
+            for j in range(i + 1, k):
+                a, b, c = ring[i], ring[j], ring[k]
+                area = abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+                radius = area / (math.dist(a, b) + math.dist(b, c) + math.dist(c, a))
+                ways.append(max(radius, least.get((i, j), 0), least.get((j, k), 0)))
+            least[i, k] = min(ways)
+    return least[0, count - 1] > PLANT_ROOM_M
+
+
+def railings(polygon, props):
+    """(left end, right end, unit normal pointing out, name) of the fronts of the balconies, as seen from outside, each end as
+    (x, height above the foot, z). Nothing where the storeys or the balconies cannot be told from the outline alone."""
+    fabric, height = props["fabric"], props["height_m"]
+    ring, beside_stairs = list(polygon.exterior.coords), fabric["family"] == "panel-balcony"
+    bay_m, part, deep = RAILINGS[fabric["family"]]
+    walls, turn, top = walls_of(ring), 1 if polygon.exterior.is_ccw else -1, wall_top(polygon, props)
+    if fabric["roof"] == "flat" and height > 7:
+        if polygon.interiors or len(ring) > 40 or fabric.get("roof_housings") or not has_plant(ring[:-1]):
+            return
+        top -= PLANT_M
+    sill = min(height * 0.08, 0.48)
+    levels = max(1, props.get("floors") or math.floor((top - sill) / (fabric.get("storey_m") or 3.25) + 0.5))
+    storey, ways = (top - sill) / levels, [((b[0] - a[0]) / length, (b[1] - a[1]) / length) for a, b, length in walls]
+    divided = any(p[0] * q[0] + p[1] * q[1] > 0.5 for p, q in zip(ways, ways[1:] + ways[:1]))
+    if beside_stairs and (storey <= 2.1 or fabric.get("panel_entrances") or divided):
+        return                              # stairs in places of their own, or a front that a point of the map divides
+    long = max(range(len(walls)), key=lambda k: walls[k][2])
+    for k, ((a, _, length), along) in enumerate(zip(walls, ways)):
+        if beside_stairs:
+            blank = length <= 8 or abs(along[0] * ways[long][0] + along[1] * ways[long][1]) < 0.6
+        else:
+            blank = length < max(16, 0.7 * walls[long][2])
+        if blank:
+            continue
+        bays, stairs = (max(1, math.floor(length / m + 0.5)) for m in (bay_m, 14.4))
+        out, half = (turn * along[1], -turn * along[0]), part / 2 * length / bays - RAIL_END_M
+        for bay in range(bays):
+            stair = math.floor((math.floor((bay + 0.5) * stairs / bays) + 0.5) * bays / stairs)
+            if (abs(bay - stair) != 1) if beside_stairs else (bay % 3 != 2):
+                continue
+            for floor in range(1, int(levels)):
+                rail = sill + storey * floor + (0.365 * storey if beside_stairs else min(0.78, 0.3 * storey))
+                left, right = ((a[0] + along[0] * s + deep * out[0], rail, a[1] + along[1] * s + deep * out[1])
+                               for s in ((bay + 0.5) * length / bays + side * half for side in (turn, -turn)))
+                yield left, right, out, f"balcony {k} {bay} {floor}"
+
+
 class Town:
     """The buildings and roads of a scene in metres east (x) and south (z) of its middle."""
 
@@ -203,16 +267,26 @@ class Town:
         """The game sets a building on the highest ground under its outline."""
         return max(self.ground(x, z) for x, z in polygon.exterior.coords)
 
-    def is_home(self, index):
-        """An ordinary home. In a large or tall house nobody decorates the whole roof, and what stands in its windows is for each
-        flat to say. A hand-made model has a roof and windows of its own, which this does not read yet."""
+    def is_residential(self, index):
+        """An ordinary building that people live in. A hand-made model has a roof and windows of its own, which this does not read yet."""
         feature, polygon = self.features[index], self.polygons[index]
         props = feature["properties"]
-        fabric, height = props.get("fabric") or {}, props.get("height_m") or 0
         return (props.get("use") == "residential" and feature["id"] not in self.modelled and not props.get("roof_plan")
-                and not props.get("vacant_treatment") and fabric.get("roof") and fabric.get("family") != "canopy"
-                and 2.5 <= height <= TALL_M and (props.get("floors") or 0) <= 3
-                and polygon.is_valid and SMALL_M2 <= polygon.area <= LARGE_M2)
+                and not props.get("vacant_treatment") and (props.get("fabric") or {}).get("roof") and (props.get("height_m") or 0) >= 2.5
+                and polygon.is_valid and polygon.area >= SMALL_M2)
+
+    def is_home(self, index):
+        """A small one. In a large or tall house nobody decorates the whole roof, and what stands in its windows is for each flat to say."""
+        props = self.features[index]["properties"]
+        return (self.is_residential(index) and props["fabric"].get("family") != "canopy" and props["height_m"] <= TALL_M
+                and (props.get("floors") or 0) <= 3 and self.polygons[index].area <= LARGE_M2)
+
+    def balconies(self, index):
+        """The railings of a building of flats (see railings) with nothing close in front of them."""
+        props = self.features[index]["properties"]
+        if not self.is_residential(index) or props["fabric"].get("family") not in RAILINGS:
+            return []
+        return [row for row in railings(self.polygons[index], props) if all(self.in_the_open(index, *row[:3], away) for away in (0.5, 3, 6))]
 
     def windows(self, index):
         """The panes of a home that face the street, in the open and large enough for a thing. A flat panel or rendered building over
@@ -338,6 +412,20 @@ def ornament_of(town, index, things, roll):
     return [(left, right, high, DOOR_THINGS[thing])]
 
 
+def balconies_of(town, index, rules, roll):
+    """(a, b, 0, look) of the lights on the balconies of a building. Each balcony has a thing, colours and a roll of its own."""
+    foot, colours = town.foot(town.polygons[index]), list(PALETTES)
+    for a, b, out, name in town.balconies(index):
+        own = lambda question: roll(f"{question} on {name}")  # noqa: B023, E731  used within this turn only
+        if own("lights") >= rules["balconies"]["share"]:
+            continue
+        number = (16, 22, 34)[int(3 * own("gap"))]
+        if ranking(rules["balconies"]["things"], own)[0] == "curtain":
+            number = -round(100 * (CURTAIN_M[0] + (CURTAIN_M[1] - CURTAIN_M[0]) * own("length")))
+        ends = ((p[0] + RAIL_OFF_M * out[0], foot + p[1], p[2] + RAIL_OFF_M * out[1]) for p in (a, b))
+        yield *ends, 0, [colours.index(ranking(rules["palettes"], own)[0]), number, int(256 * own("phase"))]
+
+
 def compile_homes(spec, scene, name):
     """(the `homes` of the group's file, [([longitude, latitude, height] of a cell, content of its file)], how many are lit)."""
     where = f"the homes of {name!r}"
@@ -358,11 +446,13 @@ def compile_homes(spec, scene, name):
         raise ValueError(f"No building has the id {', '.join(missing)}, left out in {where}. Did the map change it?")
     cells, lit = defaultdict(lambda: ([], [], [], [])), 0
     for index, feature in enumerate(town.features):
-        if feature["id"] in without or not town.is_home(index):
+        if feature["id"] in without or not town.is_residential(index):
             continue
         polygon = town.polygons[index]
         spot = polygon.representative_point()
         rules = next((rules for zone, rules in zones if zone.covers(spot)), base)
+        if not town.is_home(index):         # a building of flats: nothing but its balconies
+            rules = dict(rules, share=0, windows=None, doors=None, icicles=None)
         roll = lambda question: dice(seed, feature["id"], question)  # noqa: B023, E731  used within this turn only
         palette, strings, things, doors, icicles = list(PALETTES).index(ranking(rules["palettes"], roll)[0]), [], [], [], []
         if roll("lights") < rules["share"]:
@@ -375,6 +465,8 @@ def compile_homes(spec, scene, name):
             doors = [(a, b, high, [palette, thing, int(256 * roll("door"))]) for a, b, high, thing in ornament_of(town, index, rules["doors"]["things"], roll)]
         if rules["icicles"] and roll("icicles") < rules["icicles"]["share"]:
             icicles = [(a, b, 0, [palette, -round(100 * long), int(256 * roll(f"icicles {k}"))]) for k, (a, b, long) in enumerate(icicles_of(town, index, roll))]
+        for row in balconies_of(town, index, rules, roll) if rules["balconies"] else ():
+            (strings if row[3][1] > 0 else icicles).append(row)
         for rows, more in zip(cells[round(spot.x / CELL_M), round(spot.y / CELL_M)], (strings, things, doors, icicles)):
             rows += more
         lit += bool(strings or things or doors or icicles)
