@@ -378,3 +378,45 @@ test('a private car waits for crossing traffic and resumes on its own path',()=>
   const link={...straight('link',64,0),length:1};
   assert.equal(privateAdvance({...car,next:{lane:link}},7,.5,collisionIndex()),4.5);
 });
+
+// A two-way street along +x that divides at 0,0 into two one-way halves. Cars keep to the right.
+function dividedStreet(angle=9,length=64){
+  const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+  const lane=(id,x,z,dx,dz,size,offsetM)=>({id,offsetM,length:size,next:[],siblings:[],parts:[{x,z,dx,dz,length:size,at:0}]});
+  const leaving=lane('leaving',-64*c,64*s,c,-s,64,0),out=lane('out',0,0,1,0,64,1.6);
+  const coming=lane('coming',64,0,-1,0,64,1.6),entering=lane('entering',0,0,-c,-s,length,0);
+  const onward=lane('onward',-length*c,-length*s,-c,-s,64,0);
+  leaving.next=[{lane:out,turn:'through'}];coming.next=[{lane:entering,turn:'through'}];entering.next=[{lane:onward,turn:'through'}];
+  return {leaving,out,coming,entering,onward};
+}
+
+test('a car that waits where a street divides leaves the way of the other half free',()=>{
+  const {leaving,out,coming,entering}=dividedStreet();
+  for(const length of [4.7,5.3,7.4])for(let at=length/2;at<=14;at+=.25){
+    const waiting=privateBody({id:'waiting',lane:entering,m:at,next:entering.next[0],length,width:1.9,
+      connector:{old:coming,turn:'through'}},at,0);
+    for(let m=50;m<72;m+=.25){
+      const car={id:'leaving',lane:leaving,m,next:leaving.next[0],length:4.7,width:1.9};
+      assert.equal(bodyOverlap(privateBody(car,m,0),waiting,0),0,`${length} m car waiting at ${at.toFixed(2)}, the other at ${m}`);
+    }
+  }
+  assert.ok(connectorExit(leaving,out)<=1,'the leaving car is on its side soon after the halves meet');
+});
+
+test('a car follows an even curve where the street divides, also on a short link',()=>{
+  for(const length of [2,5,8,12,64]){
+    const {coming,entering,onward}=dividedStreet(9,length);
+    let last=null;
+    const step=(car,m)=>{
+      const body=privateBody({id:'car',length:4.7,width:1.9,...car,m},m,0);
+      if(last){
+        assert.ok(Math.hypot(body.x-last.x,body.z-last.z)<.2,`no jump on a ${length} m link at ${m.toFixed(1)}`);
+        assert.ok(body.dx*last.dx+body.dz*last.dz>Math.cos(8*Math.PI/180),`no sharp turn on a ${length} m link at ${m.toFixed(1)}`);
+      }
+      last={...body};
+    };
+    for(let m=50;m<64;m+=.1)step({lane:coming,next:coming.next[0]},m);
+    for(let m=0;m<length;m+=.1)step({lane:entering,next:entering.next[0],connector:{old:coming,turn:'through'}},m);
+    for(let m=0;m<12;m+=.1)step({lane:onward,connector:{old:entering,turn:'through'}},m);
+  }
+});

@@ -111,6 +111,10 @@ function connector(old,lane){
   // side of a two-way road. Complete its lateral move before the shared
   // node, where oncoming cars already occupy the other half of the road.
   const taper=from<=0 && to>=1 && alignment>.75 && mismatch>=1;
+  // The same the other way round: where the road divides, a car keeps to its side until the halves are apart. If it
+  // came back to the middle at once, one that waits there would stand in the way of the cars that leave the other half.
+  const parting=old.offsetM>=1 && to<=0 && !turning && mismatch>=1 && !lane.siblings?.length &&
+    lane.junction!=='roundabout' && old.junction!=='roundabout';
   // On a bend of the same two-way street, round both halves of the
   // curve symmetrically. A late inside turn sweeps into the other lane.
   const bend=turning && alignment>.25 && old.way!=null && old.way===lane.way &&
@@ -119,11 +123,14 @@ function connector(old,lane){
   // second queue before either driver has been admitted to the merge.
   const sharedTaper=taper && old.siblings?.length;
   let entry=sharedTaper ? Math.min(old.length*.35, 3) : bend ? 5 : taper ? Math.min(old.length*.65,maxEntry,4*mismatch+2)
-    : turning ? Math.min(old.length*.35,clamp(mismatch*.75,1,2.7)) : 0;
+    : turning ? Math.min(old.length*.35,clamp(mismatch*.75,1,2.7)) : parting ? Math.min(1,old.length*.35) : 0;
   // A shared OSM node is the unshifted centreline. The marked approach
   // lane may be several metres to one side. Join the legal exit after its
   // curve has cleared the turn instead of cutting back to the shared node.
-  let exit=Math.min(lane.length,sharedTaper ? 6 : bend ? 5 : taper ? 1 : turning ? clamp(5+mismatch,5,10) : 5);
+  // It leaves the end of a short link to the next connector, which needs none of it where the way goes straight on.
+  const last=lane.parts.at(-1),share=!parting ? 0 : (lane.next??[]).some(({lane:next})=>drivingOffset(next)>=1) ? .35 :
+    (lane.next??[]).every(({lane:next})=>last.dx*next.parts[0].dx+last.dz*next.parts[0].dz>=.88) ? 1 : .65;
+  let exit=Math.min(lane.length,sharedTaper ? 6 : bend ? 5 : taper ? 1 : parting ? Math.min(lane.length*share,maxEntry) : turning ? clamp(5+mismatch,5,10) : 5);
   // On a segmented roundabout, adjacent connectors must leave room for
   // each other. Otherwise the pose jumps when the next short link starts.
   if(old.junction==='roundabout' || lane.junction==='roundabout'){

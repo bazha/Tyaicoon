@@ -38,6 +38,7 @@ In the car bubble:
 - **When it may go.** It is let in only if its way through does not touch the way of a car already committed to the junction, or a car standing there. This looks at the junction in front of the car and no further. A committed car keeps its way claimed for 20 s of waiting, then only the ground it stands on.
 - **Lights close together.** Two lights with less than 7.5 m between them are one junction with one timer. A car does not fit between them, and on timers of their own it would have to meet both on green at once.
 - **Narrow streets.** On a two-way street mapped narrower than two cars, each keeps 1 m from the middle.
+- **Where a street divides.** A car that comes onto a one-way half keeps to its side until the halves are apart, so one that waits there leaves the way of the other half free. Not where the halves run closer together than two cars for longer than that.
 
 ## Tram tracks
 
