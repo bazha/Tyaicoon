@@ -397,8 +397,11 @@ export function crossingClaimBlocked(path,claims,occupiedBodies=false,by=null) {
       // Same-flow leaders remain governed by the receiving-space and
       // longitudinal checks. Reserve only crossings and converging exits.
       if(body.lane===other.lane && body.dx*other.dx+body.dz*other.dz>.86)continue;
-      const depth=bodyOverlap(body,other,.02);
-      const initial=occupiedBodies || other.occupied?bodyOverlap(path[0].body,other,.02):0;
+      // An oncoming car that stands beside the way is passed, however close: to stop for it would be for good if it waits
+      // for the cars behind this one.
+      const stands=occupiedBodies || other.occupied,room=stands && body.dx*other.dx+body.dz*other.dz<-.86?0:.02;
+      const depth=bodyOverlap(body,other,room);
+      const initial=stands?bodyOverlap(path[0].body,other,room):0;
       if(depth>initial+.001){by?.push(other.id);return true;}
     }
   }

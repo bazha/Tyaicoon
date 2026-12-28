@@ -420,3 +420,17 @@ test('a car follows an even curve where the street divides, also on a short link
     for(let m=0;m<12;m+=.1)step({lane:onward,connector:{old:entering,turn:'through'}},m);
   }
 });
+
+test('a way is free beside an oncoming car that stands, and keeps its clearance from the others',()=>{
+  const path=[0,2,4,6,8].map(x=>({body:{...box(x,0,1,0,4.7,1.9),lane:'a'}}));
+  const bodies=(gap,dx,more)=>{
+    const index=collisionIndex();
+    index.add({...box(6,1.9+gap,dx,0,4.7,1.9),lane:'b',id:'other',...more});
+    return index;
+  };
+  assert.equal(crossingClaimBlocked(path,bodies(.005,-1),true),false,'stands, comes the other way');
+  assert.equal(crossingClaimBlocked(path,bodies(-.05,-1),true),true,'stands in the way');
+  assert.equal(crossingClaimBlocked(path,bodies(.005,1),true),true,'stands, goes the same way');
+  assert.equal(crossingClaimBlocked(path,bodies(.005,-1)),true,'still moves');
+  assert.equal(crossingClaimBlocked(path,bodies(.005,-1,{occupied:true})),false,'has a claim and stands');
+});
