@@ -511,14 +511,20 @@ export function tripState(data, trip, time, plan={times:trip[5],legs:[],curbs:[]
 }
 export function selectBody(models,trip,date){
   const id=trip[0].replace(/^previous-day:/,"");
-  const eligible=models.filter(m=>Boolean(m.trolley)===(trip[2]==='trolleybus') && !m.heritage);
-  // A line-specific body is never part of the generic fleet draw.
-  const assigned=eligible.find(m=>m.estimatedRoutes?.includes(trip[1]) || m.estimatedTrips?.includes(id));
-  if(assigned)return assigned;
-  const candidates=eligible.filter(m=>!m.estimatedRoutes && !m.estimatedTrips);
-  if(!candidates.length)return undefined;
-  let hash=0;for(const c of date+id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
-  return candidates[hash%candidates.length];
+  // First the models that name the mode of the trip ("mode": "tram"), then those that name none. These are told apart
+  // by the trolley poles only, so without a model of its own a tram gets the body of a bus.
+  const any=models.filter(m=>!m.mode && Boolean(m.trolley)===(trip[2]==='trolleybus'));
+  for(const group of [models.filter(m=>m.mode===trip[2]),any]){
+    const eligible=group.filter(m=>!m.heritage);
+    // A line-specific body is never part of the generic fleet draw.
+    const assigned=eligible.find(m=>m.estimatedRoutes?.includes(trip[1]) || m.estimatedTrips?.includes(id));
+    if(assigned)return assigned;
+    const candidates=eligible.filter(m=>!m.estimatedRoutes && !m.estimatedTrips);
+    if(!candidates.length)continue;
+    let hash=0;for(const c of date+id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+    return candidates[hash%candidates.length];
+  }
+  return undefined;
 }
 // The trip's state on its one timeline: the plan at time minus the delay the lane simulation built up. With the
 // worker's snapshots the pose carries only the delay (and hidden / holding), so the position always comes from the
