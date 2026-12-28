@@ -97,6 +97,23 @@ const NOSE_M=.2;             // at the least between its front and the end of it
 const MARGIN_S=2;
 const HOPS=5;
 
+// Metres of these lanes, one behind the other, that are lost for standing cars: the tracks across them, and in front of
+// each the rest that a car does not fit into.
+const CAR_M=5;
+export function lostToTracks(tracks,lanes){
+  let lost=0,base=0,end=-Infinity;
+  for(const lane of lanes){
+    for(const span of tracks?.lanes.get(lane)??[]){
+      const from=base+span.from-WAIT_M,to=base+span.to+BEHIND_M;
+      if(from-end>=CAR_M)lost+=CAR_M+to-from;
+      else lost+=Math.max(0,to-end);
+      end=Math.max(end,to);
+    }
+    base+=lane.length;
+  }
+  return Math.min(lost,base);
+}
+
 // A stop line close behind the tracks would leave the rear of a car on them: it draws up nearer to the junction where
 // that is enough to stand clear. `inset` and the result are metres from the lane's end to the car's centre.
 export function insetOffTracks(tracks,lane,length,inset){
@@ -113,7 +130,8 @@ export function insetOffTracks(tracks,lane,length,inset){
 //  standing   where on a lane a car stops for its end (metres of its centre)
 //  lamp       the aspect a lane's signal shows, null without one
 //  exitLamp   the aspect of the light behind the junction at the end of the lane, if the car cannot wait there
-//  open       lets the car through the junction at the end of the lane for the next seconds, or says that it is taken
+//  open       lets the car (as it will be there, and as it is now) through the junction at the end of the lane for the
+//             next seconds, or says that it is taken
 //  arrival    seconds until a tram reaches this stretch of lane, 0 while one stands on it
 export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,exitLamp,open,arrival,gap}){
   const reach=car.m+car.length/2+Math.max(12,car.speed**2/3+8);
@@ -162,7 +180,7 @@ export function trackHold(car,tracks,t,{advance,rowsOn,standing,lamp,exitLamp,op
     const clear=(need-car.m)/Math.max(car.speed,3)+MARGIN_S;
     if(group.some(({state,span})=>arrival(state.lane,span)<clear))return true;
     let {state,base}=group[0],unlit=null;
-    const go=()=>unlit!==null && !open(unlit,clear);
+    const go=()=>unlit!==null && !open(unlit,clear,car);
     for(let hop=0;hop<HOPS;hop++){
       const {lane}=state;
       for(const other of rowsOn(lane)??[]){
