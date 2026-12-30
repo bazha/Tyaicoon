@@ -5,7 +5,7 @@ import {weather} from './weather.js';
 // Three clones built-in uniforms per material, but keeps a plain struct's value by reference.
 const uniform = {value: weather};
 const declaration = `
-  struct CityWeather { float snow; float ice; float sunward; };
+  struct CityWeather { float surface; float ice; float sunward; };
   uniform CityWeather cityWeather;
 `;
 const ice = 'vec3(0.47, 0.56, 0.63)';
@@ -25,8 +25,8 @@ const patches = `
   // The cover at which a spot turns white, between 0 (first) and 1 (last). Level ground follows the noise alone.
   // Pitched surfaces follow the sun: the side turned from it whitens first and thaws last, steep ones shed sooner.
   float snowPatches(vec2 p, float up, float sunny) {
-    float amount = cityWeather.snow;
-    if (amount == 1.0 || up < 0.28) return amount;
+    float amount = cityWeather.surface;
+    if (amount == 0.0 || amount == 1.0 || up < 0.28) return amount;
     vec2 pixel = fwidth(p);
     float span = max(pixel.x, pixel.y), far = smoothstep(0.1, 0.4, span);
     // Rotate the fine octave. Two cubic steps approximate this noise's cumulative distribution,
@@ -47,7 +47,7 @@ const patches = `
 // The second column of the view matrix is world up in the same space as the fragment normal.
 const snow = `
   #ifndef SNOW_CLEARED
-  if (cityWeather.snow > 0.0) {
+  if (cityWeather.surface > 0.0 || cityWeather.ice > 0.0) {
     #ifdef SNOW_WATER
       float cover = cityWeather.ice;
       vec3 tint = ${ice};

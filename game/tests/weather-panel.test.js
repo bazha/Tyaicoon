@@ -46,7 +46,7 @@ test('fields a report does not give are left out, never shown as zero', () => {
   const view = weatherView({live: fog, mode: 'calendar', now: Date.UTC(2026, 0, 20, 15) / 1000});
   assert.equal(view.icon, 'fog');
   assert.deepEqual(view.rows.map(row => row.label), ['Now', 'Temperature']);
-  assert.equal(view.why, 'The snow on the map follows the calendar.');
+  assert.equal(view.why, 'The calendar sets the starting snow cover.');
   // Only a temperature: no conditions row, an icon from nothing is unknown.
   const bare = checkReport({version: 1, sources: {a: {provider: 'x', fields: ['temperature']}},
     temperature: {value: 5, time: 1, from: 'a'}});

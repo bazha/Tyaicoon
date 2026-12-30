@@ -29,10 +29,10 @@ test('zero snow skips the added code and live updates reach already cloned unifo
     const key = `lights_${kind}_fragment`;
     assert.ok(ShaderChunk[key].endsWith(originalChunks[key]));
     const addition = ShaderChunk[key].slice(0, -originalChunks[key].length).trim();
-    assert.match(addition, /^#ifndef SNOW_CLEARED\s+if \(cityWeather.snow > 0\.0\) \{[\s\S]+\}\s+#endif$/);
+    assert.match(addition, /^#ifndef SNOW_CLEARED\s+if \(cityWeather.surface > 0\.0 \|\| cityWeather.ice > 0\.0\) \{[\s\S]+\}\s+#endif$/);
     assert.match(addition, /0\.94 \* smoothstep\(0\.28, 0\.62, up\)/);
     assert.match(addition, /snowPatches\(p, up, sunny\) \* slope/);
-    assert.equal(addition.match(/if \(cityWeather.snow/g).length, 1);
+    assert.equal(addition.match(/if \(cityWeather.surface/g).length, 1);
   }
   const copies = [ShaderLib.standard, ShaderLib.physical, ShaderLib.lambert].map(lib => UniformsUtils.clone(lib.uniforms));
   for (const snow of [0.2, 1, 0]) {
@@ -73,7 +73,7 @@ test('both lighting models threshold two noise scales and fade to even cover at 
     const mask = ShaderChunk[key].slice(0, -originalChunks[key].length);
     assert.doesNotMatch(mask, /texture|gl_FragCoord/);
     assert.equal(mask.match(/snowNoise\(/g).length, 3); // One definition, two samples.
-    assert.ok(mask.includes('if (amount == 1.0 || up < 0.28) return amount'));
+    assert.ok(mask.includes('if (amount == 0.0 || amount == 1.0 || up < 0.28) return amount'));
     assert.ok(mask.includes('fwidth(p)'));
     assert.ok(mask.includes('0.75 * sunny')); // The sunny side of a roof whitens last.
     assert.ok(mask.includes('smoothstep(-edge, edge, amount - rank)'));
