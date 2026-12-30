@@ -1493,7 +1493,7 @@ async function loadViewer(data, baseUrl) {
     const movingView = cameraMoved && !perfFlags.shots && !yard;
     if (measureMotion) motion.frame(time, cameraMoved && !document.hidden && !introRun?.active());
     cameraMoved = false;
-    updateHaze();
+    updateHaze(rain?.fog);
     // Shadow-casting vehicles: the staged fleet display keeps cascade 0 live; scheduled transit re-renders
     // it on the frames a bus moved, appeared or left, and cascade 1 on a later frame while a moved bus is
     // in cascade 1's share (cascades.js setTransit). Buses dwelling at stops cost nothing.
@@ -2894,7 +2894,7 @@ async function loadViewer(data, baseUrl) {
   loadStep('Warming up materials');
   await warmScene();
   loadStep('Ready');
-  updateHaze();
+  updateHaze(rain?.fog);
   streaming.frame(camera, controls.target, loadRadius());
   base?.frame(camera, camera.position.distanceTo(controls.target), {target: controls.target});
   nearGround?.update(camera.position);

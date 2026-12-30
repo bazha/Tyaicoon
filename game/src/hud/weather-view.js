@@ -114,6 +114,18 @@ export function weatherView({live, mode, manual = null, pinned = false, now, nig
     view.rows.push({label: say('temperature'), value: exactTemperature(temperature)});
     rowField.push('temperature');
   }
+  if (Number.isFinite(live?.wind?.speed)) {
+    const {speed, direction} = live.wind;
+    const bearing = speed > 0 && Number.isFinite(direction)
+      ? say('compass').split(' ')[Math.round(direction / 22.5) % 16] : null;
+    view.rows.push({label: say('wind'), value: say(bearing ? 'windFrom' : 'windSpeed', {speed, bearing})});
+    rowField.push('wind');
+  }
+  if (Number.isFinite(live?.visibility?.value)) {
+    const value = live.visibility.value.toLocaleString('en-GB');
+    view.rows.push({label: say('visibility'), value: say('metres', {value})});
+    rowField.push('visibility');
+  }
   const ground = snowText(live?.snow);
   if (ground) {
     view.rows.push({label: say('groundSnow'), value: ground});

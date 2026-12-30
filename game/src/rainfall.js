@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import * as THREE from 'three';
+import {createSnowfall} from './snowfall.js';
 import {weatherNow} from './weather-report.js';
 import {liveWeather, manualWeather, onWeatherState} from './weather.js';
 import {streetWetness, overcast} from './rain.js';
@@ -12,13 +13,17 @@ const previews = {
   light: {cloud: 0.9, drops: 0.4, wet: 0.7},
   heavy: {cloud: 1, drops: 1, wet: 1},
   drying: {cloud: 0.32, drops: 0, wet: 0.85},
+  fog: {cloud: 1, drops: 0, wet: 0, fog: 1},
+  snow: {cloud: 0.9, drops: 0, wet: 0, flakes: 0.68},
+  flurry: {cloud: 1, drops: 0, wet: 0, flakes: 1, wind: {speed: 5, direction: 270}},
+  sleet: {cloud: 1, drops: 0.34, wet: 0.67, flakes: 0.34, wind: {speed: 2, direction: 225}},
+  windy: {cloud: 1, drops: 1, wet: 1, wind: {speed: 6, direction: 270}},
 };
 export const rainChoices = Object.keys(previews);
 
 // The interval gives a possible film of water, never another dose on each poll.
 // An untyped total after snow is ambiguous. Only seed from known liquid precipitation.
-export function rainTarget(report, now) {
-  const conditions = weatherNow(report);
+export function rainTarget(report, now, conditions = weatherNow(report)) {
   const raining = conditions?.falling && liquid(conditions.type);
   const drops = !raining ? 0 : conditions.type.includes('drizzle') ? 0.23
     : conditions.intensity === 'heavy' ? 1 : conditions.intensity === 'light' ? 0.4 : 0.68;
@@ -28,6 +33,35 @@ export function rainTarget(report, now) {
   const recent = p?.rate > 0 && liquid(p.type)
     ? Math.max(0, Math.min(1, 0.4 + p.rate * 0.2) - Math.max(0, now - p.time) / drySeconds) : 0;
   return {drops, cloud, wet: Math.max(recent, raining ? 0.5 + drops * 0.5 : 0)};
+}
+
+// The report gives the bearing the wind blows FROM. The scene uses x east, z south.
+// A missing bearing (including variable wind) gives no directional bias.
+function drift(vector, wind) {
+  if (!Number.isFinite(wind?.direction) || !(wind.speed > 0)) return vector.set(0, 0, 0);
+  const a = THREE.MathUtils.degToRad(wind.direction);
+  return vector.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(Math.min(6, wind.speed));
+}
+
+function skyTarget(report, now) {
+  const conditions = weatherNow(report);
+  const target = rainTarget(report, now, conditions);
+  const visibility = report?.visibility?.value;
+  // Visibility may also be reduced in a shower. Never infer fog from humidity or cloud.
+  const fog = Number.isFinite(visibility) ? 1 - THREE.MathUtils.smoothstep(visibility, 200, 2000) : 0;
+  target.fog = conditions?.word === 'fog' ? Math.max(fog, 0.85) : fog;
+  const mixed = conditions?.type === 'sleet';
+  if (conditions?.falling && (mixed || conditions.type === 'snow')) {
+    const amount = conditions.intensity === 'heavy' ? 1 : conditions.intensity === 'light' ? 0.4 : 0.68;
+    target.flakes = mixed ? amount / 2 : amount;
+    if (mixed) {
+      target.drops = amount / 2;
+      target.wet = Math.max(target.wet, 0.5 + target.drops * 0.5);
+    }
+  }
+  if (!report?.cloud && (target.flakes || conditions?.word === 'fog')) target.cloud = 0.9;
+  target.wind = report?.wind;
+  return target;
 }
 
 // A bounded set of camera-local streaks. Rotate gravity into view space, wrap the
@@ -78,15 +112,22 @@ function makeDrops(phone) {
 
 export function createRain({scene, phone, reducedMotion, preview, now = () => Date.now() / 1000}) {
   let choice = rainChoices.includes(preview) ? preview : '';
-  let lines, last, target, wet, cloud, intensity;
+  let lines, last, target, wet, cloud, fog, intensity;
+  const snow = createSnowfall({scene, phone, reducedMotion});
+  const wind = new THREE.Vector3(), desiredWind = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   function refresh() {
     const report = manualWeather() ? null : liveWeather();
-    target = previews[choice] ?? rainTarget(report, now());
+    target = previews[choice] ?? skyTarget(report, now());
+    drift(desiredWind, target.wind);
     // Each manual example starts with its stated surface. Clearing it restores the current report.
     if (last == null || choice || !report) wet = target.wet;
     else wet = Math.max(wet, target.wet);
-    if (last == null) cloud = target.cloud;
+    if (last == null) {
+      cloud = target.cloud;
+      fog = target.fog ?? 0;
+      wind.copy(desiredWind);
+    }
     intensity = target.drops;
   }
   refresh();
@@ -96,11 +137,15 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     last = time;
     const change = Math.min(1, dt / 2);
     cloud += Math.min(change, Math.max(-change, target.cloud - cloud));
+    const previousFog = fog;
+    fog += THREE.MathUtils.clamp((target.fog ?? 0) - fog, -change, change);
+    wind.lerp(desiredWind, 1 - Math.exp(-dt * 3));
+    const snowChanged = snow.tick(dt, camera, distance, target.flakes ?? 0, wind);
     if (!intensity) wet = Math.max(0, wet - dt / (choice === 'drying' ? 30 : drySeconds));
     // During drying only request a new frame at a visible change of shade.
     const film = Math.round(wet * 255) / 255;
     const previous = lines?.visible;
-    const changed = overcast.value !== cloud || streetWetness.value !== film;
+    const changed = snowChanged || previousFog !== fog || overcast.value !== cloud || streetWetness.value !== film;
     overcast.value = cloud;
     streetWetness.value = film;
     const fade = 1 - THREE.MathUtils.smoothstep(distance, 550, 1700);
@@ -116,7 +161,7 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     const uniforms = lines.material.uniforms;
     // Integrate small increments in view space. Rotating the camera must not
     // rotate all elapsed motion and fling drops across the screen.
-    const fall = uniforms.fall.value.set(0.55, -8, 0.25).applyQuaternion(rotation.copy(camera.quaternion).invert());
+    const fall = uniforms.fall.value.set(wind.x, -8, wind.z).applyQuaternion(rotation.copy(camera.quaternion).invert());
     const phase = uniforms.phase.value, projection = camera.projectionMatrix.elements;
     const step = Math.min(dt, 0.15);
     phase.x = (phase.x + step * fall.x * projection[0] / 26) % 1;
@@ -129,6 +174,7 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
   }
   return {
     tick,
+    get fog() { return fog; },
     get choice() { return choice; },
     choose(value) {
       choice = rainChoices.includes(value) ? value : '';
@@ -137,6 +183,7 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     },
     dispose() {
       unsubscribe();
+      snow.dispose();
       lines?.removeFromParent();
       lines?.geometry.dispose();
       lines?.material.dispose();
