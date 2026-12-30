@@ -177,7 +177,9 @@ Relative report URLs resolve against the viewer's location by default.
 
 A city with `experience.weather.report` uses the existing report without another request or a scene rebuild. The panel and [rain renderer](../game/src/rainfall.js) share the same decision about what falls now. A light rain observation starts the drops even with a zero hourly total. A clear observation stops them even after a wet hour. Drizzle and freezing rain use liquid streaks. Sleet splits the intensity between drops and flakes and wets the paving. Hail has no particle layer. Precipitation never changes the reported ground depth.
 
-The water film is simulated. A known liquid interval can initialise it when the player opens a clearing view. An untyped interval alone cannot tell whether the ground got wet after snow. Once rain stops the film loses one full unit over twenty minutes of elapsed time, independent of the city clock. Repeating the same observation at a later time does not add another layer. Losing the entire report restores the seasonal view. Paved streets, bridges and squares darken and catch highlights from sky and existing street lights. The shader estimates surface response without puddle geometry, shelter detection or ray-traced reflections.
+The water film is simulated. A known liquid interval can initialise it when the player opens a clearing view. An untyped interval alone cannot tell whether the ground got wet after snow. Once rain stops the film loses one full unit over twenty minutes of elapsed time, independent of the city clock. Repeating the same observation at a later time does not add another layer. Losing the entire report restores the seasonal view. Paved streets, bridges and squares darken and catch highlights from sky and existing street lights. Nearly level paving collects shallow [puddles](../game/src/wet-surface.js). Low spots are synthetic and fixed in world coordinates, so a puddle can cross a tile boundary and recede from the edges as the street dries. Steep surfaces shed the water and distant views lose the fine pattern. Snow masks the standing water on uncleared surfaces.
+
+Puddles reflect the current sky gradient, direct highlights and street lights. A reflected view ray samples the existing lamp field for this street or bridge deck at an estimated six-metre lamp height. A repaint blends both fields. The approximation omits mirrored buildings, vehicles and shelter. There is no second camera, new texture, extra draw or per-tile simulation. Inspect both daylight and night at street level. A bridge's lights should stay on its own deck.
 
 Cloud cover changes the horizon, sky and sun glow and redistributes direct light into diffuse fill over two seconds. A supplied radiation profile already accounts for clouds, so the direct and diffuse measurements keep their values. At night the existing lighting takes over. Without cover, cloudy or rainy conditions give an estimated sky. Zero cloud cover is respected.
 
@@ -199,6 +201,8 @@ A current thunderstorm can produce a [simulated lightning bolt](../game/src/thun
 
 If fresh air temperature is available but ground snow is missing, automatic mode can estimate coverage starting from the seasonal calendar. At or below freezing, current snowfall adds up to 35 percentage points per hour, scaled by the particle intensity. Above 1 °C cover melts at four points per degree per hour, capped at 50 points per hour. This illustrative model runs during viewing, skips long pauses and stores no history. Losing temperature restores the calendar. Manual overrides take priority over automatic estimates. **Simulated cover** shows the rendered percentage separately from station readings. Ground cover alone never starts precipitation.
 
+During thaw the shader reuses the sun shadow already calculated for lighting. Illuminated patches recede faster and snow lingers behind buildings and trees. Contrast builds from the amount lost, tapers with the remaining cover and ends at the measured target. Sun angle and direct intensity attenuate it in low light. At night or without cascades this additional bias vanishes. The model uses the current shadow footprint and retains no per-pixel exposure history. It never writes to the station reading, manual cover or water ice.
+
 ### Repeatable preview
 
 Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky**. This opt-in preview works on the offline examples too. Keep the camera still and compare these choices, then check a street at night.
@@ -209,7 +213,7 @@ Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky**. This 
 | `cloudy` | Softer shadows and sky, dry paving |
 | `light` | Sparse streaks with darkening streets |
 | `heavy` | Denser rain, readable markings and roof shapes |
-| `drying` | No streaks. Wet highlights fade in about 26 seconds in this accelerated example |
+| `drying` | Puddles shrink and disappear, followed by the remaining wet film after about 26 seconds |
 | `fog` | Distant buildings fade while the nearest block remains legible |
 | `snow` | Snow falls in calm air. The ground cover setting stays unchanged |
 | `flurry` | Dense snow drifts east in a westerly wind |
@@ -218,7 +222,7 @@ Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky**. This 
 | `storm` | Rain, wind and intermittent lightning |
 | `breeze` | Nearby trees move east without rain |
 | `settling` | Snow falls and covers an initially bare surface over 28 seconds |
-| `thaw` | Snow recedes over damp streets, starting at 90% when opened directly |
+| `thaw` | Start at 90% when opened directly. Compare a sunlit plaza with the shaded side of the same block |
 
 Switching directly between **Snow build-up** and **Thaw** continues from the current amount. Moving the snow slider or choosing a season ends the animated cover preview. These choices are synthetic. **Automatic** clears the sky preview and respects manual season or snow settings. **Use live weather** clears all manual settings. A pinned clock returns to the calendar. No preview is enabled by default for a city without a report.
 

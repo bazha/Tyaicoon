@@ -2,7 +2,7 @@
 // Keep the object stable. Materials already in the scene share it with newly streamed tiles.
 // `sunward` is where the noon sun stands: 1 for the south (z up), -1 for the north.
 export const weather = {
-  snow: 0, ice: 0, sunward: 1, simulatedSnow: null,
+  snow: 0, ice: 0, sunward: 1, simulatedSnow: null, melt: 0,
   get surface() { return this.simulatedSnow ?? this.snow; },
 };
 let requestRender;
@@ -72,6 +72,7 @@ export function setManualWeather(setting) {
   const snow = setting?.snow, season = setting?.season;
   if (snow != null && !Number.isFinite(snow)) throw new TypeError('snow must be a finite number');
   weather.simulatedSnow = null;
+  weather.melt = 0;
   manual = {snow: snow == null ? null : Math.max(0, Math.min(1, snow)), season: season ?? null};
   show();
 }

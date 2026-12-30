@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import {overcast} from '../src/rain.js';
+import {overcast, reflectedSky} from '../src/rain.js';
 import {cloudLighting, createHemisphere} from '../src/sky-light.js';
 import {createSkyDome} from '../src/sky-dome.js';
 import {lightAt} from '../src/start-time.js';
@@ -25,6 +25,9 @@ function view(light) {
     const {horizon, zenith, sunGlow, sunDirection} = dome.mesh.material.uniforms;
     assert.ok(sunDirection.value.equals(sun));
     assert.ok(horizon.value.equals(scene.fog.color));
+    assert.ok(reflectedSky.value.horizon.equals(horizon.value));
+    assert.ok(reflectedSky.value.zenith.equals(zenith.value));
+    assert.ok(reflectedSky.value.glow.equals(dome.mesh.material.uniforms.horizonGlow.value));
     return {direct, diffuse: hemisphere.intensity, sky: horizon.value.getHex(), zenith: zenith.value.getHex(), glow: sunGlow.value};
   };
 }

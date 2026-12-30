@@ -112,3 +112,53 @@ test('moving the snow slider takes over an estimated surface before the next fra
   pack.tick(1);
   assert.equal(weather.surface, 0.55);
 });
+
+test('thaw builds contrast gradually, carries through a repeated poll and clears at the end', t => {
+  const {pack, advance} = setup(t, 0.7);
+  const warm = {temperature: {value: 5}};
+  pack.refresh(warm, '', 0);
+  pack.tick(0);
+  assert.equal(weather.melt, 0);
+  advance(900);
+  assert.equal(weather.melt, 0.05);
+  pack.refresh(warm, '', 0);
+  advance(900);
+  assert.equal(weather.melt, 0.1);
+  assert.equal(weather.surface, 0.6);
+  pack.refresh({temperature: {value: -5}}, '', 1);
+  advance(1800);
+  assert.equal(weather.melt, 0);
+  assert.equal(weather.snow, 0.7);
+  pack.refresh(null, 'thaw', 0);
+  advance(12);
+  assert.ok(weather.melt > 0);
+  advance(16);
+  assert.equal(weather.surface, 0);
+  assert.equal(weather.melt, 0);
+});
+
+test('a changing reading limits thaw to the gap and a clear reading cancels all remaining contrast', t => {
+  const {pack, advance} = setup(t);
+  const observe = cover => {
+    setWeather({snow: cover}, {live: true, cover, time: 23, provider: 'fictional'});
+    pack.refresh(liveWeather(), '', 0);
+    pack.tick(0);
+  };
+  observe(0.9);
+  observe(0.5);
+  advance(9);
+  assert.equal(weather.melt, 0.2);
+  assert.equal(weather.surface, 0.7);
+  advance(10);
+  assert.equal(weather.melt, 0);
+  assert.equal(weather.surface, 0.5);
+  observe(0.9);
+  advance(5);
+  assert.equal(weather.melt, 0);
+  observe(0.2);
+  advance(4);
+  assert.ok(weather.melt > 0);
+  observe(0);
+  assert.equal(weather.melt, 0);
+  assert.equal(weather.surface, 0);
+});

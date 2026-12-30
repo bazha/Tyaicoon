@@ -29,9 +29,13 @@ test('zero snow skips the added code and live updates reach already cloned unifo
     const key = `lights_${kind}_fragment`;
     assert.ok(ShaderChunk[key].endsWith(originalChunks[key]));
     const addition = ShaderChunk[key].slice(0, -originalChunks[key].length).trim();
-    assert.match(addition, /^#ifndef SNOW_CLEARED\s+if \(cityWeather.surface > 0\.0 \|\| cityWeather.ice > 0\.0\) \{[\s\S]+\}\s+#endif$/);
+    assert.match(addition, /^#include <city_sun_shadow>\s+#ifndef SNOW_CLEARED\s+if \(cityWeather.surface > 0\.0 \|\| cityWeather.ice > 0\.0\) \{[\s\S]+\}\s+#endif$/);
+    assert.match(addition, /cityWeather.melt > 0.0 && receiveShadow/);
+    assert.match(addition, /exposure = cascadeShadow/);
+    assert.match(addition, /puddle \*= 1.0 - cover/);
+    assert.doesNotMatch(addition, /getShadow\(/);
     assert.match(addition, /0\.94 \* smoothstep\(0\.28, 0\.62, up\)/);
-    assert.match(addition, /snowPatches\(p, up, sunny\) \* slope/);
+    assert.match(addition, /snowPatches\(p, up, sunny, amount\) \* slope/);
     assert.equal(addition.match(/if \(cityWeather.surface/g).length, 1);
   }
   const copies = [ShaderLib.standard, ShaderLib.physical, ShaderLib.lambert].map(lib => UniformsUtils.clone(lib.uniforms));
