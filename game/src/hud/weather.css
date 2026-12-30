@@ -54,6 +54,9 @@
   .game-view .hud .hud-weather { right: 8px; top: 158px; }
   .game-view .hud:has(.time[data-open="true"]) .hud-weather { opacity: 0; pointer-events: none; }
   /* The phone: under the search line, clear of the right-hand column and the time line. */
+  .weather-dialog .weather-manual { gap: 6px; padding-top: 8px; }
+  .weather-dialog .weather-drawn { margin-bottom: 8px; }
+  .weather-dialog fieldset span { padding-inline: 8px; }
   .game-view .hud .weather-dialog { inset: 58px 60px auto 8px; width: auto; max-height: calc(100% - 180px); padding: 14px 14px 16px; }
 }
 @media (max-height: 500px) {
@@ -61,3 +64,5 @@
   .game-view .hud .weather-dialog { inset: 8px 168px auto auto; max-height: calc(100% - 16px); }
 }
 .weather-dialog dd small { display: block; margin-top: 1px; color: var(--ui-ink-soft); font-size: 13px; font-weight: 500; }
+.weather-dialog .rain-choice:not([hidden]) { display: flex; gap: 8px; align-items: center; justify-content: space-between; color: var(--ui-ink-soft); }
+.weather-dialog .rain-choice select { color-scheme: dark; font: inherit; color: var(--ui-ink); background: #24323d; padding: 6px; min-height: 40px; border: 1px solid #ffffff36; border-radius: 8px; }

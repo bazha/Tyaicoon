@@ -80,6 +80,7 @@ import {createDecorations} from './decorations.js';
 import {appendSource, createAreaCredits, sourceNode} from './map-credits.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
+import {createRain} from './rainfall.js';
 import {onWeatherChange} from './weather.js';
 import {installSnow} from './snow.js';
 import {fetchPatiently} from './named-fetch.js';
@@ -1198,8 +1199,11 @@ async function loadViewer(data, baseUrl) {
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
   if (!surveyMode) followSnowReports({settings: snowSettings(data.experience, sceneCentre(data)), params, clock});
-  // The shared weather report (experience.weather.report): only its snow is drawn for now, unless the snow block gives it.
-  if (!surveyMode) followWeatherReports({settings: reportSettings(data.experience, sceneCentre(data)), params, clock});
+  const report = reportSettings(data.experience, sceneCentre(data));
+  const rain = !surveyMode && (report || params.has('rain')) ? createRain({
+    scene, phone: profile.leanTiles, reducedMotion, preview: params.get('rain'),
+  }) : null;
+  if (!surveyMode) followWeatherReports({settings: report, params, clock});
   let rail = null, railCorridor = null, levelCrossings = null;
   const stationProfiles = data.rail_stations ?? (data.rail_station ? [data.rail_station] : []);
   if (clock && stationProfiles.length) {
@@ -1283,6 +1287,7 @@ async function loadViewer(data, baseUrl) {
     operatingTraffic?.dispose?.();
     base?.stopWorker();
     nearGround?.stopWorkers();
+    rain?.dispose();
     decorations?.dispose();
     calendar?.dispose();
     releasePickBVH();
@@ -1460,6 +1465,7 @@ async function loadViewer(data, baseUrl) {
     if (beat) lastBeat = time;
     const scenery = beat && time - lastScenery >= frameInterval(time) - 4;
     if (scenery) lastScenery = time;
+    if (scenery && rain?.tick(time, camera, camera.position.distanceTo(controls.target))) render();
     if (scenery && aquatic.water?.tick(time, camera, 0)) render();
     if (scenery && aquatic.fountains?.tick(time, camera, 0)) render();
     if (beat && rail?.tick(camera)) render();
@@ -1534,6 +1540,7 @@ async function loadViewer(data, baseUrl) {
       followCalendar();
       massing?.frame(camera, controls.target);
       introRun?.frame();
+      if (rain) skyLight.updateClouds(clock?.daylight);
       sky?.update(scene.background, sunVector);
       model.updateVegetation(camera);
       model.updateThinStreet(camera, thinStreetPixels, renderer.domElement.height);
@@ -1754,8 +1761,8 @@ async function loadViewer(data, baseUrl) {
       areaSources: () => areaCredits?.sources() ?? [], goTo: goToPlace, sceneUrl, requestRender: () => render(), reducedMotion: reducedMotion || perfFlags.shots || perfFlags.bench});
     // The weather button and panel, only for a city with a weather report (experience.weather.report, docs/WEATHER.md).
     const centre = sceneCentre(data);
-    if (reportSettings(data.experience, centre)) {
-      installWeatherPanel({hud: element('hud'), seasons: showDate, pinned: !liveSnowWanted(params),
+    if (report || rain?.choice) {
+      installWeatherPanel({rain, hud: element('hud'), seasons: showDate, pinned: !liveSnowWanted(params),
         isNight: now => centre ? sunDirection(now * 1000, centre.lat, centre.lon).geometricElevation < -0.833 : false,
         onLayout: () => queueMicrotask(() => hud.refresh())});
       hud.refresh();

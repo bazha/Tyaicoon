@@ -6,6 +6,7 @@ import {ROOF_DETAILS} from './fabric-roofs.js';
 import {makeStreetSpace, createStreetMaterials, paintStreetTextures, streetInstanceGeometry} from './street-space.js';
 import {warmStart, watchStart} from './worker-start.js';
 import {clearedStreet, unlitWater} from './snow.js';
+import {wetPaving, wetStreet} from './wet-surface.js';
 import {streamedVegetation, vegetationResources} from './vegetation.js';
 import {terrainBankMaterial, landCoverMaterial, landCoverGrain, terrainParcels, parcelRaster} from './land-cover.js';
 import {paintPlaza} from './plaza-material.js';
@@ -130,7 +131,8 @@ function geographyMaterial(kind, color) {
     material.metalness = kind === 'railHead' ? 0.8 : kind === 'railMetal' ? 0.5 : 0;
   }
   if (kind === 'water') material.onBeforeCompile = unlitWater;
-  if (kind === 'road' || kind === 'bridge') material.onBeforeCompile = clearedStreet;
+  if (kind === 'road' || kind === 'bridge') material.onBeforeCompile = wetStreet;
+  if (kind === 'plaza' || kind === 'path') material.onBeforeCompile = wetPaving;
   return material;
 }
 

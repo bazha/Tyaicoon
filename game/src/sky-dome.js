@@ -4,6 +4,11 @@
 // hidden behind it and the far plane does not have to reach it. Survey mode keeps the flat background.
 import * as THREE from 'three';
 import {skyState} from './sun.js';
+import {overcast} from './rain.js';
+
+const cloudZenith = new THREE.Color(0x919da9);
+// Fade out before twilight so clouds never brighten the night sky.
+export const cloudShade = elevation => overcast.value * THREE.MathUtils.smoothstep(elevation, -1, 7);
 
 export function createSkyDome() {
   const uniforms = {
@@ -63,10 +68,11 @@ export function createSkyDome() {
       uniforms.horizon.value.copy(background);
       const elevation = Math.asin(THREE.MathUtils.clamp(sun.y / Math.max(1e-6, sun.length()), -1, 1)) * 180 / Math.PI;
       const state = skyState(elevation);
-      uniforms.zenith.value.setHex(state.zenith);
+      const shade = cloudShade(elevation);
+      uniforms.zenith.value.setHex(state.zenith).lerp(cloudZenith, shade);
       uniforms.horizonGlow.value.setHex(state.glow ?? 0x000000);
       uniforms.sunDirection.value.copy(sun);
-      uniforms.sunGlow.value = THREE.MathUtils.smoothstep(elevation, -4, 4);
+      uniforms.sunGlow.value = THREE.MathUtils.smoothstep(elevation, -4, 4) * (1 - shade);
     },
   };
 }

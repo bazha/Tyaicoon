@@ -11,7 +11,28 @@
 import * as THREE from 'three';
 import {createCascades} from './cascades.js';
 import {TREE_CASCADE_LAYERS, TREE_LAYERS, treeOptions} from './vegetation.js';
-import {createSkyDome} from './sky-dome.js';
+import {cloudShade, createSkyDome} from './sky-dome.js';
+
+const fixedSun = {color: '#fff6ea', intensity: 2.13};
+
+// Model cloud cover by shifting some direct light into diffuse fill. A supplied radiation
+// profile already accounts for clouds in both values. Only the sky changes in that case.
+export function cloudLighting(scene, hemisphere, cascades) {
+  const horizon = new THREE.Color(0xb4bdc4);
+  const fixed = {background: scene.background.getHex(), hemisphere: {intensity: hemisphere.intensity}, sunLight: fixedSun};
+  let lastLight, lastShade = 0;
+  return function updateClouds(light = fixed) {
+    const shade = cloudShade(light.sun?.elevation ?? 45);
+    if (shade === lastShade && (!shade || light === lastLight)) return;
+    lastLight = light;
+    lastShade = shade;
+    scene.background.setHex(light.background).lerp(horizon, shade);
+    scene.fog?.color.copy(scene.background);
+    const scattered = light.hasRadiation ? 0 : light.sunLight.intensity * 0.72 * shade;
+    cascades.setLight({intensity: light.sunLight.intensity - scattered});
+    hemisphere.intensity = light.hemisphere.intensity + 0.14 * scattered;
+  };
+}
 
 // The hemisphere light of the opening (or the day defaults). Also used by the early base frames (main.js startEarly).
 export function createHemisphere(opening) {
@@ -28,7 +49,7 @@ export function createHemisphere(opening) {
  * context: {scene, renderer, params, profile, opening, openingSun, shared, render}
  * shared: the tile builder's shared resources (streaming.builder.shared); their vegetation is set up here.
  * render: asks for a frame (the viewer's render; it may be defined after this call, so it is called lazily).
- * Returns {hemisphere, trees, vegetation, cascades, sunVector, sky(view), enableLayers(camera)}.
+ * Returns {hemisphere, trees, vegetation, cascades, sunVector, updateClouds, sky(view), enableLayers(camera)}.
  */
 export function setupSkyLight({scene, renderer, params, profile, opening, openingSun, shared, render}) {
   const hemisphere = createHemisphere(opening);
@@ -41,7 +62,7 @@ export function setupSkyLight({scene, renderer, params, profile, opening, openin
     ...(params.has('treeA2C') ? {coverage: params.get('treeA2C') === '1'} : {}),
     ...(params.has('treeFill') ? {coverageFill: Number(params.get('treeFill'))} : {}),
     ...(params.has('treeShadow') ? {shadowNear: params.get('treeShadow')} : {})});
-  const cascades = createCascades(renderer, scene, opening ? opening.sunLight : {color: '#fff6ea', intensity: 2.13},
+  const cascades = createCascades(renderer, scene, opening ? opening.sunLight : fixedSun,
     trees.mode === 'impostor' ? {layersPerCascade: TREE_CASCADE_LAYERS} : {});
   const sunVector = openingSun.clone();
   const setCascadeSun = cascades.setSun.bind(cascades);
@@ -49,6 +70,7 @@ export function setupSkyLight({scene, renderer, params, profile, opening, openin
   cascades.setSun(openingSun.clone());
   return {
     hemisphere, trees, vegetation, cascades, sunVector,
+    updateClouds: cloudLighting(scene, hemisphere, cascades),
     // Game view only (Survey keeps the flat background); the early base frames may have made it already.
     sky: ({surveyMode, early}) => surveyMode ? null : early?.sky ?? createSkyDome(),
     // The camera sees the vehicles' shadow layer and, with impostors, the tree layers.
