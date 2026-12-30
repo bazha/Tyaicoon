@@ -9,9 +9,13 @@
 import * as THREE from 'three';
 import {HAZE2, haze2Length} from './haze2.js';
 
+// Blend inverse distances so intermediate fog is visible even with a very long
+// clear horizon. Weather can shorten a profile's reach, never extend it.
+const fogRange = (clear, dense, amount) => clear / (1 + amount * Math.max(0, clear / dense - 1));
+
 /**
  * Creates the session's fog on `scene` (its colour is the background's) and returns
- * {setFog(on, near, far), fogOn(), updateHaze()}.
+ * {setFog(on, near, far), fogOn(), updateHaze(fog)}. Fog is a visual strength from 0 to 1.
  *
  * context: {scene, params, surveyMode, hazeRange(d) -> {near, far}, haze2, haze2Cap,
  *           view() -> {camera, controls, experience, introRun}}; `view` is read only when the haze is updated.
@@ -31,7 +35,7 @@ export function createHaze({scene, params, surveyMode, hazeRange, haze2, haze2Ca
   // strategic view. Survey views keep their fixed band (setFog).
   const hazeAngle = THREE.MathUtils.degToRad(20), clearAngle = THREE.MathUtils.degToRad(55);
   const hazeOff = params.get('haze') === '0';
-  function updateHaze() {
+  function updateHaze(fog = 0) {
     if (surveyMode) return;
     const {camera, controls, experience, introRun} = view();
     // During the opening sequence the haze is that of the home view the sequence lands on (the shot looks across
@@ -42,15 +46,24 @@ export function createHaze({scene, params, surveyMode, hazeRange, haze2, haze2Ca
     const tiltShare = THREE.MathUtils.smoothstep(polar, hazeAngle, clearAngle);
     const heightShare = 1 - THREE.MathUtils.smoothstep(d, experience.strategicDistance * 0.5, experience.strategicDistance);
     const strength = tiltShare * heightShare;
-    const {near, far} = hazeRange(d);
+    let {near, far} = hazeRange(d);
     // ?haze=0: debug only, for judging far content without the haze (the traffic draw limits follow the fog).
     if (hazeOff) { scene.fog.near = 1e9; scene.fog.far = 2e9; return; }
     // Haze 2: −L selects the aerial-perspective formula (haze2.js). fogFar keeps today's far edge only for the car
     // and transit draw limits, so they stay exactly where they are today; no shader reads it under haze 2.
+    const amount = Number.isFinite(fog) ? THREE.MathUtils.clamp(fog, 0, 1) : 0;
     if (haze2) {
-      scene.fog.near = -haze2Length(d, HAZE2.target, haze2Cap);
+      // Move the focus a quarter of the way toward the horizon cap at most.
+      const target = HAZE2.target + 0.25 * amount * strength * ((haze2Cap ?? HAZE2.cap) - HAZE2.target);
+      scene.fog.near = -haze2Length(d, target, haze2Cap);
       scene.fog.far = strength > 0.02 ? far / strength : 2e9;
       return;
+    }
+    if (amount > 0) {
+      // Leave the first street segment clear. At district scale the band follows
+      // the camera focus so even full fog obscures only the more distant blocks.
+      near = fogRange(near, Math.max(40, 0.8 * d), amount);
+      far = fogRange(far, Math.max(420, 2.2 * d), amount);
     }
     scene.fog.near = strength > 0.02 ? near / strength : 1e9;
     scene.fog.far = strength > 0.02 ? far / strength : 2e9;

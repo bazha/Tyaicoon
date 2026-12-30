@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The weather button and panel (docs/WEATHER.md): one compact button on the right shows the live conditions and the
 // temperature; it opens a panel with what the report says, where it comes from and how old it is, and with manual
-// controls and a way back to live weather. A rain preview changes only rain, lighting and paving.
+// controls and a way back to live weather. Sky previews leave the ground snow setting alone.
 import {rainChoices} from '../rainfall.js';
 import {SEASONS} from '../season.js';
 import {liveWeather, manualWeather, onWeatherState, setManualWeather, weather, weatherMode} from '../weather.js';
@@ -78,7 +78,8 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
       view.label = say('buttonManual');
       const current = view.rows.find(row => row.label === say('now'));
       if (current) current.label = say('reportNow');
-      view.icon = ['light', 'heavy'].includes(sky.value) ? 'rain' : sky.value === 'cloudy' ? 'cloudy' : 'clear';
+      view.icon = {light: 'rain', heavy: 'rain', windy: 'rain', cloudy: 'cloudy', fog: 'fog',
+        snow: 'snow', flurry: 'snow', sleet: 'sleet'}[sky.value] ?? 'clear';
     }
     button.querySelector('.weather-icon').innerHTML = iconSvg(view.icon, view.night);
     button.querySelector('.weather-temperature').textContent = view.temperature ?? '';

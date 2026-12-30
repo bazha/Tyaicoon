@@ -141,3 +141,99 @@ test('turning the camera after a long session changes direction without a positi
   assert.ok(Math.abs(fall.value.z) > 5);
   assert.ok(before.distanceTo(phase.value) < 0.03);
 });
+
+test('fresh fog, clearing and reduced visibility are independent from cloud and rainfall', t => {
+  const {scene, view} = setup(t);
+  view.tick(0, camera, 100);
+  setLiveWeather({conditions: {value: 'fog'}, cloud: {cover: 0}});
+  assert.equal(view.tick(500, camera, 100), true);
+  assert.equal(view.fog, 0.25);
+  view.tick(2000, camera, 100);
+  assert.equal(view.fog, 0.85);
+  assert.equal(overcast.value, 0);
+  assert.equal(scene.children.length, 0);
+  setLiveWeather({visibility: {value: 0}, ...rain});
+  view.tick(2500, camera, 100);
+  assert.equal(view.fog, 1);
+  assert.ok(scene.getObjectByName('Rain').visible);
+  setLiveWeather({visibility: {value: 1100}});
+  view.tick(3500, camera, 100);
+  assert.equal(view.fog, 0.5);
+  setLiveWeather({visibility: {value: 20000}, cloud: {cover: 1}});
+  view.tick(5500, camera, 100);
+  assert.equal(view.fog, 0);
+  view.choose('fog');
+  view.tick(7500, camera, 100);
+  setLiveWeather(null);
+  assert.equal(view.fog, 1);
+  view.choose('');
+  view.tick(9500, camera, 100);
+  assert.equal(view.fog, 0);
+});
+
+test('falling snow and mixed precipitation follow current conditions even after a dry hour', t => {
+  const {view, scene} = setup(t);
+  const show = (value, intensity) => setLiveWeather({conditions: {value, intensity}, precipitation: {rate: 0}});
+  show('snow', 'light');
+  view.tick(0, camera, 100);
+  const snow = scene.getObjectByName('Snowfall');
+  assert.equal(snow.geometry.drawRange.count, 288);
+  assert.equal(scene.getObjectByName('Rain'), undefined);
+  assert.equal(streetWetness.value, 0);
+  show('snow', 'heavy');
+  view.tick(500, camera, 100);
+  assert.equal(snow.geometry.drawRange.count, 720);
+  setLiveWeather({conditions: {value: 'clear'}, precipitation: {rate: 2, type: 'snow', time: 100}});
+  assert.ok(view.tick(1000, camera, 100));
+  assert.equal(snow.visible, false);
+  show('sleet');
+  view.tick(1500, camera, 100);
+  assert.equal(snow.geometry.drawRange.count, 245);
+  const drops = scene.getObjectByName('Rain');
+  assert.equal(drops.geometry.drawRange.count, 490);
+  assert.ok(streetWetness.value > 0);
+  setManualWeather({snow: 1});
+  view.tick(2000, camera, 100);
+  assert.ok(!snow.visible && !drops.visible);
+  view.choose('flurry');
+  view.tick(2500, camera, 100);
+  assert.ok(snow.visible && !drops.visible);
+  view.choose('');
+  view.tick(3000, camera, 100);
+  assert.ok(!snow.visible);
+  setManualWeather(null);
+  view.tick(3500, camera, 100);
+  assert.ok(snow.visible && drops.visible);
+  setLiveWeather(null);
+  view.tick(5500, camera, 100);
+  assert.ok(!snow.visible && !drops.visible);
+  assert.equal(streetWetness.value, 0);
+});
+
+test('reported wind blows from its compass bearing, caps drift and forgets a missing bearing', t => {
+  setLiveWeather({...rain, wind: {speed: 80, direction: 270}});
+  const {view, scene} = setup(t);
+  view.tick(0, camera, 100);
+  const fall = scene.getObjectByName('Rain').material.uniforms.fall.value;
+  assert.equal(fall.x, 6);
+  assert.ok(Math.abs(fall.z) < 1e-8);
+  let time = 0;
+  for (const [wind, x, z] of [[{speed: 3, direction: 0}, 0, 3], [{speed: 3, direction: 90}, -3, 0],
+    [{speed: 0, direction: 90}, 0, 0], [{speed: 4, direction: 180}, 0, -4], [{speed: 4}, 0, 0]]) {
+    setLiveWeather({...rain, wind});
+    time += 8000;
+    view.tick(time, camera, 100);
+    assert.ok(Math.abs(fall.x - x) < 1e-8 && Math.abs(fall.z - z) < 1e-8);
+  }
+  assert.equal(fall.y, -8);
+});
+
+test('reduced motion keeps the mixed surface and fog without either particle layer', t => {
+  const {view, scene} = setup(t, {preview: 'sleet', reducedMotion: true});
+  view.tick(0, camera, 100);
+  assert.ok(streetWetness.value > 0);
+  view.choose('fog');
+  view.tick(2000, camera, 100);
+  assert.equal(view.fog, 1);
+  assert.equal(scene.children.length, 0);
+});

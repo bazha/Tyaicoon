@@ -1,6 +1,6 @@
 # Live weather
 
-The [calendar](../game/README.md#seasons) gives each day its typical snow. A city can also show the snow that is really on the ground today. The browser asks the city's snow provider for a reading, and the reading replaces the calendar's snow while it is valid. A city without a provider, a stale or missing reading and an unreachable provider all leave the calendar in place. A city with a [whole weather report](#the-weather-report) can also show [rain, wet streets and overcast light](#rain-and-street-surfaces).
+The [calendar](../game/README.md#seasons) gives each day its typical snow. A city can also show the snow that is really on the ground today. The browser asks the city's snow provider for a reading, and the reading replaces the calendar's snow while it is valid. A city without a provider, a stale or missing reading and an unreachable provider all leave the calendar in place. A city with a [whole weather report](#the-weather-report) can also show [rain, wet streets, fog, snowfall and overcast light](#rain-and-street-surfaces).
 
 ## Providers
 
@@ -175,15 +175,23 @@ Relative report URLs resolve against the viewer's location by default.
 
 ## Rain and street surfaces
 
-A city with `experience.weather.report` uses the existing report without another request or a scene rebuild. The panel and [rain renderer](../game/src/rainfall.js) share the same decision about what falls now. A light rain observation starts the drops even with a zero hourly total. A clear observation stops them even after a wet hour. Drizzle and freezing rain use liquid streaks. Snow, sleet and hail do not. Rain never changes the reported snow depth.
+A city with `experience.weather.report` uses the existing report without another request or a scene rebuild. The panel and [rain renderer](../game/src/rainfall.js) share the same decision about what falls now. A light rain observation starts the drops even with a zero hourly total. A clear observation stops them even after a wet hour. Drizzle and freezing rain use liquid streaks. Sleet splits the intensity between drops and flakes and wets the paving. Hail has no particle layer. Precipitation never changes the reported ground depth.
 
 The water film is simulated. A known liquid interval can initialise it when the player opens a clearing view. An untyped interval alone cannot tell whether the ground got wet after snow. Once rain stops the film loses one full unit over twenty minutes of elapsed time, independent of the city clock. Repeating the same observation at a later time does not add another layer. Losing the entire report restores the seasonal view. Paved streets, bridges and squares darken and catch highlights from sky and existing street lights. The shader estimates surface response without puddle geometry, shelter detection or ray-traced reflections.
 
 Cloud cover changes the horizon, sky and sun glow and redistributes direct light into diffuse fill over two seconds. A supplied radiation profile already accounts for clouds, so the direct and diffuse measurements keep their values. At night the existing lighting takes over. Without cover, cloudy or rainy conditions give an estimated sky. Zero cloud cover is respected.
 
+### Fog, wind and falling snow
+
+A fog observation thickens the normal distance haze even without a visibility measurement. Where a station provides visibility, the effect increases smoothly below 2,000 m and reaches full strength by 200 m. These are rendering choices. The actual field in metres remains visible in the panel. Humidity and cloud alone do not imply fog. The view takes up to two seconds to clear. The foreground stays readable, and the extra haze fades toward a top-down or strategic view. Survey mode retains its own fog settings. A device profile with tighter limits already in effect can show less change.
+
+Wind direction is the bearing the wind comes from. Westerly wind carries rain and snow east. The renderer smooths changes and limits horizontal drift to 6 m/s. The panel retains the reported speed. A calm, variable or missing wind gives no preferred direction.
+
+[Falling snow](../game/src/snowfall.js) uses the current conditions independently of ground snow. A storm can start before accumulation, and deep snow can remain on a clear day. A phone draws at most 720 flakes from one reusable 8,640-byte position buffer. Larger profiles allow 2,100. Sleet uses both layers at half intensity, up to two draws in total. Both stop at the same overview distance and remain unallocated with reduced motion. Fog uses the existing scene fog with no extra render pass. These visual effects do not change simulation or tile loading.
+
 ### Repeatable preview
 
-Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky and rain**. This opt-in preview works on the offline examples too. Keep the camera still and compare these choices, then check a street at night.
+Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky**. This opt-in preview works on the offline examples too. Keep the camera still and compare these choices, then check a street at night.
 
 | Query value | What to check |
 | --- | --- |
@@ -192,6 +200,11 @@ Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky and rain
 | `light` | Sparse streaks with darkening streets |
 | `heavy` | Denser rain, readable markings and roof shapes |
 | `drying` | No streaks. Wet highlights fade in about 26 seconds in this accelerated example |
+| `fog` | Distant buildings fade while the nearest block remains legible |
+| `snow` | Snow falls in calm air. The ground cover setting stays unchanged |
+| `flurry` | Dense snow drifts east in a westerly wind |
+| `sleet` | Flakes and streaks fall over wet streets |
+| `windy` | Rain blows east in a westerly wind |
 
 These choices are synthetic. **Automatic** clears the sky preview and respects manual season or snow settings. **Use live weather** clears all manual settings. A pinned clock returns to the calendar. No preview is enabled by default for a city without a report.
 
@@ -204,9 +217,9 @@ A city with `experience.weather.report` or an explicit rain preview gets one mor
 The button opens a panel beside the column. The map stays visible and responds at once.
 
 - **Mode:** *Live weather*, *Seasonal calendar* (with the reason: no live report, or a view pinned to the calendar) or *Manual setting*. While the map's snow follows the calendar but other fields are live, the panel says so.
-- **What the report gives:** the weather now in one word, the temperature and the snow on the ground as the map shows it. The word comes from `weatherNow` in weather-report.js, which decides as [`fallingNow`](#rules) does. It uses the conditions word when there is one. Otherwise it uses what falls by the precipitation field, and when nothing is known to fall it uses the sky from the cloud cover. It adds *light*, *heavy* and *in showers* where known. The icon, the accessible label and the row all use that one decision, and the row carries the source and time of the field that decided. Fields the report does not give are left out, never shown as zero.
+- **What the report gives:** the weather now in one word, temperature, wind, visibility and snow on the ground as the map shows it. The word comes from `weatherNow` in weather-report.js, which decides as [`fallingNow`](#rules) does. It uses the conditions word when there is one. Otherwise it uses what falls by the precipitation field, and when nothing is known to fall it uses the sky from the cloud cover. It adds *light*, *heavy* and *in showers* where known. The icon, the accessible label and the row all use that one decision, and the row carries the source and time of the field that decided. Fields the report does not give are left out, never shown as zero.
 - **Sources:** each source's station or provider, whether it is observed or modelled, how long ago its newest field was valid and its attribution, linked to its `source`. With two sources (observed snow beside modelled weather), each row carries the number of its source.
-- **Map effects.** Rain, cloud lighting and ground snow are shown. Street wetness is simulated. The sky selector can preview a different condition while keeping the report labelled separately.
+- **Map effects.** Wind carries rain and snow. Fog, cloud lighting and ground snow reflect the report. Street wetness is simulated. The sky selector can preview a different condition while keeping the report labelled separately.
 - **Manual controls:** the season (*Calendar* or one of the four: a typical day of it, as with `?season=`) and the snow cover (0–100%). A manual setting lights the button amber and stands until **Use live weather** (or **Back to the calendar** in a pinned view) ends it. Live readings keep arriving underneath and show at once when it ends. A season chosen here does not end the live report: only a change of the city's own season does.
 
 The panel is a non-modal dialog. **Esc** or the close button returns focus to the weather button, and the map's own keys stay with the map while the panel has focus. The texts are in [`hud/weather-text.js`](../game/src/hud/weather-text.js), in one table. A host in another language replaces them before the viewer starts, with `Object.assign(weatherText, {...})`.
