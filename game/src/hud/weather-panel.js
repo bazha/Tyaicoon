@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The weather button and panel (docs/WEATHER.md): one compact button on the right shows the live conditions and the
 // temperature; it opens a panel with what the report says, where it comes from and how old it is, and with manual
-// controls (season and snow cover) and a way back to live weather. The map draws only the snow on the ground, and the
-// panel says so. Only a city with experience.weather.report gets the button (main.js).
+// controls and a way back to live weather. A rain preview changes only rain, lighting and paving.
+import {rainChoices} from '../rainfall.js';
 import {SEASONS} from '../season.js';
 import {liveWeather, manualWeather, onWeatherState, setManualWeather, weather, weatherMode} from '../weather.js';
 import {iconSvg, weatherView} from './weather-view.js';
@@ -11,7 +11,7 @@ import './weather.css';
 
 // Builds the button and the panel into the HUD. `seasons` is season.js's follower (with choose), `pinned` whether
 // the view keeps the calendar (live weather off), `isNight(now)` whether the sun is down at the city.
-export function installWeatherPanel({hud, seasons = null, pinned = false, isNight = () => false,
+export function installWeatherPanel({hud, rain = null, seasons = null, pinned = false, isNight = () => false,
   now = () => Date.now() / 1000, timers = globalThis, onLayout = () => {}}) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -34,6 +34,7 @@ export function installWeatherPanel({hud, seasons = null, pinned = false, isNigh
     <p class="weather-drawn"></p>
     <section class="weather-manual" aria-labelledby="weather-manual-heading">
       <h3 id="weather-manual-heading"></h3>
+      <label class="rain-choice"><span></span><select></select></label>
       <fieldset class="weather-seasons"><legend></legend></fieldset>
       <label class="weather-snow"><span></span><input type="range" min="0" max="100" step="5"><output></output></label>
       <button type="button" class="weather-back"></button>
@@ -44,7 +45,16 @@ export function installWeatherPanel({hud, seasons = null, pinned = false, isNigh
   $('#weather-title').textContent = say('title');
   close.setAttribute('aria-label', say('close'));
   close.title = say('close');
-  $('.weather-drawn').textContent = say('drawn');
+  const sky = $('.rain-choice select');
+  $('.rain-choice').hidden = !rain;
+  $('.rain-choice span').textContent = say('rainChoice');
+  for (const value of ['', ...rainChoices]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = say('rain_' + value);
+    sky.append(option);
+  }
+  sky.addEventListener('change', () => { rain?.choose(sky.value); render(); });
   $('#weather-manual-heading').textContent = say('manualHeading');
   $('.weather-seasons legend').textContent = say('season');
   $('.weather-snow span').textContent = say('snowAmount');
@@ -59,6 +69,17 @@ export function installWeatherPanel({hud, seasons = null, pinned = false, isNigh
     const manual = manualWeather();
     const view = weatherView({live: liveWeather(), mode: weatherMode(), manual, pinned, now: now(), night: isNight(now()),
       snow: weather.snow});
+    sky.value = rain?.choice ?? '';
+    $('.weather-drawn').textContent = say('drawn');
+    if (sky.value) {
+      view.manual = true;
+      view.mode = say('modeManual');
+      view.why = say('rainPreview', {name: say('rain_' + sky.value)});
+      view.label = say('buttonManual');
+      const current = view.rows.find(row => row.label === say('now'));
+      if (current) current.label = say('reportNow');
+      view.icon = ['light', 'heavy'].includes(sky.value) ? 'rain' : sky.value === 'cloudy' ? 'cloudy' : 'clear';
+    }
     button.querySelector('.weather-icon').innerHTML = iconSvg(view.icon, view.night);
     button.querySelector('.weather-temperature').textContent = view.temperature ?? '';
     button.dataset.manual = String(view.manual);
@@ -129,6 +150,7 @@ export function installWeatherPanel({hud, seasons = null, pinned = false, isNigh
     setManualWeather({snow: Number(range.value) / 100, season: manualWeather()?.season ?? null});
   });
   back.addEventListener('click', () => {
+    rain?.choose('');
     seasons?.choose?.(null);
     setManualWeather(null);
     $('#weather-title').focus({preventScroll: true});

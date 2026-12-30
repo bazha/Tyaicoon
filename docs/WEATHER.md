@@ -1,6 +1,6 @@
 # Live weather
 
-The [calendar](../game/README.md#seasons) gives each day its typical snow. A city can also show the snow that is really on the ground today. The browser asks the city's snow provider for a reading, and the reading replaces the calendar's snow while it is valid. A city without a provider, a stale or missing reading and an unreachable provider all leave the calendar in place. The viewer draws only snow on the ground for now. A city may also follow a [whole weather report](#the-weather-report), whose other fields are kept for the weather button and drawn in later steps.
+The [calendar](../game/README.md#seasons) gives each day its typical snow. A city can also show the snow that is really on the ground today. The browser asks the city's snow provider for a reading, and the reading replaces the calendar's snow while it is valid. A city without a provider, a stale or missing reading and an unreachable provider all leave the calendar in place. A city with a [whole weather report](#the-weather-report) can also show [rain, wet streets and overcast light](#rain-and-street-surfaces).
 
 ## Providers
 
@@ -114,7 +114,7 @@ Pick stations near the city with the SYNOP station list ([WMO OSCAR/Surface](htt
 
 ## The weather report
 
-Besides snow on the ground, a city can follow a whole weather report: temperature, the current conditions, precipitation, visibility, wind and cloud. [`weather-report.js`](../game/src/weather-report.js) defines its shape, shared by every provider. The viewer keeps the fields that are valid (`liveWeather()` in [weather.js](../game/src/weather.js)) for the [weather button](#the-weather-button). For now it draws only the snow. The snow in `liveWeather()` is always the snow on the map, with its source: the snow block's reading where a city has one, and none while the calendar shows.
+Besides snow on the ground, a city can follow a whole weather report: temperature, the current conditions, precipitation, visibility, wind and cloud. [`weather-report.js`](../game/src/weather-report.js) defines its shape, shared by every provider. The viewer keeps the fields that are valid (`liveWeather()` in [weather.js](../game/src/weather.js)) for the [weather button](#the-weather-button). Current conditions and cloud cover also drive the street view. The snow in `liveWeather()` is always the snow on the map, with its source: the snow block's reading where a city has one, and none while the calendar shows.
 
 ### Shape
 
@@ -173,16 +173,40 @@ The snow providers declare `fields: ["snow"]`, and `fromSnowReading` turns their
 
 Relative report URLs resolve against the viewer's location by default.
 
+## Rain and street surfaces
+
+A city with `experience.weather.report` uses the existing report without another request or a scene rebuild. The panel and [rain renderer](../game/src/rainfall.js) share the same decision about what falls now. A light rain observation starts the drops even with a zero hourly total. A clear observation stops them even after a wet hour. Drizzle and freezing rain use liquid streaks. Snow, sleet and hail do not. Rain never changes the reported snow depth.
+
+The water film is simulated. A known liquid interval can initialise it when the player opens a clearing view. An untyped interval alone cannot tell whether the ground got wet after snow. Once rain stops the film loses one full unit over twenty minutes of elapsed time, independent of the city clock. Repeating the same observation at a later time does not add another layer. Losing the entire report restores the seasonal view. Paved streets, bridges and squares darken and catch highlights from sky and existing street lights. The shader estimates surface response without puddle geometry, shelter detection or ray-traced reflections.
+
+Cloud cover changes the horizon, sky and sun glow and redistributes direct light into diffuse fill over two seconds. A supplied radiation profile already accounts for clouds, so the direct and diffuse measurements keep their values. At night the existing lighting takes over. Without cover, cloudy or rainy conditions give an estimated sky. Zero cloud cover is respected.
+
+### Repeatable preview
+
+Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky and rain**. This opt-in preview works on the offline examples too. Keep the camera still and compare these choices, then check a street at night.
+
+| Query value | What to check |
+| --- | --- |
+| `dry` | Dry paving and normal lighting |
+| `cloudy` | Softer shadows and sky, dry paving |
+| `light` | Sparse streaks with darkening streets |
+| `heavy` | Denser rain, readable markings and roof shapes |
+| `drying` | No streaks. Wet highlights fade in about 26 seconds in this accelerated example |
+
+These choices are synthetic. **Automatic** clears the sky preview and respects manual season or snow settings. **Use live weather** clears all manual settings. A pinned clock returns to the calendar. No preview is enabled by default for a city without a report.
+
+Use `&profile=low&perf=loop` for paired phone-profile runs. The first shower allocates one shared line buffer (720 streaks, 17,280 bytes on lean profiles, 2,100 streaks otherwise). Rain uses a single draw and stops drawing in dry weather or beyond 1,700 m. Repeated showers reuse the buffer. Reduced motion keeps the lighting and wet surfaces without allocating streaks. Compare the same clock, traffic settings and camera, and report hardware results separately from emulation.
+
 ## The weather button
 
-A city with `experience.weather.report` gets one more icon in the right-hand column of the game view, under the graphics icon. It shows the current conditions word as an icon (moon instead of sun at night) and the rounded temperature. An unknown temperature is left out, and without any live field the icon is a plain cloud. A city without a report gets no button, and its snow follows the snow block or the calendar as before.
+A city with `experience.weather.report` or an explicit rain preview gets one more icon in the right-hand column of the game view, under the graphics icon. It shows the current conditions word as an icon (moon instead of sun at night) and the rounded temperature. An unknown temperature is left out, and without any live field the icon is a plain cloud. A city without a report gets no button, and its snow follows the snow block or the calendar as before.
 
 The button opens a panel beside the column. The map stays visible and responds at once.
 
 - **Mode:** *Live weather*, *Seasonal calendar* (with the reason: no live report, or a view pinned to the calendar) or *Manual setting*. While the map's snow follows the calendar but other fields are live, the panel says so.
 - **What the report gives:** the weather now in one word, the temperature and the snow on the ground as the map shows it. The word comes from `weatherNow` in weather-report.js, which decides as [`fallingNow`](#rules) does. It uses the conditions word when there is one. Otherwise it uses what falls by the precipitation field, and when nothing is known to fall it uses the sky from the cloud cover. It adds *light*, *heavy* and *in showers* where known. The icon, the accessible label and the row all use that one decision, and the row carries the source and time of the field that decided. Fields the report does not give are left out, never shown as zero.
 - **Sources:** each source's station or provider, whether it is observed or modelled, how long ago its newest field was valid and its attribution, linked to its `source`. With two sources (observed snow beside modelled weather), each row carries the number of its source.
-- **A line saying that the map draws only the snow on the ground.** Rain, fog and wind are not drawn yet.
+- **Map effects.** Rain, cloud lighting and ground snow are shown. Street wetness is simulated. The sky selector can preview a different condition while keeping the report labelled separately.
 - **Manual controls:** the season (*Calendar* or one of the four: a typical day of it, as with `?season=`) and the snow cover (0–100%). A manual setting lights the button amber and stands until **Use live weather** (or **Back to the calendar** in a pinned view) ends it. Live readings keep arriving underneath and show at once when it ends. A season chosen here does not end the live report: only a change of the city's own season does.
 
 The panel is a non-modal dialog. **Esc** or the close button returns focus to the weather button, and the map's own keys stay with the map while the panel has focus. The texts are in [`hud/weather-text.js`](../game/src/hud/weather-text.js), in one table. A host in another language replaces them before the viewer starts, with `Object.assign(weatherText, {...})`.

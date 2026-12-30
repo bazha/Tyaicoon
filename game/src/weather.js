@@ -80,8 +80,7 @@ export function weatherMode() {
   return details?.live === true ? 'live' : 'report';
 }
 
-// The live weather report's fields still valid (weather-report.js). Only its snow is drawn for now; the rest is there
-// for the weather button and panel.
+// Valid fields shared by the map and weather panel (weather-report.js).
 let live = null;
 export function setLiveWeather(report) {
   live = report ?? null;
