@@ -532,14 +532,15 @@ export function installChunk(count, {size = DEFAULTS.size, marginTexels = DEFAUL
   const tail = loop.replace('for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ )', `for ( int i = ${count}; i < NUM_DIR_LIGHTS; i ++ )`);
   if (tail === loop) throw new Error('Unexpected directional light loop in three.js chunk.');
   const m = (marginTexels / size).toFixed(6), mb = (marginTexels / size + blend).toFixed(6);
-  const patched = `${BLOCK_START}
-	DirectionalLight directionalLight;
-	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-	DirectionalLightShadow directionalLightShadow;
-	#endif
-	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS >= ${count}
+  // Snow needs the same visibility before Three builds the surface material.
+  // Other materials first reach this chunk in lights_fragment_begin. In either
+  // order the guard ensures that lighting samples the cascades exactly once.
+  THREE.ShaderChunk.city_sun_shadow = `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS >= ${count} && !defined( CITY_SUN_SHADOW )
+#define CITY_SUN_SHADOW
 	float cascadeShadow = 1.0;
 	if ( receiveShadow ) {
+		DirectionalLightShadow cascadeLightShadow;
 		vec4 cascadeShadowCoord;
 		#if defined( DOUBLE_SIDED ) && ! defined( FLAT_SHADED )
 		// The vertex stage offsets receivers along the vertex normal. On the back face of a double-sided
@@ -564,14 +565,23 @@ export function installChunk(count, {size = DEFAULTS.size, marginTexels = DEFAUL
 			cascadeEdge = min( cascadeEdges.x, cascadeEdges.y );
 			if ( cascadeRest > 0.0 && cascadeEdge > ${m} && cascadeCoord.z >= 0.0 && cascadeCoord.z <= 1.0 ) {
 				cascadeWeight = cascadeRest * smoothstep( ${m}, ${mb}, cascadeEdge );
-				directionalLightShadow = directionalLightShadows[ i ];
-				cascadeSum += cascadeWeight * getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, cascadeShadowCoord );
+				cascadeLightShadow = directionalLightShadows[ i ];
+				cascadeSum += cascadeWeight * getShadow( directionalShadowMap[ i ], cascadeLightShadow.shadowMapSize, cascadeLightShadow.shadowIntensity, cascadeLightShadow.shadowBias, cascadeLightShadow.shadowRadius, cascadeShadowCoord );
 				cascadeRest -= cascadeWeight;
 			}
 		}
 		#pragma unroll_loop_end
 		cascadeShadow = cascadeSum + cascadeRest;
 	}
+#endif
+`;
+  const patched = `${BLOCK_START}
+	DirectionalLight directionalLight;
+	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+	DirectionalLightShadow directionalLightShadow;
+	#endif
+	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS >= ${count}
+    #include <city_sun_shadow>
 	directionalLight = directionalLights[ 0 ];
 	getDirectionalLightInfo( directionalLight, directLight );
 	directLight.color *= directLight.visible ? cascadeShadow : 1.0;

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import * as THREE from 'three';
+import {createSnowPack} from './snow-pack.js';
+import {createThunderstorm} from './thunderstorm.js';
+import {createTreeWind} from './tree-wind.js';
 import {createSnowfall} from './snowfall.js';
 import {weatherNow} from './weather-report.js';
 import {liveWeather, manualWeather, onWeatherState} from './weather.js';
@@ -17,6 +20,10 @@ const previews = {
   snow: {cloud: 0.9, drops: 0, wet: 0, flakes: 0.68},
   flurry: {cloud: 1, drops: 0, wet: 0, flakes: 1, wind: {speed: 5, direction: 270}},
   sleet: {cloud: 1, drops: 0.34, wet: 0.67, flakes: 0.34, wind: {speed: 2, direction: 225}},
+  breeze: {cloud: 0.15, drops: 0, wet: 0, wind: {speed: 5, direction: 270}},
+  storm: {cloud: 1, drops: 1, wet: 1, storm: true, wind: {speed: 6, direction: 225}},
+  settling: {cloud: 1, drops: 0, wet: 0, flakes: 1, wind: {speed: 1, direction: 270}},
+  thaw: {cloud: 0.3, drops: 0, wet: 0.7},
   windy: {cloud: 1, drops: 1, wet: 1, wind: {speed: 6, direction: 270}},
 };
 export const rainChoices = Object.keys(previews);
@@ -59,7 +66,8 @@ function skyTarget(report, now) {
       target.wet = Math.max(target.wet, 0.5 + target.drops * 0.5);
     }
   }
-  if (!report?.cloud && (target.flakes || conditions?.word === 'fog')) target.cloud = 0.9;
+  target.storm = conditions?.word === 'thunderstorm';
+  if (!report?.cloud && (target.storm || target.flakes || conditions?.word === 'fog')) target.cloud = 0.9;
   target.wind = report?.wind;
   return target;
 }
@@ -113,6 +121,9 @@ function makeDrops(phone) {
 export function createRain({scene, phone, reducedMotion, preview, now = () => Date.now() / 1000}) {
   let choice = rainChoices.includes(preview) ? preview : '';
   let lines, last, target, wet, cloud, fog, intensity;
+  const pack = createSnowPack();
+  const trees = createTreeWind({phone, reducedMotion});
+  const storm = createThunderstorm({scene, phone, reducedMotion});
   const snow = createSnowfall({scene, phone, reducedMotion});
   const wind = new THREE.Vector3(), desiredWind = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
@@ -120,6 +131,7 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     const report = manualWeather() ? null : liveWeather();
     target = previews[choice] ?? skyTarget(report, now());
     drift(desiredWind, target.wind);
+    pack.refresh(report, choice, target.flakes ?? 0);
     // Each manual example starts with its stated surface. Clearing it restores the current report.
     if (last == null || choice || !report) wet = target.wet;
     else wet = Math.max(wet, target.wet);
@@ -141,11 +153,15 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     fog += THREE.MathUtils.clamp((target.fog ?? 0) - fog, -change, change);
     wind.lerp(desiredWind, 1 - Math.exp(-dt * 3));
     const snowChanged = snow.tick(dt, camera, distance, target.flakes ?? 0, wind);
+    const coverChanged = pack.tick(dt);
+    const treeChanged = trees.tick(dt, distance, wind);
+    const stormChanged = storm.tick(dt, camera, distance, Boolean(target.storm));
     if (!intensity) wet = Math.max(0, wet - dt / (choice === 'drying' ? 30 : drySeconds));
     // During drying only request a new frame at a visible change of shade.
     const film = Math.round(wet * 255) / 255;
     const previous = lines?.visible;
-    const changed = snowChanged || previousFog !== fog || overcast.value !== cloud || streetWetness.value !== film;
+    const changed = snowChanged || coverChanged || treeChanged || stormChanged ||
+      previousFog !== fog || overcast.value !== cloud || streetWetness.value !== film;
     overcast.value = cloud;
     streetWetness.value = film;
     const fade = 1 - THREE.MathUtils.smoothstep(distance, 550, 1700);
@@ -184,6 +200,9 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     dispose() {
       unsubscribe();
       snow.dispose();
+      trees.dispose();
+      storm.dispose();
+      pack.dispose();
       lines?.removeFromParent();
       lines?.geometry.dispose();
       lines?.material.dispose();

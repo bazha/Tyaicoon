@@ -237,3 +237,33 @@ test('reduced motion keeps the mixed surface and fog without either particle lay
   assert.equal(view.fog, 1);
   assert.equal(scene.children.length, 0);
 });
+
+test('a reported storm draws an occasional bolt, clears it and can be previewed offline', t => {
+  const {scene, view} = setup(t);
+  setLiveWeather({conditions: {value: 'thunderstorm'}});
+  for (const time of [0, 1500, 1650]) view.tick(time, camera, 125);
+  const bolt = scene.getObjectByName('Lightning');
+  assert.ok(bolt.visible && bolt.material.uniforms.opacity.value > 0);
+  setLiveWeather(null);
+  view.tick(1700, camera, 125);
+  assert.equal(bolt.visible, false);
+  view.choose('storm');
+  view.tick(3300, camera, 125);
+  assert.equal(bolt.visible, true);
+  view.choose('breeze');
+  view.tick(3400, camera, 125);
+  assert.equal(bolt.visible, false);
+  assert.equal(scene.getObjectByName('Rain').visible, false);
+});
+
+test('thunder with hail gets an overcast fallback without inventing rain or overriding measured cloud', t => {
+  const {scene, view} = setup(t);
+  const conditions = {value: 'thunderstorm', type: 'hail'};
+  setLiveWeather({conditions});
+  view.tick(0, camera, 150);
+  assert.equal(overcast.value, 0.9);
+  assert.equal(scene.getObjectByName('Rain'), undefined);
+  setLiveWeather({conditions, cloud: {cover: 0}});
+  view.tick(2100, camera, 150);
+  assert.equal(overcast.value, 0);
+});

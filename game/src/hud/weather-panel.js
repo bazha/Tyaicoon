@@ -36,7 +36,7 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
       <h3 id="weather-manual-heading"></h3>
       <label class="rain-choice"><span></span><select></select></label>
       <fieldset class="weather-seasons"><legend></legend></fieldset>
-      <label class="weather-snow"><span></span><input type="range" min="0" max="100" step="5"><output></output></label>
+      <label class="weather-snow"><span></span><input type="range" min="0" max="100" step="1"><output aria-live="off"></output></label>
       <button type="button" class="weather-back"></button>
     </section>`;
   hud.append(panel);
@@ -54,10 +54,23 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
     option.textContent = say('rain_' + value);
     sky.append(option);
   }
+  const coverLabel = $('.weather-snow span'), coverValue = $('.weather-snow output');
+  let estimateTimer;
+  function showCover() {
+    const simulated = weather.simulatedSnow !== null;
+    const label = say(simulated ? 'simulatedCover' : 'snowAmount');
+    if (coverLabel.textContent !== label) coverLabel.textContent = label;
+    const percent = String(Math.round(weather.surface * 100));
+    if (range.value !== percent) range.value = percent;
+    if (coverValue.textContent !== percent + '%') coverValue.textContent = percent + '%';
+  }
+  function stopPreviewCover() {
+    if (rain?.choice === 'settling') rain.choose('snow');
+    if (rain?.choice === 'thaw') rain.choose('drying');
+  }
   sky.addEventListener('change', () => { rain?.choose(sky.value); render(); });
   $('#weather-manual-heading').textContent = say('manualHeading');
   $('.weather-seasons legend').textContent = say('season');
-  $('.weather-snow span').textContent = say('snowAmount');
   const seasonInputs = ['calendar', ...SEASONS].map(name => {
     const label = document.createElement('label');
     label.innerHTML = `<input type="radio" name="weather-season" value="${name}"><span>${say(name)}</span>`;
@@ -79,8 +92,10 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
       const current = view.rows.find(row => row.label === say('now'));
       if (current) current.label = say('reportNow');
       view.icon = {light: 'rain', heavy: 'rain', windy: 'rain', cloudy: 'cloudy', fog: 'fog',
-        snow: 'snow', flurry: 'snow', sleet: 'sleet'}[sky.value] ?? 'clear';
+        snow: 'snow', flurry: 'snow', settling: 'snow', storm: 'thunderstorm', sleet: 'sleet'}[sky.value] ?? 'clear';
     }
+    if (view.icon === 'thunderstorm') $('.weather-drawn').textContent = say('stormNote');
+    showCover();
     button.querySelector('.weather-icon').innerHTML = iconSvg(view.icon, view.night);
     button.querySelector('.weather-temperature').textContent = view.temperature ?? '';
     button.dataset.manual = String(view.manual);
@@ -113,14 +128,13 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
     $('.weather-rows').hidden = !view.rows.length;
     const chosen = seasons?.chosen?.() ?? null;
     for (const input of seasonInputs) input.checked = input.value === (chosen ?? 'calendar');
-    if (document.activeElement !== range) range.value = String(manual?.snow != null ? Math.round(manual.snow * 100) : view.snow);
-    $('.weather-snow output').textContent = `${range.value}%`;
     back.textContent = view.backLabel;
     back.hidden = !view.manual;
   }
 
   function open() {
     panel.show();
+    estimateTimer = timers.setInterval?.(showCover, 500);
     button.setAttribute('aria-expanded', 'true');
     render();
     onLayout();
@@ -129,6 +143,7 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
   function shut({focus = true} = {}) {
     if (!panel.open) return;
     panel.close();
+    timers.clearInterval?.(estimateTimer);
     button.setAttribute('aria-expanded', 'false');
     onLayout();
     if (focus) button.focus({preventScroll: true});
@@ -142,13 +157,16 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
   for (const input of seasonInputs) {
     input.addEventListener('change', () => {
       const season = input.value === 'calendar' ? null : input.value;
+      stopPreviewCover();
       seasons?.choose?.(season);
       const manual = manualWeather();
       setManualWeather({snow: manual?.snow ?? null, season});
     });
   }
   range.addEventListener('input', () => {
-    setManualWeather({snow: Number(range.value) / 100, season: manualWeather()?.season ?? null});
+    const snow = Number(range.value) / 100;
+    stopPreviewCover();
+    setManualWeather({snow, season: manualWeather()?.season ?? null});
   });
   back.addEventListener('click', () => {
     rain?.choose('');
@@ -162,6 +180,6 @@ export function installWeatherPanel({hud, rain = null, seasons = null, pinned = 
   render();
   return {
     button, panel, open, close: shut, render,
-    stop() { unsubscribe(); timers.clearInterval?.(ticker); button.remove(); panel.remove(); },
+    stop() { timers.clearInterval?.(estimateTimer); unsubscribe(); timers.clearInterval?.(ticker); button.remove(); panel.remove(); },
   };
 }

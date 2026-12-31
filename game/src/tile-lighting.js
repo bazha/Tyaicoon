@@ -11,6 +11,7 @@
 // - Receivers: the tile's ground, path/road/plaza surfaces, street space and deck surfaces, as in version 1.
 
 import * as THREE from 'three';
+import {lampReflection} from './wet-surface.js';
 import {fieldLattice, lampDecks, lampMaterials, lampMeshes, lampParts, lampShapes, lightField} from './street-lighting.js';
 import {releaseAfterUpload, textureUploader} from './gpu-upload.js';
 import {lampCuller} from './lamp-culling.js';
@@ -359,6 +360,7 @@ function tileIrradianceMaterial(original, field, intensity) {
           }
           outgoingLight += diffuseColor.rgb * streetLight * streetPower * 1.15;
         }
+        ${lampReflection('streetRect', true)}
         #include <opaque_fragment>`,
       );
   };
