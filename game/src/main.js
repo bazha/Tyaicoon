@@ -67,7 +67,8 @@ import { GUARD_KEY, PROFILES, crashGuard, onPageDiscard, drawingHeight, hazeFor,
 import { graphicsSettings, motionMeter, readGraphics, withoutMassing } from './graphics.js';
 import { BUILD, buildLabel } from './build-id.js';
 import { carryOver, decide, fetchLatest, reloadUrl, restoreHop } from './version-check.js';
-import { pauseFrame, setLeanTiles, workerCount } from './tile-build.js';
+import { setLeanTiles, workerCount } from './tile-build.js';
+import { answerFirst, inTurns, loadingOver, pauseFrame } from './turns.js';
 import { fadePartner } from './hlod-fade.js';
 import { deferCreatives } from './outdoor-advertising.js';
 import './style.css';
@@ -80,6 +81,7 @@ import {createDecorations} from './decorations.js';
 import {appendSource, createAreaCredits, sourceNode} from './map-credits.js';
 import {followSnowReports, liveSnowWanted, snowSettings} from './snow-report.js';
 import {followWeatherReports, reportSettings} from './weather-report.js';
+import {createRain} from './rainfall.js';
 import {onWeatherChange} from './weather.js';
 import {installSnow} from './snow.js';
 import {fetchPatiently} from './named-fetch.js';
@@ -289,7 +291,7 @@ function showDeviceNotice(kind) {
 }
 function watchContext(renderer) {
   const canvas = renderer.domElement;
-  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); showDeviceNotice('lost'); });
+  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); showDeviceNotice('lost'); loadingOver(); });
   canvas.addEventListener('webglcontextrestored', () => {
     if (element('device-notice').dataset.kind === 'lost') element('device-notice').hidden = true;
     shownNotices.delete('lost');
@@ -687,6 +689,8 @@ function updateInspection(feature, sources, modeledRoof, architecture, partial =
 }
 
 async function loadViewer(data, baseUrl) {
+  // Loading goes in turns in the game view only, so a capture or a benchmark runs as it always did (turns.js).
+  if (!surveyMode && !perfFlags.shots && !perfFlags.loop) answerFirst();
   if (!data.base?.file || data.base.version !== 1 || params.get('base') === '0') withoutMassing(graphics);
   const incomingTicket=sharedCamera ? null : ticket;
   const travel = travelEnabled && !surveyMode && params.get('hud')!=='0' && data.airfield_network
@@ -933,6 +937,7 @@ async function loadViewer(data, baseUrl) {
   // on screen that long before the viewer takes over, as on a phone whose tile workers are slower than the base
   // file. No effect without the parameter.
   if (early && params.has('holdViewer')) await new Promise(resolve => setTimeout(resolve, Number(params.get('holdViewer')) || 0));
+  if (inTurns()) await pauseFrame();   // the opening tiles, the viewer and its loop are assembled in tasks of their own
   const model = streaming.model;
   const experience = resolveExperience(data, model.project, {aspect: innerWidth / Math.max(1, innerHeight)});
   const sceneData = streaming.v1Scene ?? data;
@@ -1195,8 +1200,11 @@ async function loadViewer(data, baseUrl) {
   // Live snow on the ground where the scene names a snow provider (experience.weather.snow, docs/WEATHER.md); survey mode
   // and pinned views keep the calendar.
   if (!surveyMode) followSnowReports({settings: snowSettings(data.experience, sceneCentre(data)), params, clock});
-  // The shared weather report (experience.weather.report): only its snow is drawn for now, unless the snow block gives it.
-  if (!surveyMode) followWeatherReports({settings: reportSettings(data.experience, sceneCentre(data)), params, clock});
+  const report = reportSettings(data.experience, sceneCentre(data));
+  const rain = !surveyMode && (report || params.has('rain')) ? createRain({
+    scene, phone: profile.leanTiles, reducedMotion, preview: params.get('rain'),
+  }) : null;
+  if (!surveyMode) followWeatherReports({settings: report, params, clock});
   let rail = null, railCorridor = null, levelCrossings = null;
   const stationProfiles = data.rail_stations ?? (data.rail_station ? [data.rail_station] : []);
   if (clock && stationProfiles.length) {
@@ -1267,6 +1275,7 @@ async function loadViewer(data, baseUrl) {
   // the next view starts. Neither a background tab nor a cached page is leaving permanently.
   if (!surveyMode && profile.leanTiles) onPageDiscard(() => {
     discarded = true;
+    loadingOver();
     visitEffect?.(controls.target, true, performance.now());
     visitEffect = null;
     rail?.dispose();
@@ -1279,6 +1288,7 @@ async function loadViewer(data, baseUrl) {
     operatingTraffic?.dispose?.();
     base?.stopWorker();
     nearGround?.stopWorkers();
+    rain?.dispose();
     decorations?.dispose();
     calendar?.dispose();
     releasePickBVH();
@@ -1346,11 +1356,15 @@ async function loadViewer(data, baseUrl) {
   // Vegetation makes its per-cascade shadow copies when updateVegetation first sees a group in the scene
   // (vegetation.js attach); run it first so their depth programs are compiled too. It runs before every
   // render anyway.
-  const warmScene = () => { model.updateVegetation(camera); return warmObjects(scene); };
+  const warmScene = submitted => { model.updateVegetation(camera); return warmObjects(scene, submitted); };
   // With a base layer the viewer draws its first frame once the base is ready too, so no frame shows the sky where
   // tiles are not loaded yet (docs/MUNICIPAL.md R8); the early base frame covers the wait.
-  const warmed = warmScene();
-  mark('shaders-submitted');
+  let warmed;
+  const submitted = new Promise(resolve => { warmed = warmScene(() => { mark('shaders-submitted'); resolve(); }); });
+  if (inTurns()) {
+    await Promise.race([submitted, warmed]);   // then the driver links them beside the rest of the assembly
+    if (discarded) return;
+  }
   // Without a base layer the first frame waits for the nearest tiles instead (openTiles), and for their programs.
   const wave = streaming.firstWaveBuilt()?.then(() => { mark('first-wave'); return warmScene(); });
   const firstCompile = Promise.all([warmed.then(() => mark('shaders-linked')), base?.ready.catch(() => {}), wave])
@@ -1452,6 +1466,7 @@ async function loadViewer(data, baseUrl) {
     if (beat) lastBeat = time;
     const scenery = beat && time - lastScenery >= frameInterval(time) - 4;
     if (scenery) lastScenery = time;
+    if (scenery && rain?.tick(time, camera, camera.position.distanceTo(controls.target))) render();
     if (scenery && aquatic.water?.tick(time, camera, 0)) render();
     if (scenery && aquatic.fountains?.tick(time, camera, 0)) render();
     if (beat && rail?.tick(camera)) render();
@@ -1479,7 +1494,7 @@ async function loadViewer(data, baseUrl) {
     const movingView = cameraMoved && !perfFlags.shots && !yard;
     if (measureMotion) motion.frame(time, cameraMoved && !document.hidden && !introRun?.active());
     cameraMoved = false;
-    updateHaze();
+    updateHaze(rain?.fog);
     // Shadow-casting vehicles: the staged fleet display keeps cascade 0 live; scheduled transit re-renders
     // it on the frames a bus moved, appeared or left, and cascade 1 on a later frame while a moved bus is
     // in cascade 1's share (cascades.js setTransit). Buses dwelling at stops cost nothing.
@@ -1526,6 +1541,7 @@ async function loadViewer(data, baseUrl) {
       followCalendar();
       massing?.frame(camera, controls.target);
       introRun?.frame();
+      if (rain) skyLight.updateClouds(clock?.daylight);
       sky?.update(scene.background, sunVector);
       model.updateVegetation(camera);
       model.updateThinStreet(camera, thinStreetPixels, renderer.domElement.height);
@@ -1746,8 +1762,8 @@ async function loadViewer(data, baseUrl) {
       areaSources: () => areaCredits?.sources() ?? [], goTo: goToPlace, sceneUrl, requestRender: () => render(), reducedMotion: reducedMotion || perfFlags.shots || perfFlags.bench});
     // The weather button and panel, only for a city with a weather report (experience.weather.report, docs/WEATHER.md).
     const centre = sceneCentre(data);
-    if (reportSettings(data.experience, centre)) {
-      installWeatherPanel({hud: element('hud'), seasons: showDate, pinned: !liveSnowWanted(params),
+    if (report || rain?.choice) {
+      installWeatherPanel({rain, hud: element('hud'), seasons: showDate, pinned: !liveSnowWanted(params),
         isNight: now => centre ? sunDirection(now * 1000, centre.lat, centre.lon).geometricElevation < -0.833 : false,
         onLayout: () => queueMicrotask(() => hud.refresh())});
       hud.refresh();
@@ -2879,7 +2895,7 @@ async function loadViewer(data, baseUrl) {
   loadStep('Warming up materials');
   await warmScene();
   loadStep('Ready');
-  updateHaze();
+  updateHaze(rain?.fog);
   streaming.frame(camera, controls.target, loadRadius());
   base?.frame(camera, camera.position.distanceTo(controls.target), {target: controls.target});
   nearGround?.update(camera.position);
@@ -3253,4 +3269,6 @@ try {
   statusStep.append(again);
   mapStatus.querySelector('.street-pair').hidden = true;
   mapStatus.hidden = false;
+} finally {
+  loadingOver();   // everything is ready, or the loading failed (turns.js)
 }

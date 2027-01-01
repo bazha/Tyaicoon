@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import {installFountains, remeasureOnBase} from './fountains.js';
 import {installWater, installWaterSliced} from './hydrography.js';
 import {flags as perfFlags, mark} from './perf.js';
-import {pauseFrame} from './tile-build.js';
+import {pauseFrame} from './turns.js';
 import {warmObjects} from './warmup.js';
 
 // The hydrography with only the features whose bounds touch one of `squares` ([x0, z0, x1, z1], scene metres).

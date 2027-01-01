@@ -165,7 +165,7 @@ export async function uploadMaterialArray(renderer, texture, uploads = currentUp
 const waitingFrames = new Set();
 let watchingVisibility = false;
 const pageHidden = () => globalThis.document?.hidden === true;
-function soon(run) {
+export function soon(run) {
   if (typeof MessageChannel !== 'function') return void setTimeout(run, 0);
   const channel = new MessageChannel();
   channel.port1.onmessage = () => {

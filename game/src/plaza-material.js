@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {surface} from './terrain-palette.js';
+import {wetPaving} from './wet-surface.js';
 
 // Compute part (worker-safe): fit one local paving plan to the plaza mesh. Sets the polygon's own UVs and
 // returns what paintPlaza draws, with band lines already in plan metres. All spacing is in metres.
@@ -57,7 +58,9 @@ export function paintPlaza({width, depth, slab, bands}) {
   const map = new THREE.CanvasTexture(tile);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  return new THREE.MeshStandardMaterial({map, side: THREE.DoubleSide, roughness: 0.96});
+  const material = new THREE.MeshStandardMaterial({map, side: THREE.DoubleSide, roughness: 0.96});
+  material.onBeforeCompile = wetPaving;
+  return material;
 }
 
 export function plazaMaterial(geometry, finish, project) {

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import {tileFrame, computeTile, indexOutput, statuses, courtMaterial, deckWay, streetBlind} from './geometry.js';
 import {geometryReady} from './geometry-optimize.js';
+import {pauseFrame} from './turns.js';
 import {ROOF_DETAILS} from './fabric-roofs.js';
 import {makeStreetSpace, createStreetMaterials, paintStreetTextures, streetInstanceGeometry} from './street-space.js';
 import {warmStart, watchStart} from './worker-start.js';
 import {clearedStreet, unlitWater} from './snow.js';
+import {wetPaving, wetStreet} from './wet-surface.js';
 import {streamedVegetation, vegetationResources} from './vegetation.js';
 import {terrainBankMaterial, landCoverMaterial, landCoverGrain, terrainParcels, parcelRaster} from './land-cover.js';
 import {paintPlaza} from './plaza-material.js';
@@ -129,7 +131,8 @@ function geographyMaterial(kind, color) {
     material.metalness = kind === 'railHead' ? 0.8 : kind === 'railMetal' ? 0.5 : 0;
   }
   if (kind === 'water') material.onBeforeCompile = unlitWater;
-  if (kind === 'road' || kind === 'bridge') material.onBeforeCompile = clearedStreet;
+  if (kind === 'road' || kind === 'bridge') material.onBeforeCompile = wetStreet;
+  if (kind === 'plaza' || kind === 'path') material.onBeforeCompile = wetPaving;
   return material;
 }
 
@@ -314,8 +317,6 @@ export function makeTile(computed, tile, shared, options = {}) {
     if (step.value === FABRIC) shared.fabric.finish();
   }
 }
-
-export const pauseFrame = () => globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise(resolve => setTimeout(resolve, 0));
 
 // scheduler.yield() can run a whole chain of continuations between two paints.
 // Share one assembly turn per frame across arriving tiles during a pan. At

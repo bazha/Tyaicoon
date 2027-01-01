@@ -371,7 +371,7 @@ function snowDetails(report) {
 // go to setLiveWeather (weather.js) while the clock is live, and the report's snow replaces the calendar's unless the
 // city's snow block gives it. A timer at the earliest field's expiry applies the report again, so every field drops
 // on time, also without a city clock or between polls. An unreachable provider keeps the last report, whose fields
-// carry their own validity. Only the snow is drawn for now. Returns {started, report, stop}.
+// carry their own validity. Returns {started, report, stop}.
 export function followWeatherReports({settings, params, clock = null, fetch = globalThis.fetch,
   now = () => Date.now() / 1000, timers = globalThis, events = globalThis.document, base = globalThis.location?.href} = {}) {
   if (!settings || !liveSnowWanted(params)) return null;

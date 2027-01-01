@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import {wetStreet} from '../src/wet-surface.js';
 import {fieldLattice, lampParts, lightField} from '../src/street-lighting.js';
 import {createTileLighting, latticeWindow, sceneLattice} from '../src/tile-lighting.js';
 import {packCoarseLamps} from '../src/lamp-transfer.js';
@@ -136,4 +137,19 @@ test('scene lattice: version 1 density for single districts, 1.25 texels per met
   assert.deepEqual(district, fieldLattice(1660, 1612));
   const city = sceneLattice({width: 30000, depth: 31000}, {origin_kind: 'city'});
   assert.equal(city.nx, Math.ceil(30000 * 1.25));
+});
+
+test('puddle highlights follow the same lamp field blend as the street below', () => {
+  const city = lighting(), record = tile('rainy', [lamp('streetlight')]);
+  const surface = record.result.group.children[0];
+  surface.material = new THREE.MeshStandardMaterial();
+  surface.material.onBeforeCompile = wetStreet;
+  city.add(record);
+  const shader = {...THREE.ShaderLib.standard, uniforms: {}};
+  surface.material.onBeforeCompile(shader);
+  const source = shader.fragmentShader;
+  assert.ok(source.includes('vec4 field = streetRect;'));
+  assert.ok(source.includes('if (streetBlend != 0.0) light = mix(light, texture2D(streetIrradianceNext, uv).rgb, streetBlend)'));
+  assert.ok(source.indexOf('mirrorRay = reflect') < source.indexOf('vec2 hit = streetXZ'));
+  assert.equal(Object.keys(shader.uniforms).filter(key => key.includes('Irradiance')).length, 2);
 });

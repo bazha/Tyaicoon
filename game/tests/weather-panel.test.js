@@ -29,7 +29,8 @@ test('the button shows the conditions word and the rounded temperature; the pane
   assert.equal(view.mode, 'Live weather');
   assert.equal(view.why, null);
   assert.deepEqual(view.rows.map(row => [row.label, row.value, row.detail ?? '']), [
-    ['Now', 'Sleet', 'light'], ['Temperature', '1.2 °C', ''], ['Snow on the ground', 'none', '']]);
+    ['Now', 'Sleet', 'light'], ['Temperature', '1.2 °C', ''], ['Wind', '3 m/s from NW', ''],
+    ['Visibility', '10,000 m', ''], ['Snow on the ground', 'none', '']]);
   assert.deepEqual(view.sources.map(({name, kind, age: shown, attribution}) => ({name, kind, age: shown, attribution})),
     [{name: '00101', kind: 'observed', age: '40 min ago', attribution: 'Synthetic SYNOP'}]);
   // Below zero with a proper minus sign; a rounded zero has no sign.
@@ -45,7 +46,7 @@ test('fields a report does not give are left out, never shown as zero', () => {
   const view = weatherView({live: fog, mode: 'calendar', now: Date.UTC(2026, 0, 20, 15) / 1000});
   assert.equal(view.icon, 'fog');
   assert.deepEqual(view.rows.map(row => row.label), ['Now', 'Temperature']);
-  assert.equal(view.why, 'The snow on the map follows the calendar.');
+  assert.equal(view.why, 'The calendar sets the starting snow cover.');
   // Only a temperature: no conditions row, an icon from nothing is unknown.
   const bare = checkReport({version: 1, sources: {a: {provider: 'x', fields: ['temperature']}},
     temperature: {value: 5, time: 1, from: 'a'}});
@@ -227,7 +228,7 @@ test('partial reports: precipitation decides the word when there are no conditio
   const only = weatherView({live: alone, mode: 'calendar', now: 1000});
   assert.equal(only.mode, 'Live weather');
   assert.equal(only.label, 'Weather now: Snow. Open weather settings');
-  // Live fields the panel does not list (wind only) still read as live, not as the calendar.
+  // Wind alone is enough for the live label.
   const wind = checkReport({version: 1, sources: {a: {provider: 'x', fields: ['wind']}}, wind: {speed: 3, time: 1, from: 'a'}});
   assert.equal(weatherView({live: wind, mode: 'calendar', now: 1}).label, 'Weather: live report. Open weather settings');
 });
@@ -384,4 +385,15 @@ test('sequences of manual, live and calendar switches, season changes, expiry an
     }
   }
   reset();
+});
+
+test('the panel preserves calm and zero visibility and does not invent a bearing', () => {
+  const sources = {w: {provider: 'report', station: 'Hill', fields: ['wind', 'visibility']}};
+  const rows = wind => weatherView({live: checkReport({version: 1, sources,
+    wind: {...wind, time: 100, from: 'w'}, visibility: {value: 0, time: 160, from: 'w'}}),
+  mode: 'live', now: 160}).rows;
+  assert.deepEqual(rows({speed: 0, direction: 230}).map(r => r.value), ['0 m/s', '0 m']);
+  assert.equal(rows({speed: 2.5})[0].value, '2.5 m/s');
+  assert.equal(rows({speed: 4, direction: 359})[0].value, '4 m/s from N');
+  assert.equal(rows({speed: 4, direction: 0})[0].value, '4 m/s from N');
 });

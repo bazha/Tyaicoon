@@ -203,6 +203,9 @@ test('lighting is carried by cascade 0 only and follows the true sun', () => {
 test('shader chunk is patched once for the cascade count', () => {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   assert.match(chunk, /NUM_DIR_LIGHT_SHADOWS >= 3/);
+  assert.match(chunk, /#include <city_sun_shadow>/);
+  assert.match(THREE.ShaderChunk.city_sun_shadow, /!defined\( CITY_SUN_SHADOW \)/);
+  assert.equal(THREE.ShaderChunk.city_sun_shadow.match(/getShadow\(/g).length, 1);
   assert.match(chunk, /for \( int i = 3; i < NUM_DIR_LIGHTS; i \+\+ \)/);
   assert.throws(() => createCascades({shadowMap: {}}, new THREE.Scene(), {}, {splits: [100, 400]}));
 });

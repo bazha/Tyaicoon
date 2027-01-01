@@ -58,6 +58,22 @@ class EstimatedFleet(unittest.TestCase):
         self.assertNotIn("estimatedTrips", compact)
         self.assertEqual(models[1], other)
 
+    def test_a_tram_and_a_bus_of_one_number_have_their_own_estimates(self):
+        from harness.live_transit import service_models
+
+        bus = dict(id="mini", body="transit", trolley=False, estimatedRoutes=["3"])
+        tram = dict(id="tram", body="transit", trolley=False, mode="tram", estimatedRoutes=["3"])
+        rows = [
+            ["b", "3", "bus", "", 0, [], 0],
+            ["t", "3", "tram", "", 0, [], 1],
+            ["link", "4", "tram", "", 0, [], 1],
+        ]
+        models = service_models({"models": [bus, tram]}, {"trips": rows})
+        self.assertNotIn("estimatedTrips", models[0])
+        self.assertEqual(models[1]["estimatedTrips"], ["link"])
+        with self.assertRaisesRegex(ValueError, "tram 3"):
+            service_models({"models": [tram, dict(tram, id="other")]}, {"trips": rows})
+
 
 if __name__ == "__main__":
     unittest.main()

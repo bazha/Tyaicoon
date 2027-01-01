@@ -94,5 +94,6 @@ def apply(scene, config_path):
             raise ValueError(f"Recheck the host and evidence for {key}")
         art, views[key] = compile_wall(f,row,profile["origin"])
         props["wall_art"] = art
+        props["fabric"].pop("door", None)      # the painting stays free of the door that was turned to the road
         props["wall_art_record"] = {k:row[k] for k in ("name","artist","sources","evidence","year")}
     return views

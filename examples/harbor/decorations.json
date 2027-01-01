@@ -182,6 +182,7 @@
         "share": 0.8,
         "windows": {"share": 0.8},
         "doors": {"share": 0.8},
+        "icicles": {"share": 0.5},
         "neighbourhoods": [
           {
             "note": "Along the shore everyone chose white.",

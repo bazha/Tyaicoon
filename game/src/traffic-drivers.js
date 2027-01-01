@@ -721,8 +721,6 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     }
     const tramBodies=collisionIndex();
     if(tracks)for(const body of afterBuses)if(tracks.trams.has(body.id))tramBodies.add(body);
-    // A junction without a light right behind the tracks: the car takes its way through before it goes onto them, since
-    // there is no room to wait in between.
     // Whether nothing on the way to the junction at the end of `last` keeps the car from it: another car in front, or a
     // roundabout without a free place.
     function wayTo(driver,last){
@@ -733,6 +731,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       }
       return true;
     }
+    // A junction without a light right behind the tracks: the car takes its way through before it goes onto them, since
+    // there is no room to wait in between.
     function passJunction(car,seconds,driver){
       const {lane,next}=car,held=(holds.get(lane.to)??[]).filter(r=>r.until>t),mine=held.find(r=>r.id===car.id && r.lane===lane);
       // A car that cannot get there yet does not hold the junction: the others would wait for it, and it for them.

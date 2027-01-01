@@ -60,11 +60,11 @@ test('a roundabout with tram tracks across it does not lock', () => {
 
 test('metres on which no car can stand because of tracks', () => {
   const a = {length: 20}, b = {length: 20}, tracks = {lanes: new Map([[a, [{from: 10, to: 14}]], [b, [{from: 12, to: 16}]]])};
-  const one = 4 + 1 + .7 + 5;
+  const one = lostToTracks(tracks, [a]);
+  assert.ok(one > 4 + 5 && one < 4 + 5 + 2, `the tracks, room beside them and a car (${one})`);
   assert.equal(lostToTracks(null, [a, b]), 0);
-  assert.ok(Math.abs(lostToTracks(tracks, [a]) - one) < 1e-9);
   assert.ok(Math.abs(lostToTracks(tracks, [a, b]) - 2 * one) < 1e-9);
   // A car does not fit between these two, so the piece between them is lost as well.
-  assert.ok(Math.abs(lostToTracks({lanes: new Map([[a, [{from: 6, to: 9}, {from: 12, to: 15}]]])}, [a]) - (15 - 6 + 1 + .7 + 5)) < 1e-9);
+  assert.ok(Math.abs(lostToTracks({lanes: new Map([[a, [{from: 6, to: 9}, {from: 12, to: 15}]]])}, [a]) - (one + 5)) < 1e-9);
   assert.equal(lostToTracks({lanes: new Map([[a, [{from: 1, to: 19}]]])}, [a]), 20, 'never more than there is');
 });

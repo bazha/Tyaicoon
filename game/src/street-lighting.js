@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {lampReflection} from './wet-surface.js';
 
 const shaftStyles = new Set(['pendant', 'bowl', 'twin-lantern', 'globe-cluster', 'support']);
 const rad = Math.PI / 180;
@@ -276,7 +277,8 @@ export function irradianceMaterial(original, field, intensity) {
       'varying vec2 streetXZ; uniform vec4 streetRect; uniform sampler2D streetIrradiance; uniform float streetPower;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
-        'outgoingLight += diffuseColor.rgb * texture2D(streetIrradiance, (streetXZ-streetRect.xy)/streetRect.zw).rgb * streetPower * 1.15;\n#include <opaque_fragment>',
+        'outgoingLight += diffuseColor.rgb * texture2D(streetIrradiance, (streetXZ-streetRect.xy)/streetRect.zw).rgb * streetPower * 1.15;\n' +
+          lampReflection('streetRect') + '#include <opaque_fragment>',
       );
   };
   mat.customProgramCacheKey = () => originalKey + '-street-irradiance-rect-v1';
@@ -338,7 +340,8 @@ export function buildStreetLighting(data, model, scene) {
           'varying vec2 streetXZ; uniform vec2 streetExtent; uniform sampler2D streetIrradiance; uniform float streetPower;\n' +
           shader.fragmentShader.replace(
             '#include <opaque_fragment>',
-            'outgoingLight += diffuseColor.rgb * texture2D(streetIrradiance, streetXZ/streetExtent+0.5).rgb * streetPower * 1.15;\n#include <opaque_fragment>',
+            'outgoingLight += diffuseColor.rgb * texture2D(streetIrradiance, streetXZ/streetExtent+0.5).rgb * streetPower * 1.15;\n' +
+            lampReflection('vec4(-0.5 * streetExtent, streetExtent)') + '#include <opaque_fragment>',
           );
       };
       mat.customProgramCacheKey = () => originalKey + '-street-irradiance-v1';

@@ -178,7 +178,7 @@ export function createDrawnMask(renderer, tileGround, baseRect, width, height, c
 // (gpu-upload.js releaseAfterUpload), about 20 MB on `low`. They are written once; a lost WebGL context cannot
 // restore them, and the game then asks for a reload anyway. The coverage, mask and height textures are rewritten as
 // tiles arrive and keep their data.
-// pause: a frame yield (tile-build.js pauseFrame). With it the ground map (4096 px, 64 MB on the desktop profile) goes to
+// pause: a frame yield (turns.js pauseFrame). With it the ground map (4096 px, 64 MB on the desktop profile) goes to
 // the GPU in strips of 2 MB spread over a dozen short slices before `ready` settles, instead of one 90 to 110 ms
 // texSubImage2D inside the first draw; without it (screenshot runs) three uploads the whole map at the first draw.
 export function createBaseLayer({manifest, baseUrl, frame, manager, renderer, scene, labels, render, textureSize, releaseTextureData = false, pause = null}) {

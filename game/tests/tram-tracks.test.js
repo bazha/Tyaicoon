@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createTrafficState} from '../src/traffic-sim.js';
 import {bodyOverlap} from '../src/traffic-collisions.js';
 import {createFollowTransit} from '../src/transit-follow-traffic.js';
-import {followIndex} from '../src/transit-follow.js';
+import {createTransitFollow,followIndex} from '../src/transit-follow.js';
 import {serviceIndex} from '../src/transit-service.js';
 import {busCrossings,busOffTracks,busTrackHold,insetOffTracks,onTracks,tracksTaken,trackCrossings,trackHold} from '../src/traffic-tracks.js';
 
@@ -236,6 +236,27 @@ test('a bus takes the tracks it goes onto and those it cannot wait before', () =
   assert.deepEqual(taken(68, 70), [60, 66]);
   assert.deepEqual(taken(76.5, 80), []);
   assert.deepEqual(tracksTaken(50, 56, 18, near).map(s => s.from), [60, 66], 'a long bus has room before the third');
+});
+
+test('a tram waits in front of a crossing while a bus is on it', () => {
+  // A tram goes north past a crossing at 300 m, which a bus from another street holds for a while.
+  const way = (x, z) => [[...xy(0, 0), 0], [...xy(x, z), 600]], stops = ['a', 'b'], matches = [[0, 0], [600, 0]];
+  const times = [START, START, START + 60, START + 60];
+  const data = {version: 1, date, routes: {}, shapes: {rails: way(0, -600), road: [[...xy(-900, -300), 0], [...xy(-300, -300), 600]]},
+    stops: {a: ['a', ...xy(0, 0)], b: ['b', ...xy(0, -600)]}, patterns: [{shape: 'rails', stops, matches}, {shape: 'road', stops, matches}],
+    trips: [['tram', '1', 'tram', 'End', 0, times], ['bus', '2', 'bus', 'End', 1, times]]};
+  const index = {...serviceIndex(data, null, []), body: () => ({length: 30, width: 2.4})};
+  const run = freeAt => {
+    let now = START;
+    const f = createTransitFollow(index, {catchUpMs: 0, tracksTaken: e => e.trip[0] === 'bus' && now < freeAt ? [['rails', 300, 2]] : []});
+    const metres = [];
+    for (; now <= START + 58; now++) { f.advance(now); metres.push(f.state(index.byId.get('tram'), now)?.meter ?? 0); }
+    return metres;
+  };
+  const free = run(0), held = run(START + 45);
+  assert.ok(free[44] > 330, `${free[44]}`);
+  assert.ok(Math.abs(held[44] - (300 - 2 - 2 - 15)) < .01, `${held[44]}`);
+  assert.ok(held[57] > held[44] + 50, 'it goes on when the bus has left');
 });
 
 test('a bus finds the tracks of its route, but not under a bridge', () => {

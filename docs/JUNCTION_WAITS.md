@@ -55,7 +55,7 @@ Tracks too close together to stand between are crossed in one go. So is a short 
 
 A roundabout takes cars for half of its length (`ringRoom`). Tracks across it, and the rest in front of them that a car does not fit into, do not count (`lostToTracks`).
 
-A bus follows the same rule for the tracks across its route, and a trip that starts between standing cars comes on when its place is free. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 480 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross.
+A bus follows the same rule for the tracks across its route, and a trip that starts between standing cars comes on when its place is free. It looks at the vehicles that stand where it has to be once it is clear of them, at most as long as a queue may hold it (`carBudget`, 480 s). It has no stop line to wait at, so it always stands right in front of the tracks. A seek puts buses where the timetable has them, which can be on the tracks, and cars from another street can take the room behind the tracks after a bus has started to cross. A tram waits 2 m in front of a crossing with a bus on it: drawn up to the bus itself, it could stand in its way.
 
 A tram in its turn looks for cars along its rails, up to its nose. A car beside them does not hold it, also where the rails turn away from the street.
 
@@ -67,6 +67,8 @@ On a bend a bus needs more room than its lane: its nose swings out and its rear 
 
 Where the ways of two buses cross or join, one goes and the other waits in front of that place, as trams do. The first is the one already there, or else the nearer one that is not standing. A bus on a turn may touch one that stands beside its way by up to 0.6 m. Two that still keep each other waiting for 10 s go past each other, one after the other (`limitTransitAdvances`).
 
+A tram does not wait for one that it only passes beside, with at least 2.5 m between the tracks. Three trams could otherwise wait for each other for good, each with its tail near the way of the next one.
+
 ## When they block one another all the same
 
 Every 2 s the cars that have stood for 15 s or more are searched for rings (`traffic-deadlock.js`). In a confirmed ring one car backs off at 0.5 m/s, at most 10 m, and lets another go:
@@ -77,5 +79,7 @@ Every 2 s the cars that have stood for 15 s or more are searched for rings (`tra
 - if it did not help, the next attempt goes at least 2 m farther, 10 m in all.
 
 No car drives through another, and red lights and pedestrians keep their priority: a car that waits for those is in no ring. `deadlocks` in the output counts the rings confirmed, the releases, the rings where no car could back off, and the releases by junction (the node a car was heading to).
+
+A trip comes on at its first stop when no car and no other service stands in its place, at most `carBudget` late. A seek leaves out one of two trips at the same place, and it comes on when the first has left.
 
 Some places still fill up over an hour, mostly chains of short links between signals: each car waits for room behind the next light, so the ring is never closed at one moment.

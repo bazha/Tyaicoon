@@ -10,6 +10,7 @@ import {
   lastBranchDistance,
   updateFadeUniforms,
 } from './tree-impostors.js';
+import {bendTree} from './tree-wind.js';
 import {CASCADE_LAYERS} from './cascades.js';
 
 const TAU = Math.PI * 2;
@@ -968,6 +969,8 @@ function* readCells(packed, resolve, views) {
 export function vegetationResources() {
   const recipes = new Map();
   const wood = new THREE.MeshStandardMaterial({roughness: 1});
+  const stemMaterial = wood.clone();
+  wood.onBeforeCompile = bendTree;
   const pitMaterial = new THREE.MeshStandardMaterial({color: '#51493c', roughness: 1});
   const maps = new Map();
   const stemShape = new THREE.CylinderGeometry(0.37, 0.55, 1, 7).translate(0, 0.5, 0);
@@ -987,6 +990,7 @@ export function vegetationResources() {
         });
         // Leaves are lit by the crown's outward normals, on both sides of each spray.
         material.onBeforeCompile = (shader) => {
+          bendTree(shader);
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <normal_fragment_begin>',
             '#include <normal_fragment_begin>\nnormal *= faceDirection;',
@@ -1112,7 +1116,7 @@ export function vegetationResources() {
     requestRender?.();
     return impostors;
   }
-  return {wood, pitMaterial, stemShape, pitShape, recipe, trees, configureTrees, enableImpostors, impostorsSettled, impostorsBaked};
+  return {wood, stemMaterial, pitMaterial, stemShape, pitShape, recipe, trees, configureTrees, enableImpostors, impostorsSettled, impostorsBaked};
 }
 
 export function buildVegetation(features, project, elevation, pavingAt = () => undefined) {
@@ -1135,7 +1139,7 @@ export function* streamedVegetation(packed, resolve, resources) {
 function* vegetationSteps(cellList, resources, streamed) {
   const group = new THREE.Group();
   group.name = 'Vegetation';
-  const {wood, pitMaterial, stemShape, pitShape, recipe} = resources;
+  const {wood, stemMaterial, pitMaterial, stemShape, pitShape, recipe} = resources;
   const state = {parts: [], bounds: new THREE.Box3(), attached: false, cascaded: false, hadShadowPass: false};
   const settings = resources.trees ?? {mode: 'two', detailDistance};
   const prepareLevels = streamed && settings.mode === 'impostor' && settings.impostors?.ready;
@@ -1154,7 +1158,7 @@ function* vegetationSteps(cellList, resources, streamed) {
     cells.set(tx + ',' + tz, cell);
     yield;
     const stems = entries.some(t => t.noTrunk) ? entries.filter(t => !t.noTrunk) : entries;
-    if (stems.length) cell.trunks = addPart(group, state, part(stemShape, wood, stems, 'stem', 'bark', 'Trunks'));
+    if (stems.length) cell.trunks = addPart(group, state, part(stemShape, stemMaterial, stems, 'stem', 'bark', 'Trunks'));
     yield;
     const pits = entries.filter((t) => t.paving);
     if (pits.length) addPart(group, state, part(pitShape, pitMaterial, pits, 'pit', null, 'Tree pits', {cast: [null, null, null]}));

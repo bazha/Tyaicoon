@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Keep the object stable. Materials already in the scene share it with newly streamed tiles.
 // `sunward` is where the noon sun stands: 1 for the south (z up), -1 for the north.
-export const weather = {snow: 0, ice: 0, sunward: 1};
+export const weather = {
+  snow: 0, ice: 0, sunward: 1, simulatedSnow: null, melt: 0,
+  get surface() { return this.simulatedSnow ?? this.snow; },
+};
 let requestRender;
 // Whether the snow shown was reported by a host (setWeather) or comes from the calendar (setDefaultWeather).
 let reported = false;
@@ -68,6 +71,8 @@ export function clearWeather() {
 export function setManualWeather(setting) {
   const snow = setting?.snow, season = setting?.season;
   if (snow != null && !Number.isFinite(snow)) throw new TypeError('snow must be a finite number');
+  weather.simulatedSnow = null;
+  weather.melt = 0;
   manual = {snow: snow == null ? null : Math.max(0, Math.min(1, snow)), season: season ?? null};
   show();
 }
@@ -80,17 +85,15 @@ export function weatherMode() {
   return details?.live === true ? 'live' : 'report';
 }
 
-// The live weather report's fields still valid (weather-report.js). Only its snow is drawn for now; the rest is there
-// for the weather button and panel.
+// Valid fields shared by the map and weather panel (weather-report.js).
 let live = null;
 export function setLiveWeather(report) {
   live = report ?? null;
   changed();
 }
 
-// The live report as shown, or null without any live field. Its snow is always the snow on the map: the live reading
-// standing (from the snow provider or the report, with its own source), and none while the calendar or a manual
-// setting shows, so the map and the panel cannot disagree.
+// Keep the source snow reading independent of visual interpolation. Omit it while
+// a manual setting or calendar supplies the base. Return null without any live fields.
 export function liveWeather() {
   const shown = !manualOn() && reported && details?.live === true && Number.isFinite(details.cover) ? details : null;
   const out = {version: live?.version ?? 1, sources: {...live?.sources}};

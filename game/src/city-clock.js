@@ -98,7 +98,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
   get('clock-panel').hidden = false;
   select.value = String(speed);
   let midnight, shownDate, eventsLabel, serviceOrigin, localOffset;
-  let nextChange = Infinity, lampPower = 0;
+  let nextChange = Infinity, lampPower = 0, daylight;
   let live = start.live && !saved;
   const illuminate=scene?makeLighting():null;
   function makeLighting(){
@@ -113,6 +113,8 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     }
     return function(instant,local,radiation){
       const light = lightAt(instant, latitude, longitude, radiation);
+      // The unmodified light for weather transitions between clock paints, even while paused.
+      daylight = {...light, hasRadiation: Boolean(radiation)};
       const {sun, state} = light, power = light.night;
       scene.background.setHex(light.background);
       scene.fog?.color.copy(scene.background);
@@ -263,6 +265,7 @@ export function startClock(data, scene, renderer, cascades, sky, lighting, model
     },
     // The instant the clock is at, and the power of the street lamps at the last paint.
     get instant() { return instant; },
+    get daylight() { return daylight; },
     get lamps() { return lampPower; },
     get paused() { return speed === 0; },
     seconds:()=> (instant-serviceOrigin)/1000,

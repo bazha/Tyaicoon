@@ -5,13 +5,15 @@ import {weather} from './weather.js';
 // Three clones built-in uniforms per material, but keeps a plain struct's value by reference.
 const uniform = {value: weather};
 const declaration = `
-  struct CityWeather { float snow; float ice; float sunward; };
+  struct CityWeather { float surface; float melt; float ice; float sunward; };
   uniform CityWeather cityWeather;
 `;
 const ice = 'vec3(0.47, 0.56, 0.63)';
 
 // Hash the four corners together. Integer coordinates keep adjacent tiles and fade twins in sync.
-const patches = `
+export const surfaceNoise = `
+  #ifndef CITY_SURFACE_NOISE
+  #define CITY_SURFACE_NOISE
   float snowNoise(vec2 p) {
     uvec2 cell = uvec2(ivec2(floor(p)));
     const uint x = 0x9e3779b9u, y = 0x5bd1e995u, seed = 201u;
@@ -22,11 +24,13 @@ const patches = `
     vec2 f = smoothstep(0.0, 1.0, fract(p));
     return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
   }
+  #endif
+`;
+const patches = surfaceNoise + `
   // The cover at which a spot turns white, between 0 (first) and 1 (last). Level ground follows the noise alone.
   // Pitched surfaces follow the sun: the side turned from it whitens first and thaws last, steep ones shed sooner.
-  float snowPatches(vec2 p, float up, float sunny) {
-    float amount = cityWeather.snow;
-    if (amount == 1.0 || up < 0.28) return amount;
+  float snowPatches(vec2 p, float up, float sunny, float amount) {
+    if (amount == 0.0 || amount == 1.0 || up < 0.28) return amount;
     vec2 pixel = fwidth(p);
     float span = max(pixel.x, pixel.y), far = smoothstep(0.1, 0.4, span);
     // Rotate the fine octave. Two cubic steps approximate this noise's cumulative distribution,
@@ -47,7 +51,7 @@ const patches = `
 // The second column of the view matrix is world up in the same space as the fragment normal.
 const snow = `
   #ifndef SNOW_CLEARED
-  if (cityWeather.snow > 0.0) {
+  if (cityWeather.surface > 0.0 || cityWeather.ice > 0.0) {
     #ifdef SNOW_WATER
       float cover = cityWeather.ice;
       vec3 tint = ${ice};
@@ -61,7 +65,19 @@ const snow = `
         vec2 p = (cameraPosition.xz - (vViewPosition * mat3(viewMatrix)).xz) / 3.0;
       #endif
       float sunny = dot(normal, viewMatrix[2].xyz) * cityWeather.sunward;
-      float cover = snowPatches(p, up, sunny) * slope;
+      float amount = cityWeather.surface;
+      #ifdef CITY_SUN_SHADOW
+        if (cityWeather.melt > 0.0 && receiveShadow) {
+          // The first directional light is the city's sun. Its colour includes
+          // intensity and cloud attenuation. No extra shadow lookup or texture.
+          vec3 sun = directionalLights[0].direction;
+          float daylight = smoothstep(0.10, 1.65, directionalLights[0].color.r)
+                         * smoothstep(0.0, 0.30, dot(sun, viewMatrix[1].xyz));
+          float exposure = cascadeShadow * smoothstep(0.0, 0.65, dot(normal, sun));
+          amount += cityWeather.melt * daylight * (0.50 - exposure);
+        }
+      #endif
+      float cover = snowPatches(p, up, sunny, amount) * slope;
       vec3 tint = vec3(0.79, 0.83, 0.89);
       #ifdef SNOW_GROUND
         if (clearedApron) cover = 0.0;
@@ -71,6 +87,9 @@ const snow = `
         cover = mix(cover, cityWeather.ice, painted.y) * (1.0 - painted.x);
         tint = mix(tint, ${ice}, painted.y);
       #endif
+    #endif
+    #ifdef CITY_PAVING
+      puddle *= 1.0 - cover;
     #endif
     diffuseColor.rgb = mix(diffuseColor.rgb, tint, cover);
     #ifdef STANDARD
@@ -85,10 +104,11 @@ const snow = `
 export function installSnow() {
   if (ShaderLib.standard.uniforms.cityWeather) return;
   for (const lib of [ShaderLib.standard, ShaderLib.physical, ShaderLib.lambert]) lib.uniforms.cityWeather = uniform;
+  ShaderChunk.city_sun_shadow ??= '';  // Hosts without cascades keep uniform thaw.
   for (const kind of ['physical', 'lambert']) {
     const pars = `lights_${kind}_pars_fragment`, body = `lights_${kind}_fragment`;
     ShaderChunk[pars] = declaration + patches + ShaderChunk[pars];
-    ShaderChunk[body] = snow + ShaderChunk[body];
+    ShaderChunk[body] = '#include <city_sun_shadow>\n' + snow + ShaderChunk[body];
   }
 }
 

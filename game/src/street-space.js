@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import {curbFrame, drawStop, stopGeometry, stopMaterial} from './transport-stops.js';
 import {surface, streetTexture} from './terrain-palette.js';
 import {entryIndexAt} from './feature-ranges.js';
+import {boxesMeet, cutPieces, planBox, roadRank, stencils, strongerRoad} from './road-junctions.js';
 import {clearedStreet} from './snow.js';
+import {wetPaving, wetStreet} from './wet-surface.js';
 
 import overlays from '../../configs/terrain/overlays.json' with {type: 'json'};
 
@@ -126,7 +128,8 @@ export function createStreetMaterials() {
           map: kind.startsWith('face:') ? signTexture(kind.slice(5)) : texturedKinds.has(kind) ? streetTexture(kind) : null,
         }),
       );
-      if (cleared.has(kind)) materials.get(kind).onBeforeCompile = clearedStreet;
+      if (cleared.has(kind)) materials.get(kind).onBeforeCompile = paved.has(kind) ? wetStreet : clearedStreet;
+      else if (kind === 'platform') materials.get(kind).onBeforeCompile = wetPaving;
     }
     const layer = surfaceLayers[kind];
     if (layer && !materials.get(kind).polygonOffset) {
@@ -138,12 +141,12 @@ export function createStreetMaterials() {
     return materials.get(kind);
   };
 }
-const texturedKinds = new Set(['stone', 'lightSetts', 'pavement', 'cyclePavers', 'platform', 'asphalt', 'concrete', 'transit', 'cycle', 'gravel']);
+const paved = new Set(['stone', 'lightSetts', 'pavement', 'cyclePavers', 'asphalt', 'concrete', 'transit', 'cycle']);
+const texturedKinds = new Set([...paved, 'platform', 'gravel']);
 // Every texture the shared street materials use, made ahead of them (terrain-palette.js keeps them).
 export function paintStreetTextures() { for (const kind of texturedKinds) streetTexture(kind); }
 // A batch can include paths and carriageways with the same finish. Keep their shared surface clear.
-const cleared = new Set(['asphalt', 'stone', 'lightSetts', 'pavement', 'concrete', 'gravel', 'earth', 'sand', 'lawn', 'unpaved',
-  'marking', 'transit', 'cycle', 'cyclePavers']);
+const cleared = new Set([...paved, 'gravel', 'earth', 'sand', 'lawn', 'unpaved', 'marking']);
 // Street surfaces of different kinds overlap at the same height where mapped ways cross or run side by
 // side (a cycleway over a footway, a footway over an earth path, light setts over setts). Their depths then
 // differ only by rounding, so the visible surface flickered and depended on draw order. A depth-only offset
@@ -151,6 +154,7 @@ const cleared = new Set(['asphalt', 'stone', 'lightSetts', 'pavement', 'concrete
 // depth buffer's resolution at every distance (eye level and the 2 km overview alike) and move nothing in
 // space; a real height difference of a few millimetres still decides as before. Documented layers keep
 // their order (markings, kerbs and lanes above paving).
+// Carriageways differ by centimetres where they overlap, which no offset settles: those are cut (road-junctions.js).
 // Strips that only ever appear as thin lines (markings, kerbs, trolley wires).
 const thinKinds = new Set(['marking', 'kerb', 'wire']);
 // Distances along `line` at which a strip from `start` to `end` is sampled: the mapped vertices in between and at
@@ -232,6 +236,7 @@ export function buildStreetSpace(features, project, elevation, roadDecks = new M
 // Only these surfaces have the same snow treatment, depth offset and visibility rules and use no map.
 // Replace the unused UVs with linear colours. Keep each kind's triangle order and feature boundaries.
 const unpavedKinds = new Set(['earth', 'sand', 'lawn']);
+const looseKinds = new Set([...unpavedKinds, 'gravel']);
 function unpavedSurface(parts) {
   const positions = new Float32Array(parts.reduce((sum, [, batch]) => sum + batch.pos.length, 0));
   const colours = new Float32Array(positions.length);
@@ -403,11 +408,8 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
       return Math.hypot(xx - a[0] - dx * t, zz - a[1] - dz * t) < 3.7;
     });
   }
-  // `samples` ({distances, locked} of stripSamples, from `start` to `end`) replaces the strip's own sampling: a kerb run
-  // made of several 4 m pieces passes the samples its pieces would have had.
-  function strip(line, f, kind, left, right, height, start = 0, end = line.end, samples = null) {
-    if (end - start < 0.01 || right <= left) return;
-    if (dropBelow && thinKinds.has(kind) && right - left < dropBelow) return;
+  // The two edge points of a strip at a distance along its line, eased onto the decks it joins.
+  function edgesOf(line, f, left, right, height) {
     const width = widthOf(f.properties);
     const joins = [];
     for (const [at, join] of [[0, f.properties.start_deck_join], [line.end, f.properties.end_deck_join]]) {
@@ -442,6 +444,15 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
         return [xx, y, zz];
       });
     }
+    return {edge, joins, width};
+  }
+  // `samples` ({distances, locked} of stripSamples, from `start` to `end`) replaces the strip's own sampling: a kerb run
+  // made of several 4 m pieces passes the samples its pieces would have had.
+  // `cuts`: stencils of the stronger roads this carriageway gives way to (road-junctions.js).
+  function strip(line, f, kind, left, right, height, start = 0, end = line.end, samples = null, cuts = null) {
+    if (end - start < 0.01 || right <= left) return;
+    if (dropBelow && thinKinds.has(kind) && right - left < dropBelow) return;
+    const {edge, joins, width} = edgesOf(line, f, left, right, height);
     const p = f.properties;
     const walk = walkEnds && p.kind === 'path' && !joins.length && !p.bridge && !Number(p.layer)
       && p.footway !== 'crossing' && ['footway', 'pedestrian', 'path', 'steps'].includes(p.highway)
@@ -455,6 +466,7 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
       edges = distances.map(edge);
       keep = thinKeep(edges, locked, tolerance);
     }
+    const quads = [];
     let a = edges ? edges[0] : edge(start),
       previous = start;
     for (let i = 1; i < distances.length; i++) {
@@ -475,7 +487,10 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
         v = right / 1.5,
         s = previous / 1.5,
         t = distance / 1.5;
-      face(
+      const box = cuts && planBox([...a, ...b]);
+      if (cuts?.some(cut => boxesMeet(box, cut.box)))
+        quads.push([[...a[0], u, s], [...a[1], v, s], [...b[1], v, t], [...b[0], u, t]]);
+      else face(
         kind,
         f,
         [a[0], a[1], b[0], a[1], b[1], b[0]],
@@ -500,13 +515,24 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
       previous = distance;
       a = b;
     }
+    if (quads.length) cutFaces(kind, f, quads, cuts, textured);
+  }
+  // Pieces of carriageway (triangles or quads) without what the stencils cover.
+  function cutFaces(kind, f, pieces, cuts, textured = false) {
+    const box = planBox(pieces.flat());
+    cutPieces(pieces, cuts.filter(cut => boxesMeet(box, cut.box))).forEach((triangles, i) => {
+      const [p, q, r, s] = pieces[i];
+      for (const triangle of triangles ?? (s ? [[p, q, s], [q, r, s]] : [[p, q, r]]))
+        face(kind, f, triangle, textured ? triangle.flatMap(corner => corner.slice(3)) : null);
+    });
   }
   // Junction wedges below are drawn by the first of a node's widest roads. A tile also holds its neighbours'
   // roads as context: with a scene-wide `order` on the features the roads are taken in scene order, as in
   // the whole scene; without it a node that a context road touches goes to its widest road with the
   // smallest id, drawn by the tile that owns that road, so no wedge is drawn twice.
   const order = f => f.order ?? f.properties.order;
-  if (lines.length && lines.every(({f}) => Number.isFinite(order(f)))) lines.sort((a, b) => order(a.f) - order(b.f));
+  const inOrder = lines.every(({f}) => Number.isFinite(order(f)));
+  if (inOrder) lines.sort((a, b) => order(a.f) - order(b.f));
   else if (lines.some(({f}) => f.context)) {
     {
       for (const node of segmentNodes.values()) {
@@ -515,6 +541,75 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
           .reduce((best, f) => (best === undefined || String(f.id) < String(best.id) ? f : best), undefined);
       }
     }
+  }
+  const cuts = giveWay();
+  // Stencils of the stronger roads for each carriageway that overlaps one of another finish on its level. Roads of one
+  // finish may overlap unseen. Bridges keep their whole surface. A loose track is drawn as a path, above the roads: it
+  // gives way to all of them and comes down to their edge.
+  function giveWay() {
+    const cuts = new Map(), roads = new Map();
+    const isTrack = p => p.kind === 'path' && p.highway === 'track' && p.bicycle !== 'designated';
+    const finish = p => (isTrack(p) ? surfaceMaterial(p.footSurface ?? p.surface, 'gravel') : surfaceMaterial(p.surface, 'asphalt'));
+    const ways = lines.filter(({p}) => p.kind === 'road' || (isTrack(p) && looseKinds.has(finish(p))));
+    if (new Set(ways.map(({p}) => finish(p))).size < 2) return cuts;
+    // How many arms of each finish, and of each finish and class, meet at a node.
+    for (const {p, pts} of ways) if (p.kind === 'road') pts.forEach((v, i) => {
+      const node = segmentNodes.get(key(v, p.layer)), arms = node.arms ??= {};
+      node.at = v;
+      for (const name of [finish(p), finish(p) + roadRank(p.highway)]) arms[name] = (arms[name] ?? 0) + (i === 0 || i === pts.length - 1 ? 1 : 2);
+    });
+    for (const {f, p, pts, line} of ways) {
+      if (p.bridge) continue;
+      const track = isTrack(p), name = finish(p), rank = roadRank(p.highway), width = widthOf(p), half = width / 2;
+      // The outer corner of a sharp bend lies up to 2.5 half widths from the line (profile).
+      const [x0, z0, x1, z1] = planBox(pts.map(([x, z]) => [x, 0, z])), reach = 2.5 * half;
+      roads.set(f, {f, line, pts, name, width, half, track, rank, layer: Number(p.layer ?? 0), finish: surfaceLayers[name] ?? 0,
+        order: inOrder ? order(f) : String(f.id), box: [x0 - reach, z0 - reach, x1 + reach, z1 + reach],
+        ends: track ? [] : [pts[0], pts.at(-1)].filter(v => segmentNodes.get(key(v, p.layer)).arms[name + rank] < 2)});
+    }
+    const ends = (a, b) => a.ends.some(([x, z]) => b.pts.some((v, i) => i && distanceTo(b.pts[i - 1], v, x, z) < b.half));
+    const give = (road, shapes) => cuts.set(road.f, [...(cuts.get(road.f) ?? []), ...shapes.filter(shape => boxesMeet(road.box, shape.box))]);
+    const shapeOf = road => road.shape ??= (() => {
+      const {edge} = edgesOf(road.line, road.f, -road.half, road.half, base);
+      const rows = stripSamples(road.line, 0, road.line.end, 3.5).distances.map(edge);
+      return rows.slice(1).flatMap((b, i) => stencils([rows[i][0], rows[i][1], b[1], b[0]]));
+    })();
+    const sorted = [...roads.values()].sort((a, b) => a.box[0] - b.box[0]);
+    sorted.forEach((a, i) => {
+      for (let j = i + 1; j < sorted.length && sorted[j].box[0] < a.box[2]; j++) {
+        const b = sorted[j];
+        if (a.name === b.name || a.layer !== b.layer || (a.track && b.track) || !boxesMeet(a.box, b.box)) continue;
+        if (a.track !== b.track ? b.track : strongerRoad(a, b, ends)) give(b, shapeOf(a));
+        else give(a, shapeOf(b));
+      }
+    });
+    // The wedges at a junction of several finishes: one disc for each finish that goes on through it and for the
+    // strongest road's, given way to like the roads.
+    for (const node of segmentNodes.values()) {
+      const met = [...new Set(node.roads)].map(f => roads.get(f));
+      if (node.degree < 3 || met.includes(undefined)) continue;
+      const names = [...new Set(met.map(road => road.name))];
+      if (names.length < 2) continue;
+      const strongest = met.reduce((best, road) => (strongerRoad(road, best, ends) ? road : best));
+      node.fillers = new Map();
+      for (const name of names) {
+        if (node.arms[name] < 2 && name !== strongest.name) continue;
+        const filler = met.filter(road => road.name === name)
+          .reduce((best, road) => ((road.width - best.width || (road.order < best.order ? 1 : -1)) > 0 ? road : best));
+        const rim = rimAt(node.at, filler.half);
+        node.fillers.set(filler.f, rim);
+        for (const road of met) if (road.name !== name && strongerRoad(filler, road, ends)) give(road, stencils(rim));
+      }
+    }
+    return cuts;
+  }
+  function rimAt(v, radius) {
+    return Array.from({length: 12}, (_, step) => {
+      const angle = (step * Math.PI) / 6,
+        x = v[0] + Math.cos(angle) * radius,
+        z = v[1] + Math.sin(angle) * radius;
+      return [x, elevation(x, z) + base - 0.012, z];
+    });
   }
   for (const {f, p, pts, line} of lines) {
     const w = widthOf(p),
@@ -545,7 +640,7 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
         strip(line, f, 'plazaWalk', -half, half, level, from * line.end, to * line.end);
         start = to * line.end;
       }
-      strip(line, f, material, -half, split ? 0 : half, level, start);
+      strip(line, f, material, -half, split ? 0 : half, level, start, line.end, null, cuts.get(f));
       if (split) {
         strip(line, f, surfaceMaterial(p.footSurface ?? p.surface, 'pavement'), 0, half, level);
         strip(line, f, 'marking', -0.045, 0.045, level + 0.02);
@@ -555,20 +650,18 @@ export function computeStreetSpace(features, project, elevation, roadDecks = new
     const roadMaterial = surfaceMaterial(p.surface, 'asphalt');
     // Junction nodes of the way stay in a simplified thin strip (thinKeep).
     if (tolerance) line.junctions = new Set(pts.flatMap((v, i) => (segmentNodes.get(key(v, p.layer)).degree > 2 ? [line.distances[i]] : [])));
-    strip(line, f, roadMaterial, -half, half, base);
+    strip(line, f, roadMaterial, -half, half, base, 0, line.end, null, cuts.get(f));
     // Fill the small wedges between the square ends of joining ways.
     pts.forEach((v, i) => {
       const node = segmentNodes.get(key(v, p.layer));
-      if (node.degree < 3 || node.filled || half < node.radius || (node.filler && node.filler !== f)) return;
+      if (node.fillers ? !node.fillers.has(f) : node.degree < 3 || node.filled || half < node.radius || (node.filler && node.filler !== f)) return;
       node.filled = true;
       const center = [v[0], elevation(...v) + base - 0.012, v[1]];
-      const rim = Array.from({length: 12}, (_, step) => {
-        const angle = (step * Math.PI) / 6,
-          x = v[0] + Math.cos(angle) * half,
-          z = v[1] + Math.sin(angle) * half;
-        return [x, elevation(x, z) + base - 0.012, z];
-      });
-      for (let j = 0; j < rim.length; j++) face(roadMaterial, f, [center, rim[(j + 1) % rim.length], rim[j]]);
+      const rim = node.fillers?.get(f) ?? rimAt(v, half);
+      node.fillers?.delete(f);
+      const wedges = rim.map((p, j) => [center, rim[(j + 1) % rim.length], p]);
+      if (cuts.has(f)) cutFaces(roadMaterial, f, wedges, cuts.get(f));
+      else for (const wedge of wedges) face(roadMaterial, f, wedge);
     });
     const gaps = pts.flatMap((v, i) => {
       const n = segmentNodes.get(key(v, p.layer));

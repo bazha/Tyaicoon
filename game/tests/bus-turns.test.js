@@ -72,3 +72,28 @@ test('buses that turn and cross at one place all get through, and only after a l
   }
   assert.ok(pairs > 150 && past < pairs * .05, `${past} of ${pairs} went past each other`);
 });
+
+test('whose turn it is does not depend on where in the city two vehicles meet', () => {
+  // The same two meetings at many places, also left of and above the origin, with others far away in between.
+  const at = (id, x, z, dx, dz, rail) => ({id, length: 18, from: 0, to: 14, minimum: 0, recover: null, turns: true, rail, standing: false,
+    position: m => ({x: x + dx * m, z: z + dz * m}), footprints: m => [{x: x + dx * m, z: z + dz * m, dx, dz, length: 18, width: 2.55}]});
+  const places = Array.from({length: 61}, (_, n) => [(n - 30) * 7, (30 - n) * 11]);
+  for (const [rail, near, far] of [[false, 18, 23], [true, 18, 25]]) {
+    const run = (x, z) => {
+      const limits = limitTransitAdvances([at('a', x - near, z, 1, 0, rail), at('far', x + 4000, z, 1, 0, rail),
+        at('far too', x, z - 4000, 1, 0, !rail), at('b', x, z - far, 0, 1, rail)]);
+      return ['a', 'b', 'far', 'far too'].map(id => +limits.get(id).toFixed(6));
+    };
+    const here = run(0, 0);
+    assert.equal(here[0], 14, 'the nearer one goes');
+    assert.ok(here[1] < 13, 'the other one waits');
+    assert.deepEqual(here.slice(2), [14, 14]);
+    for (const place of places) assert.deepEqual(run(...place), here, `${place}`);
+  }
+  // `c` has to wait for `a`, so it does not keep `b` waiting. That holds only when `a` is asked first, as in the list.
+  for (const [x, z] of places) {
+    const limits = limitTransitAdvances([at('a', x + 9, z, -1, 0), at('b', x - 27, z + 8, 1, 0), at('c', x, z - 14, 0, 1)]);
+    assert.ok(limits.get('c') < .01, `${limits.get('c')}`);
+    assert.equal(limits.get('b'), 14, `${[x, z]}`);
+  }
+});

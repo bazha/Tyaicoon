@@ -109,6 +109,27 @@ test('things in windows and at doors are one draw close by, also in a file witho
   assert.deepEqual(drawn(), [1]);               // a tree or a star is there by day too
 });
 
+test('icicles are one draw with the strings, seen from as far, and hang inside the bounds of their square', async () => {
+  const icicles = [0, 400, 0, 1000, 0, 0, 0, -80, 7], both = {...rows, icicles};
+  const {asked, decorations, go, drawn, parent} = town({answer: (name, answer) => name.includes('near') ? {ok: true, json: async () => both}
+    : name.includes('far') ? {ok: true, json: async () => ({version: 1, icicles})} : answer(name)});
+  decorations.setLamps(1);
+  await decorations.setDate('2026-12-24');
+  await go(1000);
+  assert.deepEqual([asked, drawn()], [['1', 'near'], [1]]);
+  const {geometry} = parent.children[0].children[0];
+  assert.equal(geometry.instanceCount, 3);
+  await go(5000);
+  assert.deepEqual([asked, drawn()], [['1', 'near', 'far'], [1]]);
+  const {boundingSphere: sphere} = parent.children[0].children[0].geometry;
+  for (const x of [0, 10]) assert.ok(sphere.containsPoint(new THREE.Vector3(x, 3.2, 0)));
+  decorations.setLamps(0);
+  await go(5000);
+  assert.deepEqual(drawn(), [1]);               // thin wires by day
+  await go(6000);
+  assert.deepEqual(drawn(), [0]);
+});
+
 test('a season that ends during a load leaves nothing behind, and two groups keep apart', async () => {
   const waiting = [];
   const {asked, decorations, go, drawn} = town({groups: [group, {...group, id: 'later', from: '12-20', to: '02-01'}],
@@ -230,14 +251,21 @@ test('the roof edges taken by the build are where the game draws them', () => {
   }
 });
 
+const glassOf = family => {
+  const found = [], fill = {addColorStop() {}};
+  const ctx = {createLinearGradient: () => fill, fillRect(x, y, w, h) { if (this.fillStyle === fill) found.push([x, y, w, h]); }};
+  paintFacade(family, '#ffffff')(ctx);
+  return found;
+};
+
+// Icicles end above the highest glass of a facade (PANES and BALCONY in harness/festive_homes.py). In 128ths of a storey from its top.
+test('the highest glass of a facade is where the build takes it to be', () => {
+  const tops = {plaster: 31.5, brick: 38.5, timber: 38.5, panel: 38.5, rendered: 21, 'shopfront-upper': 33};
+  for (const [family, top] of Object.entries(tops)) assert.equal(Math.min(...glassOf(family).map(([, y]) => y)), top, family);
+});
+
 // The same for the windows: every corner the build takes lies on a wall of the game, on the glass its texture has there.
 test('the windows taken by the build are glass on the walls the game draws, and no door is in front of them', () => {
-  const glassOf = family => {
-    const found = [], fill = {addColorStop() {}};
-    const ctx = {createLinearGradient: () => fill, fillRect(x, y, w, h) { if (this.fillStyle === fill) found.push([x, y, w, h]); }};
-    paintFacade(family, '#ffffff')(ctx);
-    return found;
-  };
   for (const {properties, rings, windows} of JSON.parse(readFileSync(new URL('./fixtures/festive-windows.json', import.meta.url)))) {
     const {family, roof} = properties.fabric, glass = glassOf(family === 'shopfront' ? 'shopfront-upper' : family);
     const out = {positions: [], uvs: [], colors: []}, near = new THREE.Vector3(), uv = new THREE.Vector2();
@@ -276,6 +304,32 @@ test('the doors taken by the build are those the game draws', () => {
     for (const corner of [[x0, y0, z0], [x1, y1, z1], [x0, y0 + high, z0], [x1, y1 + high, z1]]) {
       const p = new THREE.Vector3(...corner).add(outward);
       assert.ok(Math.min(...drawn.map(v => v.distanceTo(p))) < .003, `${where}: no corner of the door at ${p.toArray()}`);
+    }
+  }
+});
+
+// And for the balconies: the lights lie on the upper edge of a front that the game has built, at both ends and in the middle.
+test('the railings taken by the build are those of the balconies the game builds', () => {
+  const parapet = new THREE.Color('#c4bcb0'), near = new THREE.Vector3(), uv = new THREE.Vector2();
+  for (const {properties, rings, railings} of JSON.parse(readFileSync(new URL('./fixtures/festive-balconies.json', import.meta.url)))) {
+    const out = {positions: [], uvs: [], colors: []}, slab = properties.fabric.family === 'panel', faces = [];
+    const {end} = appendOrdinaryBuilding({id: 'x', properties}, footprintShape(rings.map(ring => [...ring, ring[0]]), p => p), 0, () => 0, out);
+    for (let i = 0; i < end; i += 3) {
+      const [a, b, c] = [i, i + 1, i + 2].map(k => new THREE.Vector3().fromArray(out.positions, 3 * k)), triangle = new THREE.Triangle(a, b, c);
+      if (triangle.getArea() < 1e-6 || slab && !new THREE.Color().fromArray(out.colors, 3 * i).equals(parapet)) continue;
+      faces.push({triangle, uvs: [i, i + 1, i + 2].map(k => new THREE.Vector2().fromArray(out.uvs, 2 * k))});
+    }
+    // Two sides and a front of two triangles each. Every balcony of a slab is taken.
+    if (slab) assert.equal(railings.length, faces.length / 6, JSON.stringify(properties));
+    for (const [x0, y, z0, x1, , z1] of railings) for (const s of [0, .5, 1]) {
+      const p = new THREE.Vector3(x0 + s * (x1 - x0), y, z0 + s * (z1 - z0)), where = `${JSON.stringify(properties)}: ${p.toArray()}`;
+      const off = (point, {triangle}) => triangle.closestPointToPoint(point, near).distanceTo(point);
+      const front = faces.find(face => off(p, face) < .003) ?? assert.fail(`no balcony at ${where}`);
+      const away = new THREE.Vector3(z0 - z1, 0, x1 - x0).setLength(.06).add(p);
+      assert.ok(faces.every(face => off(away, face) > .055), `in or behind something: ${where}`);
+      if (slab) { assert.ok(faces.every(face => off(p.clone().setY(y + .02), face) > .015), `below the edge: ${where}`); continue; }
+      front.triangle.getInterpolation(front.triangle.closestPointToPoint(p, near), ...front.uvs, uv);
+      assert.ok((uv.x % 1) * 384 > 130 && (uv.x % 1) * 384 < 254 && Math.abs(uv.y % 1 - .365) < .003, `not the edge of a balcony: ${where}`);
     }
   }
 });
