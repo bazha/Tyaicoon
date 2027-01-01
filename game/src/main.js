@@ -1466,6 +1466,7 @@ async function loadViewer(data, baseUrl) {
     const scenery = beat && time - lastScenery >= frameInterval(time) - 4;
     if (scenery) lastScenery = time;
     if (scenery && rain?.tick(time, camera, camera.position.distanceTo(controls.target))) render();
+    if (scenery && rain) operatingTraffic?.setRoadWeather(rain.road);
     if (scenery && aquatic.water?.tick(time, camera, 0)) render();
     if (scenery && aquatic.fountains?.tick(time, camera, 0)) render();
     if (beat && rail?.tick(camera)) render();

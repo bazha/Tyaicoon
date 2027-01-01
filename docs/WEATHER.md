@@ -203,6 +203,23 @@ If fresh air temperature is available but ground snow is missing, automatic mode
 
 During thaw the shader reuses the sun shadow already calculated for lighting. Illuminated patches recede faster and snow lingers behind buildings and trees. Contrast builds from the amount lost, tapers with the remaining cover and ends at the measured target. Sun angle and direct intensity attenuate it in low light. At night or without cascades this additional bias vanishes. The model uses the current shadow footprint and retains no per-pixel exposure history. It never writes to the station reading, manual cover or water ice.
 
+### Driving in bad weather
+
+Near the camera the simulated cars drive by the weather shown ([`driving-weather.js`](../game/src/driving-weather.js)): a lower target speed, more time to the car in front, slower starts and gentler braking. In full effect:
+
+| | Speed | Time gap | Acceleration | Braking |
+| --- | --- | --- | --- | --- |
+| Wet paving | -10 % | +10 % | -10 % | -15 % |
+| Snow or freezing rain on the carriageway | -30 % | +30 % | -35 % | -45 % |
+| Heavy rain in the air | -5 % | +5 % | | |
+| Fog of 200 m or less | -12 % | +20 % | | -10 % |
+
+The worse surface and the worse visibility count, and the two add up. The speeds are the low end of what the [US Federal Highway Administration](https://ops.fhwa.dot.gov/weather/roadimpact.htm) reports for city streets and, for fog, for motorways. The other columns are estimates.
+
+The effect of water follows the water film, so it ends as the street dries. Snow covers the road within three minutes of the first flakes and is gone twenty minutes after the last ones. Snow that lies on the ground does not count, since the streets are drawn cleared, and neither does the snow slider. Drivers get used to a change within some seconds, without any car being moved or placed again. A city without a report, or with its clock pinned, drives as on a dry road.
+
+It changes how cars drive, not how many there are. It is no measured congestion. Cars beyond the lane simulation keep their speed.
+
 ### Repeatable preview
 
 Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky**. This opt-in preview works on the offline examples too. Keep the camera still and compare these choices, then check a street at night.

@@ -7,9 +7,11 @@ import {createSnowfall} from './snowfall.js';
 import {weatherNow} from './weather-report.js';
 import {liveWeather, manualWeather, onWeatherState} from './weather.js';
 import {streetWetness, overcast} from './rain.js';
+import {drivingFactors} from './driving-weather.js';
 
 const liquid = type => ['rain', 'drizzle', 'freezing-rain', 'freezing-drizzle'].includes(type);
 const drySeconds = 1200;
+const slushSeconds = 180;  // until snow that has just begun lies on the carriageway as slush
 const previews = {
   dry: {cloud: 0, drops: 0, wet: 0},
   cloudy: {cloud: 1, drops: 0, wet: 0},
@@ -50,6 +52,8 @@ function drift(vector, wind) {
   return vector.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(Math.min(6, wind.speed));
 }
 
+const slushOf = target => target.slush ?? target.flakes ?? 0;
+
 function skyTarget(report, now) {
   const conditions = weatherNow(report);
   const target = rainTarget(report, now, conditions);
@@ -66,6 +70,8 @@ function skyTarget(report, now) {
       target.wet = Math.max(target.wet, 0.5 + target.drops * 0.5);
     }
   }
+  // Rain that freezes on the road is as slippery as snow.
+  if (conditions?.falling && conditions.type?.startsWith('freezing')) target.slush = 1;
   target.storm = conditions?.word === 'thunderstorm';
   if (!report?.cloud && (target.storm || target.flakes || conditions?.word === 'fog')) target.cloud = 0.9;
   target.wind = report?.wind;
@@ -120,7 +126,7 @@ function makeDrops(phone) {
 
 export function createRain({scene, phone, reducedMotion, preview, now = () => Date.now() / 1000}) {
   let choice = rainChoices.includes(preview) ? preview : '';
-  let lines, last, target, wet, cloud, fog, intensity;
+  let lines, last, target, wet, slush, cloud, fog, intensity;
   const pack = createSnowPack();
   const trees = createTreeWind({phone, reducedMotion});
   const storm = createThunderstorm({scene, phone, reducedMotion});
@@ -135,6 +141,8 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     // Each manual example starts with its stated surface. Clearing it restores the current report.
     if (last == null || choice || !report) wet = target.wet;
     else wet = Math.max(wet, target.wet);
+    // The first report and a preview show their state at once. Later snow needs time to cover the road.
+    if (last == null || choice || !report) slush = slushOf(target);
     if (last == null) {
       cloud = target.cloud;
       fog = target.fog ?? 0;
@@ -157,6 +165,7 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     const treeChanged = trees.tick(dt, distance, wind);
     const stormChanged = storm.tick(dt, camera, distance, Boolean(target.storm));
     if (!intensity) wet = Math.max(0, wet - dt / (choice === 'drying' ? 30 : drySeconds));
+    slush += THREE.MathUtils.clamp(slushOf(target) - slush, -dt / drySeconds, dt / slushSeconds);
     // During drying only request a new frame at a visible change of shade.
     const film = Math.round(wet * 255) / 255;
     const previous = lines?.visible;
@@ -191,11 +200,14 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
   return {
     tick,
     get fog() { return fog; },
+    // What the weather shown does to drivers. The snow beside the streets counts for nothing: the game draws them cleared.
+    get road() { return drivingFactors({wet, slush, drops: intensity, fog}); },
     get choice() { return choice; },
     choose(value) {
       choice = rainChoices.includes(value) ? value : '';
       refresh();
       wet = target.wet;
+      slush = slushOf(target);
     },
     dispose() {
       unsubscribe();

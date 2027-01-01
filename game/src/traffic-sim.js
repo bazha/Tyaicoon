@@ -15,6 +15,7 @@ import {compileLaneSequences,laneSequenceMismatch} from './transit-lane-path-v2.
 
 import {prefetchTable,trafficTable} from './traffic-table.js';
 import {createFarDemand,decodeFarTable} from './traffic-far-demand.js';
+import {CLEAR_ROAD,asDrivingFactors} from './driving-weather.js';
 import {fetchPatiently} from './named-fetch.js';
 
 const loads=new Map();
@@ -252,7 +253,7 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
   const covered=([x,y])=>geometry.some(([w,s,e,n])=>x>=w && x<=e && y>=s && y<=n);
   let leaders=()=>[],displayRows=[];
   function makeDrivers(){
-    return createDrivers(net,leaders,()=>displayRows,{transit:followTransit});
+    return createDrivers(net,leaders,()=>displayRows,{transit:followTransit,road});
   }
   // carBubble + transitFollow: the bubble's transit is the timetable vehicle of transit-follow.js (never lane-simulated).
   let followTransit=undefined;
@@ -263,6 +264,15 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
     if(worker){worker.postMessage({type:'live',delays:entries});return;}
     liveDelays.clear();
     for(const [id,delay] of entries)if(Number.isFinite(delay) && delay)liveDelays.set(id,delay);
+  }
+  // What the weather does to the drivers (driving-weather.js). They adapt as they drive: no car is placed again.
+  const road={...CLEAR_ROAD};
+  let roadSent=Object.values(road).join();
+  function setRoadWeather(given){
+    const next=asDrivingFactors(given),key=Object.values(next).join();
+    if(key===roadSent)return;
+    roadSent=key;Object.assign(road,next);
+    worker?.postMessage({type:'road',road:next});
   }
   let local=worker?null:makeDrivers();
   let localSample=null,localRevision=0,sent=null,timeLapse=false,requested=null;
@@ -532,7 +542,7 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
     }
     return result;
   }
-  return {net,covered,coverage:geometry,accessFlow,transitLeg,lanePaths,attachService,setLiveDelays,setDisplayBodies,carsAt,carsForView,request,displayTime,walkers,transitPose,
+  return {net,covered,coverage:geometry,accessFlow,transitLeg,lanePaths,attachService,setLiveDelays,setRoadWeather,setDisplayBodies,carsAt,carsForView,request,displayTime,walkers,transitPose,
     headAspect:displayOnly?(id,t)=>frames.street(t)?.heads[id]??null:net.headAspect,
     dispose:()=>worker?.terminate(),
     get transitFrame(){return transitFrameFor();},
