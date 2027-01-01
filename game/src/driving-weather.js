@@ -26,6 +26,27 @@ export function drivingFactors({wet, slush, drops, fog} = {}) {
   return out;
 }
 
+// A bus on a dry road: its top speed between two stops in m/s, and how fast it speeds up and slows down in m/s².
+const BUS_TOP = 50 / 3.6, BUS_PULL = 1, BUS_BRAKE = 1;
+const CATCH_UP = 1.25, MOST_LATE_S = 45;
+
+// The top speed of a bus in this weather, also while it catches up after a queue. None on a dry road.
+export const busTop = road => road.speed < 1 ? BUS_TOP * road.speed : Infinity;
+
+// How many seconds of its timetable a bus covers in one second. `leg` is the way between two stops: the `seconds` that
+// the timetable gives it and its `metres`. `left` are the planned seconds still to go on it, and `late` how far the
+// weather has put the bus behind already. Where the timetable leaves enough time for the weather the bus is not slower,
+// and makes up for what it has lost. The pace is even over the leg, so that it is on time again at a stop and not on the
+// way. The plan never falls more than MOST_LATE_S behind.
+export function busPace({seconds, metres}, left, late, road) {
+  if (!(left > 0) || !(metres > 0) || late <= 0 && road.speed >= 1) return 1;
+  const top = BUS_TOP * road.speed, ends = .5 / (BUS_PULL * road.power) + .5 / (BUS_BRAKE * road.brake);
+  const needs = metres >= top * top * ends ? metres / top + top * ends : 2 * Math.sqrt(metres * ends);
+  const pace = Math.min(Math.max(seconds / needs, road.speed), late > 0 ? CATCH_UP : 1);
+  const then = Math.max(0, Math.min(MOST_LATE_S, late + left / pace - left));
+  return left / (left + then - late);
+}
+
 // Factors from outside, such as a worker message: a missing or senseless one counts as a dry road.
 export function asDrivingFactors(given) {
   const out = {};

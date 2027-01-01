@@ -463,6 +463,16 @@ function* operatingPlan(data,trip,traffic,curbs,positions,vehicleLength,alignmen
   return {times,legs,curbs,alignment,road};
 }
 
+// The leg on which the timetable has the trip at `time`: when it leaves the stop, when it is at the next one, and the
+// metres in between. Null after the last stop.
+export function plannedLeg(data,trip,time){
+  const times=trip[5],{stops,matches}=data.patterns[trip[4]],n=stops.length;
+  const i=Math.max(0,upper(n,j=>times[2*j],time)-1);
+  if(i+1>=n)return null;
+  const start=motionStart(times[2*i],times[2*i+1],times[2*i+2]),end=times[2*i+2];
+  return {start,end,seconds:end-start,metres:matches[i] && matches[i+1] ? matches[i+1][0]-matches[i][0] : 0};
+}
+
 export function tripState(data, trip, time, plan={times:trip[5],legs:[],curbs:[]}){
   const {times,legs,curbs,alignment,road}=plan,pattern=data.patterns[trip[4]],shape=data.shapes[pattern.shape],n=pattern.stops.length;
   if(time<times[0] || time>=times.at(-1))return null;

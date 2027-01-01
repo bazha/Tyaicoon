@@ -263,7 +263,7 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
   function setLiveDelays(entries){
     if(worker){worker.postMessage({type:'live',delays:entries});return;}
     liveDelays.clear();
-    for(const [id,delay] of entries)if(Number.isFinite(delay) && delay)liveDelays.set(id,delay);
+    for(const [id,delay] of entries)if(Number.isFinite(delay))liveDelays.set(id,delay);
   }
   // What the weather does to the drivers (driving-weather.js). They adapt as they drive: no car is placed again.
   const road={...CLEAR_ROAD};
@@ -352,7 +352,7 @@ export function createTrafficState(raw,profile,date,worker=null,setbacks=null,{r
       leaders=Object.assign(()=>[],{holdSetback:shippedTransitSetback(setbacks)});
     }else leaders=scheduledLeaders(bubbleLanePaths?part:service,models,{net,covered,transitLeg,maxLegDelay:Infinity,setbacks,lanePaths});
     if(net.limits?.carBubble && net.limits?.transitFollow)
-      followTransit=createFollowTransit(followIndex(liveShiftedIndex(serviceIndex(bubbleLanePaths?part:service,null,models),liveDelays),{...movement,warmUp:false,sliceMs:0}),net,
+      followTransit=createFollowTransit(followIndex(liveShiftedIndex(serviceIndex(bubbleLanePaths?part:service,null,models),liveDelays),{...movement,warmUp:false,sliceMs:0,road}),net,
         {carsLead:net.limits?.bubbleBusHeld!==false,aheadSeconds:net.limits?.bubbleSweepS??8,laneSequences:bubbleLanePaths});
     net.tracks=net.limits?.carBubble ? trackCrossings(net,bubbleLanePaths?part:service) : null;
     local=makeDrivers();localSample=null;

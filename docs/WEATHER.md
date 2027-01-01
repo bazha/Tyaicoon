@@ -220,6 +220,8 @@ The effect of water follows the water film, so it ends as the street dries. Snow
 
 It changes how cars drive, not how many there are. It is no measured congestion. Cars beyond the lane simulation keep their speed.
 
+Buses and trolleybuses, near the camera and far from it, follow the same four numbers (`busPace`). On each leg the bus takes the time it would need with a top speed of 50 km/h and 1 m/s² at both ends on a dry road, lowered as above. Where the timetable gives it at least that long, nothing changes. On faster legs it gets late, and it makes up for it, at most a quarter faster than planned, where the timetable has time to spare. Once the weather has cost it 45 s it drives at the pace of the timetable again, so that it does not fall behind for good. It stops everywhere, keeps more distance to the bus in front, and does not drive faster than that top speed to catch up after a queue either. Arrival times in the panel stay those of the timetable. Trams keep their timetable. So does a trip that a live feed reports, on time or late: its position has the weather in it already.
+
 ### Repeatable preview
 
 Open a game scene with `?rain=dry&time=14:00` and use **Weather → Sky**. This opt-in preview works on the offline examples too. Keep the camera still and compare these choices, then check a street at night.

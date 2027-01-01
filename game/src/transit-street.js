@@ -40,7 +40,10 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
   };
   const index=await readService(ref,baseUrl,traffic,{follow,repeatable,beforeAttach,
     timetableOnly:()=>clock.railReplay && clock.speed>1});
-  if(index.follow)index.follow.options.laneSequences=traffic?.bubbleLanePaths;
+  if(index.follow){
+    index.follow.options.laneSequences=traffic?.bubbleLanePaths;
+    index.follow.options.reported=id=>live?.shownDelay(id)!=null;
+  }
   if(live)live.start(false);
   else if(enabled)live=openFeed(index).start();
   // The followed vehicle is the one drawn: a reported trip at its live delay.
@@ -105,8 +108,8 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
     if(!traffic?.setLiveDelays)return;
     const entries=[];
     for(const row of rows)if(row.live){
-      const delay=Math.round(time-row.time);
-      if(delay)entries.push([row.trip[0],delay]);
+      // A punctual one counts too: the weather does not make it later than the feed says.
+      entries.push([row.trip[0],Math.round(time-row.time)]);
     }
     const key=entries.map(e=>e.join(':')).join(',');
     if(key===sharedDelays)return;
@@ -281,6 +284,8 @@ export async function streetTransit({data,baseUrl,scene,model,roads,camera,contr
   }
   tick.footprints=()=>footprints;
   tick.stats=()=>lastStats;
+  // What the weather does to the buses (driving-weather.js), as for the cars of the lane simulation.
+  tick.setRoadWeather=road=>{if(index.follow)index.follow.options.road=road;};
   // A trip's state on its own timeline at the time last drawn, whether drawn or not (check-followed-transit.mjs).
   tick.stateOf=id=>{
     const trip=index.byId.get(id);
