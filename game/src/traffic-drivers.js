@@ -14,6 +14,7 @@ import {createKnotRecovery,MOVED_M,REVERSE_STEP_M,SEPARATION_M} from './knot-rec
 import {interpolateTransitRig} from './transit-footprints.js';
 import {insetOffTracks,lostToTracks,onTracks,trackHold} from './traffic-tracks.js';
 import {createTransitPriority} from './transit-priority.js';
+import {CLEAR_ROAD} from './driving-weather.js';
 
 // A clipped network can end at a signal. There is no outgoing movement to
 // request a grant for, but the car still has to wait on this side of the line.
@@ -30,6 +31,9 @@ export const CAR_FIELDS=11, TRANSIT_FIELDS=9;
 // about 1.6 MB for 1,800 cars (REPORT.md section 25).
 export const CHECKPOINT_CAR_BYTES=900;
 const standstill=1.6;
+const COMFORT_BRAKE=2.2;             // m/s² on a dry road
+const ADAPT_STEP=.02;                // how much a factor of the weather (driving-weather.js) changes in one step
+const toward=(from,to,most)=>Math.abs(to-from)<=most ? to : from+Math.sign(to-from)*most;
 const RING_ENTRY_M=6.5;              // shorter than this, the entry of a roundabout has no room for a car
 const RING_SHARE=1/2;                // how much of a roundabout the cars in it may take up
 const busYieldSetback=2.6;
@@ -50,8 +54,8 @@ export function shortTurnMerge(lane,length){
 export function shortTurnStopInset(lane,length){
   return Math.min(lane.length-length/2-.5,stopInset(lane,length)+.5);
 }
-export function acceleration(speed,desired,gap=Infinity,lead=0,headway=1.4,power=1.55) {
-  const target=standstill+Math.max(0,speed*headway+speed*(speed-lead)/(2*Math.sqrt(power*2.2)));
+export function acceleration(speed,desired,gap=Infinity,lead=0,headway=1.4,power=1.55,brake=COMFORT_BRAKE) {
+  const target=standstill+Math.max(0,speed*headway+speed*(speed-lead)/(2*Math.sqrt(power*brake)));
   return clamp(power*(1-(speed/Math.max(.5,desired))**4-(target/Math.max(.1,gap))**2),-7,power);
 }
 function legalMovements(car,lane,network) {
@@ -140,7 +144,7 @@ function neighbors(list,car,lane=car.lane){
   return {ahead,behind};
 }
 const SIDESTEP_M=8,SIDESTEP_S=60;
-export function laneChange(car,rows,net,time,holdingInset=stopInset){
+export function laneChange(car,rows,net,time,holdingInset=stopInset,road=CLEAR_ROAD){
   // A car that stands goes to the lane beside it only with room to drive on there, and not back again at once.
   const blocked=car.wait>=12 && car.speed<.35;
   if(blocked && (car.lane.length-car.m<car.length+SIDESTEP_M || time-(car.sidestep??-Infinity)<SIDESTEP_S))return;
@@ -153,7 +157,8 @@ export function laneChange(car,rows,net,time,holdingInset=stopInset){
   const knobs=net.profile.behaviour?.laneChange;
   const chance=clamp(car.speed*2/1000*(knobs?.opportunitiesPerKm??.5),0,1);
   if(!blocked && fraction(car.id+'/'+time)>chance)return;
-  const current=neighbors(rows.get(car.lane.id),car), before=acceleration(car.speed,car.desired,gapAhead(car,current.ahead),current.ahead?.speed);
+  const urge=(c,gap,lead)=>acceleration(c.speed,c.desired*road.speed,gap,lead,1.4*road.headway);
+  const current=neighbors(rows.get(car.lane.id),car), before=urge(car,gapAhead(car,current.ahead),current.ahead?.speed);
   for(const other of car.lane.siblings){
     if(!other.privateTraffic || other.accessOnly!==car.lane.accessOnly)continue;
     const move=other.next?.find(candidate=>candidate.lane.way===car.next?.lane.way &&
@@ -166,12 +171,12 @@ export function laneChange(car,rows,net,time,holdingInset=stopInset){
     if(!laneChangeTargetFree(car,other,rows,time))continue;
     const target=neighbors(rows.get(other.id),car,other);
     const forward=gapAhead(car,target.ahead),back=target.behind?gapAhead(target.behind,car):Infinity;
-    if(forward<standstill+car.speed*car.headway*.65 || back<standstill+(target.behind?.speed??0)*car.headway*.65)continue;
-    const after=acceleration(car.speed,car.desired,forward,target.ahead?.speed);
+    const room=car.headway*road.headway*.65;
+    if(forward<standstill+car.speed*room || back<standstill+(target.behind?.speed??0)*room)continue;
+    const after=urge(car,forward,target.ahead?.speed);
     if(target.behind && !target.behind.history && back<standstill+target.behind.speed*2)continue;
     const follower=target.behind?.history?target.behind:null;
-    const followerGain=follower?acceleration(follower.speed,follower.desired,back,car.speed)
-      -acceleration(follower.speed,follower.desired,gapAhead(follower,target.ahead),target.ahead?.speed):0;
+    const followerGain=follower?urge(follower,back,car.speed)-urge(follower,gapAhead(follower,target.ahead),target.ahead?.speed):0;
     if((blocked ? target.ahead && forward<Math.max(14,car.length*2) || before>1.0 && !car.braking
         : after-before+.28*followerGain<.12) || followerGain<-(car.assertive?4:2.5))continue;
     car.changing={from:car.lane,start:time,indicator:other.offsetM>car.lane.offsetM?'right':'left'};
@@ -253,9 +258,13 @@ export function explainJunctions(map){explained=map;}
 let waits=null;
 export function explainWaits(recorder){waits=recorder;}
 // options.transit: a stand-in for the lane simulation's transit (transit-follow-traffic.js, carBubble + transitFollow).
+// options.road: what the weather does to the drivers (driving-weather.js). Read at every step, so it can change any time.
 export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   const tickBodies=bodyArena();
   const {profile}=net;
+  // The drivers get used to another road within some seconds, or a sudden shower would make them all brake at once.
+  const weather=options.road??CLEAR_ROAD,road={...weather};
+  const adapt=most=>{for(const key in road)road[key]=toward(road[key],weather[key],most);};
   const eligible=prepareTripRoutes(net);
   // Cars of the minor roads come and go by the schedule of their sites, where the network has them.
   const access=createAccessDemand(net);
@@ -481,7 +490,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     const desired=desiredSpeed(lane,id,profile), assertive=fraction('gap/'+id)<(profile.behaviour?.laneChange?.discretionaryShare??.2);
     // Existing traffic has already accelerated. Boundary entries start rolling,
     // with an individual response that stays with the driver for the whole trip.
-    const speed = entrySpeed ?? desired * (.70 + .28 * fraction('cruise/' + id));
+    const speed = entrySpeed ?? desired * (.70 + .28 * fraction('cruise/' + id)) * road.speed;
     // Estimated urban starts and following gaps for the local model.
     // Keep truck/van acceleration and the legacy controller unchanged.
     const power = (body?.body === 'truck' ? .9 : body?.body === 'van' ? 1.25 : bubbleOn ? 2.15 : 1.55)
@@ -543,6 +552,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
   const carCap=net.limits?.cars>0?net.limits.cars:Infinity;
   const cappedPopulation=level=>Math.min(population(level),carCap);
   function seed(at){
+    adapt(Infinity);
     cars=[];holds.clear();access?.reset();serial=0;tick=at;tickBodies.reset();
     if(recoveryOn)recovery=createKnotRecovery();
     updateStands(at);
@@ -596,6 +606,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     if(net.limits?.recordSeed)lastSeed={at,refused:seedRefused,cars:cars.map(c=>({id:c.id,lane:c.lane.id,m:c.m,next:Boolean(c.next)}))};
   }
   function advance(t,capture){
+    adapt(ADAPT_STEP);
     if(capture){
       previousTransit=transit.frame();
       for(const c of cars)c.displayStart={lane:c.lane,m:c.m,connector:c.connector,
@@ -761,7 +772,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       standing:(lane,length)=>lane.length-Math.max(driverStopInset(lane,length),length/2)};
     for(const c of cars){
       if(c.changing && t-c.changing.start-(c.changing.blocked??0)>=4)c.changing=null;
-      if(!bubbleOn || c.wait>=6)laneChange(c,rows,net,t,driverStopInset);
+      if(!bubbleOn || c.wait>=6)laneChange(c,rows,net,t,driverStopInset,road);
       // A following bus must let its leader finish a permitted crossing.
       // clearAdvance still tests actual vehicle bodies on every step.
       const clearingSignal=c.lane.signalRoots && c.enteredSignal===c.lane.signal.id;
@@ -1149,8 +1160,8 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
         const g=end-c.length/2-c.m+standstill;
         if(g<gap){gap=g;lead=0;limit='arriving';ahead=undefined;}
       }
-      const target=c.next?.turn && c.next.turn!=='through' && end-c.m<14?Math.min(c.desired,c.cornerSpeed):c.desired;
-      const accel=acceleration(c.speed,target,gap,lead,c.headway,c.power);
+      const target=(c.next?.turn && c.next.turn!=='through' && end-c.m<14?Math.min(c.desired,c.cornerSpeed):c.desired)*road.speed;
+      const accel=acceleration(c.speed,target,gap,lead,c.headway*road.headway,c.power*road.power,COMFORT_BRAKE*road.brake);
       const nextSpeed=Math.max(0,c.speed+step*accel);
       const planned=Math.min(Math.max(0,gap-standstill),step*(c.speed+nextSpeed)/2);
       const envelope=Math.min(Math.max(0,gap-standstill),planned+nextSpeed*step);
@@ -1367,7 +1378,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
     if(net.limits?.mobileLanes)return;
     // Lane references and movement choices are immutable. Copy mutable driver state.
     checkpoints.set(tick,{cars:cars.map(c=>({...c,history:[...c.history],changing:c.changing?{...c.changing}:null})),
-      holds:new Map(holds),access:access?.snapshot(),population:desiredPopulation,previousTransit,transit:transit.snapshot()});
+      road:{...road},holds:new Map(holds),access:access?.snapshot(),population:desiredPopulation,previousTransit,transit:transit.snapshot()});
     const limit=checkpointLimit();
     while(checkpoints.size>limit)checkpoints.delete(checkpoints.keys().next().value);
   }
@@ -1382,6 +1393,7 @@ export function createDrivers(net,scheduled=()=>[],display=()=>[],options={}) {
       const keys=[...checkpoints.keys()].filter(k=>k<=target && target-k<=30);
       if(keys.length){
         tick=Math.max(...keys);const cached=checkpoints.get(tick);
+        Object.assign(road,cached.road);  // they drive on from the weather of that time
         cars=cached.cars.map(c=>({...c,history:[...c.history],changing:c.changing?{...c.changing}:null}));
         holds.clear();for(const [id,end] of cached.holds)holds.set(id,end);
         access?.restore(cached.access);

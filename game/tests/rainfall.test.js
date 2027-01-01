@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {Scene, PerspectiveCamera} from 'three';
 import {rainTarget, createRain} from '../src/rainfall.js';
 import {streetWetness, overcast} from '../src/rain.js';
+import {CLEAR_ROAD} from '../src/driving-weather.js';
 import {setManualWeather, setLiveWeather} from '../src/weather.js';
 
 const camera = new PerspectiveCamera(42, 1, 1, 2000);
@@ -266,4 +267,49 @@ test('thunder with hail gets an overcast fallback without inventing rain or over
   setLiveWeather({conditions, cloud: {cover: 0}});
   view.tick(2100, camera, 150);
   assert.equal(overcast.value, 0);
+});
+
+test('the weather shown tells the drivers how the road is, and the snow beside it does not count', t => {
+  const {view} = setup(t, {now: () => 100});
+  const minutes = n => n * 60000, snow = {conditions: {value: 'snow', intensity: 'heavy'}};
+  view.tick(0, camera, 100);
+  assert.deepEqual(view.road, CLEAR_ROAD);
+  setLiveWeather({conditions: {value: 'clear'}, snow: {depth: 20, cover: 1, state: 'snow', time: 100, from: 's'}});
+  setManualWeather({snow: 1});
+  view.tick(1000, camera, 100);
+  assert.deepEqual(view.road, CLEAR_ROAD, 'snow on the ground only');
+  setManualWeather(null);
+  setLiveWeather(snow);
+  view.tick(2000, camera, 100);
+  const first = view.road.speed;
+  view.tick(minutes(1), camera, 100);
+  const later = view.road.speed;
+  view.tick(minutes(4), camera, 100);
+  assert.ok(first > .99 && later < .95 && later > .8 && view.road.speed === .7, `${first}, ${later}, ${view.road.speed}`);
+  setLiveWeather({conditions: {value: 'cloudy'}});
+  view.tick(minutes(14), camera, 100);
+  assert.ok(view.road.speed > .8 && view.road.speed < .9, `half gone after ten minutes: ${view.road.speed}`);
+  view.tick(minutes(25), camera, 100);
+  assert.deepEqual(view.road, CLEAR_ROAD);
+  setLiveWeather(snow);
+  view.tick(minutes(29), camera, 100);
+  setLiveWeather(null);
+  view.tick(minutes(29) + 3000, camera, 100);
+  assert.deepEqual(view.road, CLEAR_ROAD, 'no report, no weather');
+});
+
+test('rain, fog and freezing rain reach the drivers, and a preview does at once', t => {
+  const {view} = setup(t, {preview: 'snow'});
+  const after = choice => { view.choose(choice); view.tick(last += 5000, camera, 100); return view.road; };
+  let last = 0;
+  view.tick(0, camera, 100);
+  assert.ok(view.road.speed < .85);
+  assert.deepEqual(after('dry'), CLEAR_ROAD);
+  const heavy = after('heavy'), light = after('light'), fog = after('fog');
+  assert.ok(heavy.speed < light.speed && light.speed < 1);
+  assert.ok(fog.speed < 1 && fog.power === 1, 'fog takes sight, not grip');
+  assert.deepEqual(after('dry'), CLEAR_ROAD);
+  setLiveWeather({conditions: {value: 'rain', type: 'freezing-rain'}});
+  after('');
+  assert.ok(view.road.brake < heavy.brake, 'ice is worse than water');
 });

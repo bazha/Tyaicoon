@@ -24,7 +24,8 @@
 //   frames before it is needed, and the caller draws nothing until ready() is true; active() and state() still
 //   finish it at once if they are asked first. `catchUpMs: 0` keeps the replay in one call (screenshot runs).
 import {bodyOverlap} from './traffic-collisions.js';
-import {pointAlong} from './transit-service.js';
+import {plannedLeg,pointAlong} from './transit-service.js';
+import {CLEAR_ROAD,busPace,busTop} from './driving-weather.js';
 import {arrivalReservation,bodyFootprints,transitRig,limitTransitAdvances,reserveTransferFront,terminalBend,transitStaticFootprints} from './transit-footprints.js';
 
 const BUS_WIDTH = 2.55;
@@ -34,6 +35,8 @@ const SMOOTH_S = 4;  // a vehicle is shown where it was on average over this man
 const STAND_S = 10;  // the least a vehicle stands at a stop, with slowing down and setting off
 const QUEUE_AT_STOP_M = 40;
 const SETTLE_S = 16;  // and over fewer in the first and the last seconds of its trip
+const ADAPT_S = .04;  // how much a factor of the weather changes in one second
+const ROAD_MODES = new Set(['bus', 'trolleybus']);  // a tram on its rails keeps its timetable in any weather
 const TURN_ROOM_M = 2;  // a bus that turns behind a crossing swings out towards the waiting tram
 const DEFAULTS = {side: LANE_OFFSET, gap: 2, budget: 45, cap: 4, hubMetres: 150, tolerance: 2.5, reach: 60, catchUp: 1.25,
   maxStep: 16, bay: BAY_OFFSET, replay: 45, carBudget: 45, sliceMs: 2, roomMetres: 150, fastReplay: 10, catchUpMs: 8, stepLimit: 30, driveSpeed: 6, arriveBefore: 15, cell: 64};
@@ -510,6 +513,35 @@ export function createTransitFollow(index, options = {}) {
   let ticks = null, lastTick = -Infinity, jumped = 0, previousKeys = null, eventsUpTo = -Infinity;
   const events = [], hiddenByHub = new Map();
   let previousShown = new Map();
+  // Seconds by which the weather has put a bus or trolleybus behind its timetable (driving-weather.js), by trip id.
+  // `o.road` has what the weather asks for, and the buses get used to a change as the cars do (traffic-drivers.js). A trip
+  // that a live feed reports (`o.reported`) is where the feed has it: the weather is in that already.
+  const late = new Map(), road = {...CLEAR_ROAD};
+  const planned = (trip, time) => index.state(trip, time - (late.get(trip[0]) ?? 0));
+  function adapt(most) {
+    for (const key in road) { const to = (o.road ?? CLEAR_ROAD)[key], by = to - road[key]; road[key] = Math.abs(by) <= most ? to : road[key] + Math.sign(by) * most; }
+  }
+  // How late a bus is `time` seconds on, if its timetable has it at `at` and it is `s` seconds late now.
+  function lateAfter(trip, at, s, time) {
+    for (let leg; time > 0 && (leg = plannedLeg(data, trip, at));) {
+      if (at < leg.start) { const stands = Math.min(time, leg.start - at); at += stands; time -= stands; continue; }
+      const left = leg.end - at, pace = busPace(leg, left, s, road), gone = Math.min(time, left / pace);
+      s += gone * (1 - pace);
+      time -= gone;
+      at = time > 0 ? leg.end : at;
+    }
+    return Math.max(0, s);
+  }
+  function lateness(trip, t) {
+    const id = trip[0], before = late.get(id);
+    if (road.speed >= 1 && !before || !ROAD_MODES.has(trip[2]) || shift(trip) || o.reported?.(id)) { late.delete(id); return 0; }
+    // A seek finds a bus as late as the present weather would have made it since its first stop. One that is on its way
+    // already goes on from where it is.
+    const now = before !== undefined || actual.has(id) ? lateAfter(trip, t - 1 - (before ?? 0), before ?? 0, 1)
+      : lateAfter(trip, trip[5][0], 0, t - trip[5][0]);
+    late.set(id, now);
+    return now;
+  }
   const actual = new Map();           // trip id -> shown metre at the last tick
   const stats = {ticks: 0, resets: 0, hiddenSlots: 0, appear: 0, vanish: 0, offStreet: 0, bay: 0, roomed: 0, queued: 0, crossingHolds: 0, trackHolds: 0, kept: 0, sliceMs: 0, syncMs: 0, tickBusyMs: 0, catchUpMs: 0, catchUpSlices: 0, hiddenWhy: {}};
 
@@ -552,36 +584,47 @@ export function createTransitFollow(index, options = {}) {
       if(t<l.start)approaching.set(l.from[0],null);
       else { inLayover.add(l.from[0]); inLayover.add(l.to[0]); }
     }
-    // Running trips.
-    for (const trip of index.active(t)) {
+    adapt(previousShown.size ? ADAPT_S : Infinity);
+    // Running trips. One that the weather has made late goes on to its last stop.
+    const running = index.active(t);
+    if (late.size) {
+      const listed = new Set(running.map(trip => trip[0]));
+      for (const [id, s] of late) {
+        const trip = index.byId.get(id);
+        if (!listed.has(id) && !next.has(id) && t < arrive(trip) + s) running.push(trip);
+        else if (!listed.has(id) && !inLayover.has(id)) late.delete(id);
+      }
+    }
+    for (const trip of running) {
       if (performance.now() > deadline) yield;
       if (inLayover.has(trip[0])) continue;
-      const st = index.state(trip, t); if (!st || st.meter == null) continue;
+      const at = t - lateness(trip, t);  // where its timetable has it now
+      const st = index.state(trip, at); if (!st || st.meter == null) continue;
       // A block's last trip goes on arrival, its first appears at its first stop shortly before departure. A trip
       // without a block (another city's feed, an older bundle) is both: no layover, no slot.
-      if (!next.has(trip[0]) && t >= arrive(trip)) continue;
+      if (!next.has(trip[0]) && at >= arrive(trip)) continue;
       if (!prev.has(trip[0]) && t < depart(trip) - o.arriveBefore) continue;
       const shape = st.shape ?? shapeOf(trip);
       const was = actual.get(trip[0]);
-      const step = was ? Math.max(0, st.meter - was.target) : 0;
-      let metre = was ? Math.min(st.meter, was.metre + Math.min(o.maxStep, step * o.catchUp + 2)) : st.meter;
+      const step = was ? Math.max(0, st.meter - was.target) : 0, most = late.has(trip[0]) ? Math.min(o.maxStep, Math.max(step, busTop(road))) : o.maxStep;
+      let metre = was ? Math.min(st.meter, was.metre + Math.min(most, step * o.catchUp + 2)) : st.meter;
       // A slow service may share its approach with a faster one that has
       // used up the following budget. Gain a little room on the open leg,
       // never taking time from a stop or passing the next scheduled arrival.
       if (approaches && was && (was.pressed || was.metre > was.target)) {
         metre = Math.max(metre, was.metre);
-        if (!st.stopped && st.eta > t && was.metre >= was.target) {
-          const limit = index.state(trip, Math.min(t+8, st.eta-.001))?.meter;
+        if (!st.stopped && st.eta > at && was.metre >= was.target) {
+          const limit = index.state(trip, Math.min(at+8, st.eta-.001))?.meter;
           const stride = was.pressed ? step+1.5 : step*.8;
           if (limit > metre) metre = Math.max(metre, Math.min(limit, was.metre + Math.min(o.maxStep, stride)));
         }
       }
       // A slow catch-up after a hold must not fall behind the moving time floor.
       if (approaches && was && metre < st.meter) {
-        const floor = index.state(trip, t-o.budget)?.meter ?? 0;
+        const floor = planned(trip, t-o.budget)?.meter ?? 0;
         // After a longer car hold, the ordinary transit floor can be a
         // street ahead. Catch up at the same bounded step as free travel.
-        const limit = o.externalAhead || o.laneSequences ? was.metre + o.maxStep : Infinity;
+        const limit = o.externalAhead || o.laneSequences ? was.metre + most : Infinity;
         metre = Math.min(st.meter, limit, Math.max(metre, floor));
       }
       const e = {trip, kind: 'move', shape, metre, target: st.meter, first: !was, floor: null, length: lengthOf(trip)};
@@ -748,7 +791,7 @@ export function createTransitFollow(index, options = {}) {
         const spaces = approaches?.[l.from[4]];
         if (metre == null && Array.isArray(spaces) && o.side === LANE_OFFSET &&
             (index.body(l.from)?.width ?? BUS_WIDTH) <= BUS_WIDTH && l.end-l.start >= 60) {
-          l.floor ??= index.state(l.from,l.start-o.budget)?.meter ?? 0;
+          l.floor ??= planned(l.from,l.start-o.budget)?.meter ?? 0;
           const min = Math.max(length/2, l.floor, actual.get(l.from[0])?.metre ?? 0);
           let fallback;
           for (const row of spaces) {
@@ -817,7 +860,7 @@ export function createTransitFollow(index, options = {}) {
             // A reservation must respect the same lateness bound as following.
             if (inbound.metre > metre) {
               const previous = actual.get(l.from[0])?.metre ?? 0;
-              const floor = approaches ? index.state(l.from,t-o.budget)?.meter ?? 0 : 0;
+              const floor = approaches ? planned(l.from,t-o.budget)?.meter ?? 0 : 0;
               inbound.metre = Math.min(inbound.metre, Math.max(previous, floor, metre));
             }
           }
@@ -922,7 +965,7 @@ export function createTransitFollow(index, options = {}) {
           const l = e.layover, stand = e.reservation.loop ? lastMetre(e.trip) : e.reservation.metre;
           const driveTime = drivePath(l,stand).path.at(-1)[2] / (l.cruise ?? o.driveSpeed) + 4;
           floor = Math.max(previous, stand - o.driveSpeed * (l.end-t-driveTime));
-        } else floor = Math.max(previous, index.state(e.trip, t - o.budget)?.meter ?? -Infinity);
+        } else floor = Math.max(previous, planned(e.trip, t - o.budget)?.meter ?? -Infinity);
         const metre = Math.max(stopAt, floor);
         if (metre >= e.metre) continue;
         e.floor = floor;
@@ -944,7 +987,7 @@ export function createTransitFollow(index, options = {}) {
       if (e.kind !== 'move' || !was || e.metre <= was.metre) continue;
       const stop = o.trackHold(e, was.metre, t, ticked);
       if (stop == null || stop >= e.metre) continue;
-      const metre = Math.max(stop, was.metre, index.state(e.trip, t - o.carBudget)?.meter ?? -Infinity);
+      const metre = Math.max(stop, was.metre, planned(e.trip, t - o.carBudget)?.meter ?? -Infinity);
       if (metre < e.metre) { e.metre = metre; stats.trackHolds++; }
     }
     // A tram waits in front of a crossing with a bus on it. Drawn up to the bus itself it would stand in its way.
@@ -998,14 +1041,14 @@ export function createTransitFollow(index, options = {}) {
       // along its own path, not its timetable speed while held in a queue.
       // Ease into the gap after a stop. A car already reports a clearance
       // limit and terminal slots use fixed spacing.
-      const extra = !byCar && lead.kind === 'move' ? movingSpace(lead.metre, actual.get(lead.trip[0])) : 0;
+      const extra = !byCar && lead.kind === 'move' ? movingSpace(lead.metre, actual.get(lead.trip[0])) * (ROAD_MODES.has(e.trip[2]) ? road.headway : 1) : 0;
       const deficit = (lead.length + e.length) / 2 + o.gap + extra - ahead;
       if (deficit <= 0) continue;
       e.behind = !byCar;
       // Behind a car (the bubble) the budget is carBudget: a queue at a red signal outlasts 45 s.
       const budget = byCar ? o.carBudget : o.budget;
       if (e.floor == null || e.floorBudget !== budget) { e.floorBudget = budget;
-        e.timeFloor = index.state(e.trip, t - budget)?.meter ?? -Infinity;
+        e.timeFloor = planned(e.trip, t - budget)?.meter ?? -Infinity;
         e.floor = Math.max(approaches ? 0 : -Infinity, e.first ? -Infinity : actual.get(e.trip[0]).metre, e.timeFloor);
       }
       if (approaches && lead.kind === 'move' && !byCar && e.metre - deficit < e.timeFloor + 12) {
@@ -1148,7 +1191,7 @@ export function createTransitFollow(index, options = {}) {
           standing:prior?.step<.05,
           jam:prior?.jam ?? 0,keptBy:prior?.keptBy,
           minimum:recover==='start'?
-            Math.max(firstMetre(e.trip),index.state(e.trip,t-o.carBudget)?.meter??0,e.metre-3*o.maxStep):from,
+            Math.max(firstMetre(e.trip),planned(e.trip,t-o.carBudget)?.meter??0,e.metre-3*o.maxStep):from,
           // Pushed back behind another vehicle it must not stand on tram tracks either.
           offTracks:recover==='start' && o.trackStart ? m=>o.trackStart({...e,metre:m})===m : null,
           position:m=>{const xy=at(m),[x,z]=xz(xy[0],xy[1]);return {x,z};},
@@ -1260,7 +1303,7 @@ export function createTransitFollow(index, options = {}) {
   let landing = null;
   function* seekSteps(k, replay) {
     landing = k + 1;
-    actual.clear(); previousShown = new Map(); previousKeys = null;   // a new map: the shown ticks stay intact meanwhile
+    actual.clear(); late.clear(); previousShown = new Map(); previousKeys = null;   // a new map: the shown ticks stay intact meanwhile
     let s = yield* tickSteps(k - replay);
     for (let t = k - replay + 1; t <= k; t++) s = yield* tickSteps(t);
     return {a: s, b: yield* tickSteps(k + 1)};
@@ -1376,7 +1419,7 @@ export function createTransitFollow(index, options = {}) {
     if (e.kind === 'move') {
       // A direct handover can outlast the incoming trip's time range.
       // Keep that one physical vehicle visible at its final lane position.
-      const st = index.state(trip, e.heldFor ? Math.min(time,trip[5].at(-1)-.001) : time);
+      const st = e.heldFor ? index.state(trip, Math.min(time,trip[5].at(-1)-.001)) : planned(trip, time);
       if (!st) return null;
       const offset=lateralAt(e,metre),xy = pose(offset);
       const speed = same ? even?.speed ?? Math.max(0, eb.metre - ea.metre) : st.speed;
@@ -1413,7 +1456,7 @@ export function createTransitFollow(index, options = {}) {
 // it. The map is read on every call; an empty map is the timetable.
 export function liveShiftedIndex(index, delays) {
   const shift = id => delays.get(id) ?? 0;
-  return {...index, shift,
+  return {...index, shift, reported: id => delays.has(id),
     state: (trip, time) => index.state(trip, time - shift(trip[0])),
     active(time) {
       const trips = index.active(time);
@@ -1433,6 +1476,6 @@ export function liveShiftedIndex(index, delays) {
 
 // The index the timetable path uses with the flag: same as `index` except active() and state(), which follow.
 export function followIndex(index, options) {
-  const follow = createTransitFollow(index, options);
+  const follow = createTransitFollow(index, {reported: index.reported, ...options});
   return {...index, follow, ready: time => index.ready(time) && follow.ready(time), active: time => follow.active(time), state: (trip, time) => follow.state(trip, time)};
 }
