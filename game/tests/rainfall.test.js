@@ -313,3 +313,45 @@ test('rain, fog and freezing rain reach the drivers, and a preview does at once'
   after('');
   assert.ok(view.road.brake < heavy.brake, 'ice is worse than water');
 });
+
+test('the first report sets the road at once, before the first frame or after it, and later snow builds up', t => {
+  const snow = {conditions: {value: 'snow', intensity: 'heavy'}}, sky = value => ({conditions: {value}});
+  // What the road asks of the drivers 50 ms, one minute and three minutes after the last of the reports.
+  const speeds = (reports, late) => {
+    setLiveWeather(null);
+    const {view} = setup(t);
+    if (late) view.tick(0, camera, 150);
+    for (const report of reports) setLiveWeather(report);
+    return [50, 60050, 180050].map(time => { view.tick(time, camera, 150); return view.road.speed; });
+  };
+  const builds = ([first, minute, later]) => first > .99 && minute > .85 && minute < .95 && later === .7;
+  for (const late of [false, true]) {
+    const order = late ? 'after the first frame' : 'before the first frame';
+    assert.deepEqual(speeds([snow], late), [.7, .7, .7], order);
+    assert.deepEqual(speeds([{conditions: {value: 'rain', type: 'freezing-rain'}}], late), speeds([{conditions: {value: 'rain', type: 'freezing-rain'}}], !late), order);
+    // A report that does not know the sky is not the first one in this sense.
+    assert.deepEqual(speeds([{temperature: {value: -3}}, snow], late), [.7, .7, .7], `${order}, temperature first`);
+    // After a real report of clear sky the snow has only begun.
+    assert.ok(builds(speeds([sky('clear'), snow], late)), `${order}, clear first`);
+    assert.ok(builds(speeds([sky('clear'), {temperature: {value: -3}}, snow], late)), `${order}, clear, then no sky, then snow`);
+    // Without any report in between nobody knows when it began.
+    assert.deepEqual(speeds([sky('clear'), null, snow], late), [.7, .7, .7], `${order}, clear, then nothing`);
+  }
+});
+
+test('the end of a preview or of a manual setting shows the road of the standing report at once', t => {
+  const {view} = setup(t, {preview: 'dry'});
+  view.tick(0, camera, 150);
+  setLiveWeather({conditions: {value: 'snow', intensity: 'heavy'}});
+  view.tick(1000, camera, 150);
+  assert.deepEqual(view.road, CLEAR_ROAD);
+  view.choose('');
+  view.tick(1050, camera, 150);
+  assert.equal(view.road.speed, .7);
+  setManualWeather({snow: 0});
+  view.tick(2000, camera, 150);
+  assert.deepEqual(view.road, CLEAR_ROAD);
+  setManualWeather(null);
+  view.tick(2050, camera, 150);
+  assert.equal(view.road.speed, .7);
+});

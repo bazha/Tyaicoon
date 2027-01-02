@@ -127,6 +127,7 @@ function makeDrops(phone) {
 export function createRain({scene, phone, reducedMotion, preview, now = () => Date.now() / 1000}) {
   let choice = rainChoices.includes(preview) ? preview : '';
   let lines, last, target, wet, slush, cloud, fog, intensity;
+  let reported = false;  // whether the report has said what the sky does, as opposed to nothing or, say, a temperature
   const pack = createSnowPack();
   const trees = createTreeWind({phone, reducedMotion});
   const storm = createThunderstorm({scene, phone, reducedMotion});
@@ -141,8 +142,10 @@ export function createRain({scene, phone, reducedMotion, preview, now = () => Da
     // Each manual example starts with its stated surface. Clearing it restores the current report.
     if (last == null || choice || !report) wet = target.wet;
     else wet = Math.max(wet, target.wet);
-    // The first report and a preview show their state at once. Later snow needs time to cover the road.
-    if (last == null || choice || !report) slush = slushOf(target);
+    // The first report that knows, and a preview, show their state at once, whether or not a frame has run before. Snow
+    // that a later report brings needs time to cover the road.
+    if (!reported || choice || !report) slush = slushOf(target);
+    reported = !choice && Boolean(report) && (reported || Boolean(weatherNow(report)));
     if (last == null) {
       cloud = target.cloud;
       fog = target.fog ?? 0;

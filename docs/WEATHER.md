@@ -216,7 +216,7 @@ Near the camera the simulated cars drive by the weather shown ([`driving-weather
 
 The worse surface and the worse visibility count, and the two add up. The speeds are the low end of what the [US Federal Highway Administration](https://ops.fhwa.dot.gov/weather/roadimpact.htm) reports for city streets and, for fog, for motorways. The other columns are estimates.
 
-The effect of water follows the water film, so it ends as the street dries. Snow covers the road within three minutes of the first flakes and is gone twenty minutes after the last ones. Snow that lies on the ground does not count, since the streets are drawn cleared, and neither does the snow slider. Drivers get used to a change within some seconds, without any car being moved or placed again. A city without a report, or with its clock pinned, drives as on a dry road.
+The effect of water follows the water film, so it ends as the street dries. Snow covers the road within three minutes of the first flakes and is gone twenty minutes after the last ones. If it snows already in the first report, the road is covered at once. Snow that lies on the ground does not count, since the streets are drawn cleared, and neither does the snow slider. Drivers get used to a change within some seconds, without any car being moved or placed again. A city without a report, or with its clock pinned, drives as on a dry road.
 
 It changes how cars drive, not how many there are. It is no measured congestion. Cars beyond the lane simulation keep their speed.
 
